@@ -51,9 +51,12 @@ const PinMark = () => h('span', { className: 'bt-pin', 'aria-hidden': true }, h(
 const nameIfCut = (event) => {
   const row = event.currentTarget
   const name = row.querySelector('.bt-row-title')
+  const role = name?.parentElement?.querySelector('.bt-row-role')
   const status = row.getAttribute('data-status')
-  if (name && name.scrollWidth > name.clientWidth) row.title = status ? `${name.textContent}\n${status}` : name.textContent
-  else row.removeAttribute('title')
+  const roleCut = role && (role.scrollWidth > role.clientWidth || role.parentElement.scrollHeight > role.parentElement.clientHeight)
+  if (name && (name.scrollWidth > name.clientWidth || roleCut)) {
+    row.title = [name.textContent, role?.textContent, status].filter(Boolean).join('\n')
+  } else row.removeAttribute('title')
 }
 
 const useFalse = () => false
@@ -241,12 +244,13 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
   if (tile && wide) {
     return h('div', { className: 'bt-tile-wrap' }, h('button', {
       type: 'button', className: 'bt-tile', 'aria-label': label, 'aria-current': active && !hasOpenExtThread ? 'page' : undefined,
-      'data-bot-id': id, title: [bot.name, ...(statusLines.length > 0 ? statusLines : [preview])].filter(Boolean).join('\n'), onClick: () => actions.openSession(id), onContextMenu,
+      'data-bot-id': id, title: [bot.name, bot.role, ...(statusLines.length > 0 ? statusLines : [preview])].filter(Boolean).join('\n'), onClick: () => actions.openSession(id), onContextMenu,
     },
-    h(BotAvatar, { bot, size: 60, state, main: true }),
+    h(BotAvatar, { bot, size: 34, state, main: true }),
     alert && !active && state !== 'alert' ? h('span', { className: 'bt-dot bt-dot-wait', 'aria-hidden': true }) : null,
-    h('span', { className: 'bt-tile-name' }, bot.name),
-    bot.role ? h('span', { className: 'bt-chip' }, bot.role) : null))
+    h('span', { className: 'bt-row-body' },
+      h('span', { className: 'bt-tile-name' }, bot.name),
+      bot.role ? h('span', { className: 'bt-tile-role' }, bot.role) : null)))
   }
   const draggable = wide && !tile && (canDrag ?? Boolean(onDragStart)) && Boolean(onDragStart)
   const canDropPin = wide && !tile && pinned && Boolean(onDragOverRow && onDropRow)
@@ -266,7 +270,11 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
   h(BotAvatar, { bot, size: wide ? 36 : 44, state, main }),
   pinned && !wide ? h(PinMark) : null,
   wide ? h('span', { className: 'bt-row-body' },
-    h('span', { className: 'bt-row-name' }, h('span', { className: 'bt-row-title' }, bot.name), bot.role ? h('span', { className: 'bt-tag' }, bot.role) : null, external ? h('span', { className: 'bt-tag bt-tag-external', 'data-external-badge': '' }, t('External')) : null, pinned ? h(PinMark) : null),
+    h('span', { className: 'bt-row-name' },
+      h('span', { className: 'bt-row-identity' },
+        h('span', { className: 'bt-row-title' }, bot.name),
+        bot.role ? h('span', { className: 'bt-tag bt-row-role' }, bot.role) : null),
+      external ? h('span', { className: 'bt-tag bt-tag-external', 'data-external-badge': '' }, t('External')) : null, pinned ? h(PinMark) : null),
     waitLine ? previewLine('bt-row-preview bt-row-preview-wait', waitLine, askTime)
       : runningLine ? h('span', { className: 'bt-row-preview' }, runningLine)
         : awayLine ? previewLine('bt-row-preview', h(Shimmer, null, awayLine), awayTime)
@@ -1698,8 +1706,6 @@ export function TeamSidebar(props) {
     ? h('div', { className: 'bt-side-top' },
         h('span', { className: 'bt-brand' }, h(BrandName)),
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('Search'), title: t('Search'), onClick: () => actions.openPalette() }, h(SearchIcon)),
-        h(InboxEntry, { roster, open: inboxOpen, actions: rowActions }),
-        h(WorkerEntry, { open: workersOpen, onClick: toggleWorkers }),
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('New…'), title: t('New…'), onClick: () => actions.openNewChat('new') }, h(PlusIcon)),
         h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), title: t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon)))
     : h('div', { className: 'bt-rail-top' },
@@ -1712,11 +1718,11 @@ export function TeamSidebar(props) {
     ? h('button', {
         type: 'button', className: 'bt-return bt-return-agent', title: agentLabel,
         'aria-label': agentLabel, onClick: event => props.switchFromIcon ? props.switchFromIcon('agent', event.currentTarget) : actions.setSurface('agent'),
-      }, h(FishLogo, { size: 24 }), switchBadge(agentCount))
+      }, h(FishLogo, { size: 24 }), switchBadge(agentCount), wideContent ? h('span', { className: 'bt-side-label' }, t('Switch to Agent')) : null)
     : null
   const foot = wideContent
     ? h(Fragment, null, returnToAgent,
-        h('div', { className: 'bt-leftcol-foot' }, h(AccountLauncher, { seat: false, roster, actions }), props.renderFooterActions?.(wideContent)))
+        h('div', { className: 'bt-leftcol-foot' }, h(AccountLauncher, { seat: false, roster, actions, labeled: true }), props.renderFooterActions?.(wideContent)))
     : h('div', { className: 'bt-leftcol-foot bt-leftcol-foot-rail' },
         h(InboxEntry, { roster, open: inboxOpen, rail: true, actions: rowActions }),
         h(WorkerEntry, { open: workersOpen, rail: true, onClick: toggleWorkers }),
@@ -1743,6 +1749,9 @@ export function TeamSidebar(props) {
   const canDragSection = wideContent && !roster.readOnly && sections.length > 1
   const content = h('div', { className: wideContent ? 'bt-side' : 'bt-side bt-rail', onKeyDown: typeToSearch },
     top,
+    wideContent ? h('div', { className: 'bt-side-shortcuts' },
+      h(InboxEntry, { roster, open: inboxOpen, actions: rowActions }),
+      h(WorkerEntry, { open: workersOpen, onClick: toggleWorkers })) : null,
     wideContent && roster.readOnly ? h('div', { className: 'bt-hint bt-read-only', role: 'status' }, hostText(roster.readOnly)) : null,
     h('div', {
       ref: listRef, className: 'bt-list', role: 'region', 'aria-label': t('Bot list'),
@@ -1821,7 +1830,7 @@ const NO_SNAPSHOT = () => null
 // `seat` is the shell's settings.launcher seat: at priority -10 the whale wins it
 // over a shell account plugin's own launcher (the Desktop's "··· More"), which comes
 // back in Agent mode; FooterAccount stands in while no seat exists at all.
-export function AccountLauncher({ seat = true, settingsOpen, openSettings: seatOpenSettings, actions: rawActions }) {
+export function AccountLauncher({ seat = true, labeled = false, settingsOpen, openSettings: seatOpenSettings, actions: rawActions }) {
   const actions = rawActions && typeof rawActions.openSettings === 'function'
     ? rawActions
     : {
@@ -1915,8 +1924,9 @@ export function AccountLauncher({ seat = true, settingsOpen, openSettings: seatO
   const confirmLabel = accountT('signOut')
   const confirmText = accountT(confirm === 'running' ? 'signOutRunningDescription' : confirm === 'unknown' ? 'signOutUnknownDescription' : 'signOutDescription')
   return h(Fragment, null,
-    h('button', { ref: button, type: 'button', className: 'bt-account', 'aria-label': t('Account'), 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: toggle },
-      h('span', { className: 'bt-you', 'aria-hidden': true }, h(GearIcon))),
+    h('button', { ref: button, type: 'button', className: 'bt-account', 'aria-label': labeled ? t('Settings and more') : t('Account'), 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: toggle },
+      h('span', { className: 'bt-you', 'aria-hidden': true }, h(GearIcon)),
+      labeled ? h('span', { className: 'bt-side-label' }, t('Settings and more')) : null),
     open && box ? createPortal(h('div', { ref: menuRef, className: 'bt-menu bt-menu-up bt-account-menu', role: 'menu', 'aria-label': t('Account'), style: box },
       confirm !== null ? h(Dialog, { variant: 'inline', role: 'alertdialog', label: confirmLabel, className: 'bt-confirm', dismiss: 'none' },
         h('p', { className: 'bt-confirm-text' }, confirmText),
@@ -2048,7 +2058,12 @@ export const RETURN_CSS = `
 .bt-return{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
 .bt-return{position:relative;overflow:visible}
 .bt-return-dot{position:absolute;z-index:1;top:calc(50% - 14px);right:calc(50% - 14px);width:5px;height:5px;border-radius:50%;background:var(--bt-return-badge,#e53945);pointer-events:none}
-.bt-side>.bt-return-agent{align-self:flex-start}
+.bt-side>.bt-return-agent,.bt-side:not(.bt-rail) .bt-leftcol-foot>.bt-account{width:auto;min-width:0;justify-content:flex-start;align-items:center;gap:6px;padding:0 6px;border-radius:8px;font:inherit;font-size:13px;color:var(--bt-ink-2)}
+.bt-side>.bt-return-agent:hover,.bt-side:not(.bt-rail) .bt-leftcol-foot>.bt-account:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-side>.bt-return-agent .bt-return-dot{left:25px;right:auto}
+.bt-side:not(.bt-rail) .bt-leftcol-foot{padding-top:2px}
+.bt-side:not(.bt-rail) .bt-leftcol-foot>.bt-account{flex:1}
+.bt-side:not(.bt-rail) .bt-leftcol-foot .bt-you{flex:none;width:24px;height:24px;background:none;box-shadow:none}
 .bt-return-agent svg{width:24px;height:24px}
 .bt-return:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 .bt-return:active{transform:scale(.96)}

@@ -1,5 +1,7 @@
 import { createElement as h, useEffect, useRef, useState } from 'react'
-import { t } from './i18n.js'
+import { dateLocale, t } from './i18n.js'
+import { TOOL_COPY_ZH } from './locales/zh-tools.js'
+import { toTraditional } from './locales/zh-tw.js'
 import { PlusIcon, SearchIcon } from './icons.js'
 import { SelectMenu, Switch } from './ui/controls.js'
 import { blankCapability, CapabilityForm } from './capability-settings.js'
@@ -53,6 +55,13 @@ const SOURCE_OPTIONS = [
   ['dsh', 'DSH'],
 ]
 
+function withToolCopy(row, locale) {
+  if (row.source !== 'builtin' || row.kind !== 'tool' || !locale.startsWith('zh') || !Object.hasOwn(TOOL_COPY_ZH, row.name)) return row
+  const copy = TOOL_COPY_ZH[row.name]
+  const [toolTitle, toolPurpose] = locale === 'zh-TW' ? copy.map(toTraditional) : copy
+  return { ...row, toolTitle, toolPurpose }
+}
+
 /**
  * Team capability settings: one flat catalogue with search/filter, editing of shared items,
  * team pause/restore, team-wide allowlist controls, and one positive ON/OFF switch per Bot.
@@ -84,8 +93,13 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
     return () => clearTimeout(timer)
   }, [confirming])
 
-  const visibleCatalogRows = catalog.rows.filter(row => !isSystemHiddenRow(row))
+  const locale = dateLocale()
+  const visibleCatalogRows = catalog.rows.filter(row => !isSystemHiddenRow(row)).map(row => withToolCopy(row, locale))
   const rows = filterCapabilityRows(visibleCatalogRows, { q, source, status, kind })
+  // Tool descriptions often refer to another tool by its exact identifier.
+  const query = q.trim().toLowerCase()
+  const exact = query ? rows.findIndex(row => row.name.toLowerCase() === query) : -1
+  if (exact > 0) rows.unshift(...rows.splice(exact, 1))
   const bots = RosterBots(catalog.bots, roster)
   const canAdd = !readOnly && typeof actions?.saveCapability === 'function'
   const canPause = !readOnly && typeof actions?.setTeamCapabilityAvailability === 'function'
@@ -280,7 +294,7 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
     h('div', { className: 'bt-la-sec-head' },
       h('h3', null, t('Team capabilities')),
       draft || !canAdd ? null : h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', 'data-tour': 'cap-add', disabled: readOnly, onClick: startNew }, h(PlusIcon), t('Add capability'))),
-    h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('All capabilities in one place. Search and filter the collection, manage shared items, and choose which Bots receive them.'))),
+    h('p', { className: 'bt-tc-intro' }, t('Assign tools, skills and MCP services to Bots on your team.')),
     draft && !readOnly ? h(CapabilityForm, {
       draft,
       setDraft,
@@ -325,7 +339,7 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
     h(CatalogError, { error: catalog.error, onRetry: catalog.reload }),
     catalog.loading && !catalog.data ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('Loading…'))) : null,
     catalog.data && rows.length === 0 ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, visibleCatalogRows.length === 0 ? t('No capabilities yet') : t('No matching capabilities'))) : null,
-    catalog.data && rows.length > 0 ? h('div', { className: 'bt-set-card bt-tc-list' },
+    catalog.data && rows.length > 0 ? h('div', { className: 'bt-tc-list' },
       rows.map(row => {
         const item = sharedRosterItem(roster, row)
         const isDsh = isDshRow(row)
@@ -334,9 +348,9 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
         const deletable = editable && typeof actions?.deleteCapability === 'function'
         const needsApproval = item && item.kind === 'mcp' && item.transport === 'stdio' && !item.approved && !row.teamDisabled && !readOnly && typeof actions?.approveCapability === 'function'
         const canPauseRow = canPause && !busy && Boolean(row.teamKind && row.teamName)
-        const description = row.description || row.meta?.description || ''
         const hint = blockedHint(row)
         const isExpanded = expanded === row.id
+        const description = (isExpanded && row.meta?.fullDescription) || row.description || row.meta?.description || ''
         const assignedCount = row.globalAllowed
           ? bots.filter(bot => dshOnFor(row, bot)).length
           : (row.assignedBotIds ?? []).length
@@ -353,14 +367,17 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
           h('div', { className: 'bt-tc-row-main' },
             h('div', { className: 'bt-tc-row-info' },
               h('div', { className: 'bt-tc-row-title' },
-                h('span', { className: 'bt-tc-name' }, row.name),
+                h('span', { className: 'bt-tc-name' }, row.toolTitle ?? row.name),
+                row.toolTitle ? h('code', { className: 'bt-tc-tool-id' }, row.name) : null,
                 row.label && row.label !== row.name ? h('span', { className: 'bt-tc-label' }, row.label) : null,
                 h(Badges, { row, showActive: false }),
                 row.globalAllowed ? h('span', { className: 'bt-tag bt-tc-badge bt-tc-badge-global', 'data-global-badge': 'true' }, t('All Bots')) : null),
-              description ? h('div', { className: 'bt-tc-desc' }, description) : null,
+              row.toolPurpose || description ? h('div', {
+                className: 'bt-tc-desc', lang: !row.toolPurpose && row.meta?.fullDescription ? 'en' : undefined,
+              }, row.toolPurpose || description) : null,
               h(Members, { row, collapsible: true }),
               hint ? h('div', { className: 'bt-tc-hint bt-tc-hint-blocked' }, hint) : null,
-              h('div', { className: 'bt-tc-assigned-line' }, h(AssignedSummary, { row, bots }))),
+              assignedCount > 0 || row.globalAllowed ? h('div', { className: 'bt-tc-assigned-line' }, h(AssignedSummary, { row, bots })) : null),
             row.hasGlobalAllowlist === true
               ? h('div', { className: 'bt-tc-allow-line' }, h(AllowlistToggle, { row, readOnly, busy: busy || allowBusy === row.id, onRequest: requestAllowlist }))
               : null,
@@ -375,11 +392,11 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
               }, row.teamDisabled ? t('Restore') : t('Pause')) : null,
               h('button', {
                 type: 'button', className: 'bt-soft bt-soft-sm bt-tc-expand', disabled: busy,
-                'aria-label': `${t('Assign to Bots')} ${row.name}`,
+                'aria-label': [t('Assign to Bots'), row.toolTitle, row.name].filter(Boolean).join(' '),
                 'aria-expanded': isExpanded,
                 'aria-controls': `bt-tc-bots-${row.id}`,
                 onClick: () => setExpanded(previous => previous === row.id ? '' : row.id),
-              }, `${t('Assign to Bots')} (${assignedCount})`))),
+              }, t('Assign to Bots'), h('span', { className: 'bt-tc-count' }, String(assignedCount))))),
           allowConfirm && allowConfirm.id === row.id ? h(AllowlistConfirm, {
             row,
             enabled: allowConfirm.enabled,
@@ -388,6 +405,7 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
             onConfirm: () => void confirmAllowlist(),
           }) : null,
           isExpanded ? h('div', { className: 'bt-tc-bots', id: `bt-tc-bots-${row.id}`, 'data-bot-assignments': row.id },
+            row.toolPurpose && description ? h('div', { className: 'bt-tc-desc', lang: 'en' }, description) : null,
             bots.length === 0 ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('No Bots yet'))) : null,
             bots.map(bot => {
               const entry = assignedEntryFor(row, bot.id)

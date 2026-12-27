@@ -7,7 +7,7 @@
 // disable every mutation, including on hosts without local control.
 import { createElement as h, useCallback, useEffect, useRef, useState } from 'react'
 import { BotAvatar } from './mark.js'
-import { ChevronRightIcon, CloseIcon, ListCheckIcon, PauseIcon, PlusIcon, RefreshIcon, ResumeIcon, SlidersIcon, StopIcon, TrashIcon } from './icons.js'
+import { ChevronRightIcon, CloseIcon, ListCheckIcon, MonitorIcon, PauseIcon, PlusIcon, RefreshIcon, ResumeIcon, SlidersIcon, StopIcon, TrashIcon } from './icons.js'
 import { Dialog } from './ui/dialog.js'
 import { Segmented, SelectMenu } from './ui/controls.js'
 import { dateLocale, hostText, t } from './i18n.js'
@@ -15,6 +15,7 @@ import { dateLocale, hostText, t } from './i18n.js'
 export const WORKER_POLL_MS = 4000
 export const MEMORY_EXCERPT_MAX = 1000
 export const WorkerIcon = ListCheckIcon
+const requiresDesktop = error => error?.code === 'bot/refused' && error.details?.reason === 'local-desktop-required'
 
 const EMPTY_DRAFT = Object.freeze({ title: '', prompt: '', cwd: '', model: '', itemId: '', mode: 'read', isolate: false })
 const EMPTY_SNAPSHOT = Object.freeze({ items: [], workers: [], runs: [] })
@@ -383,7 +384,9 @@ export function WorkerEntry({ open = false, rail = false, onClick }) {
     type: 'button', className: 'bt-round bt-wk-trigger', 'aria-label': label, title: label,
     'aria-current': open ? 'page' : undefined, 'data-rail': rail || undefined,
     onClick: () => onClick?.(),
-  }, h(WorkerIcon))
+  }, h(WorkerIcon),
+  !rail ? h('span', { className: 'bt-side-label' }, label) : null,
+  !rail && typeof window !== 'undefined' && !window.dshDesktop ? h('span', { className: 'bt-wk-hint' }, t('Desktop')) : null)
 }
 
 export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = null }) {
@@ -397,6 +400,7 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
   const activeBotId = activeBot?.id ?? null
 
   const [snapshot, setSnapshot] = useState(null)
+  const [desktopOnly, setDesktopOnly] = useState(false)
   const [phase, setPhase] = useState('loading')
   const [loadError, setLoadError] = useState(null)
   const [cmdError, setCmdError] = useState(null)
@@ -425,6 +429,7 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
   const seqRef = useRef(0)
 
   useEffect(() => {
+    if (desktopOnly) return
     const seq = ++seqRef.current
     const botId = activeBotId
     aliveRef.current = true
@@ -471,6 +476,7 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
         setLoadError(null)
       } catch (error) {
         if (!live()) return
+        if (requiresDesktop(error)) return setDesktopOnly(true)
         if (silent) return
         setPhase('ready')
         setLoadError(messageOf(error) || t('Could not load work items.'))
@@ -491,9 +497,7 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
       clearInterval(timer)
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('focus', onFocus)
     }
-    // Only the selected Bot restarts the subscription; callbacks live in refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeBotId])
+  }, [activeBotId, desktopOnly])
 
   const patch = (field) => (event) => {
     const value = event?.target?.value
@@ -532,7 +536,8 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
       throw new Error(t('Could not load work items.'))
     } catch (error) {
       if (aliveRef.current && activeBotRef.current === botId) {
-        setCmdError(messageOf(error) || t('Request failed.'))
+        if (requiresDesktop(error)) setDesktopOnly(true)
+        else setCmdError(messageOf(error) || t('Request failed.'))
       }
       return false
     } finally {
@@ -559,7 +564,8 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
       setPhase('ready')
     } catch (error) {
       if (aliveRef.current && activeBotRef.current === botId) {
-        setLoadError(messageOf(error) || t('Could not load work items.'))
+        if (requiresDesktop(error)) setDesktopOnly(true)
+        else setLoadError(messageOf(error) || t('Could not load work items.'))
       }
     } finally {
       if (busyRef.current === ticket) {
@@ -799,24 +805,29 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
       variant: 'sheet', local: true, ariaModal: Boolean(modal), focusTrap: false, label: t('Work items'),
       onClose: () => actionsRef.current?.closeWorkers?.(), className: 'bt-wk-page',
     },
-    h('header', { className: 'bt-wk-top', 'data-window-drag': true },
+    h('header', { className: 'bt-wk-top', 'data-window-drag': true, 'data-desktop-only': desktopOnly || undefined },
       h('div', { className: 'bt-wk-top-in' },
         h('div', { className: 'bt-wk-head-row' },
           h('div', { className: 'bt-wk-head-left' },
             h('h1', null, t('Work items')),
             h('p', { className: 'bt-wk-sr' }, t('Private work items, Workers and run history for this Bot.'))),
           h('div', { className: 'bt-wk-head-acts' },
-            snapshot ? h('button', { type: 'button', className: 'bt-wk-btn', 'data-tone': 'primary',
+            !desktopOnly && snapshot ? h('button', { type: 'button', className: 'bt-wk-btn', 'data-tone': 'primary',
               disabled: locked || !activeBotId, onClick: toggleCreate }, h(PlusIcon), t('New work item')) : null,
-            h('button', {
+            !desktopOnly ? h('button', {
               type: 'button', className: 'bt-icon-btn', 'aria-label': t('Refresh'), title: t('Refresh'),
               disabled: Boolean(busy) || !activeBotId || phase !== 'ready', onClick: () => { void refresh() },
-            }, h(RefreshIcon)),
+            }, h(RefreshIcon)) : null,
             h('button', {
               type: 'button', className: 'bt-icon-btn', 'aria-label': t('Close'), title: t('Close'),
               onClick: () => actionsRef.current?.closeWorkers?.(),
             }, h(CloseIcon)))))),
-    h('div', { className: 'bt-wk-scroll' },
+    desktopOnly ? h('div', { className: 'bt-wk-desktop', role: 'status' },
+      h('span', null, h(MonitorIcon)),
+      h('h2', null, t('Work items are only available in the local desktop app')),
+      h('p', null, t('Open DK Bots in the DeepSeek Harness desktop app on this computer and select “Work items”.')),
+      h('button', { type: 'button', className: 'bt-wk-btn', 'data-tone': 'primary', onClick: () => actionsRef.current?.closeWorkers?.() }, t('Back to chat')))
+    : h('div', { className: 'bt-wk-scroll' },
       h('nav', { className: 'bt-wk-nav', 'aria-label': t('Work items') },
         bots.length > 0 ? h('div', { className: 'bt-wk-bots', role: 'group', 'aria-label': t('Bot') },
           bots.map(bot => h('button', {
@@ -947,11 +958,18 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
 export const WORKER_CSS = `
 .bt-wk-pane{z-index:44}
 .bt-wk-trigger{position:relative}
-.bt-side-top .bt-wk-trigger[aria-current=page],.bt-leftcol-foot-rail .bt-wk-trigger[aria-current=page]{background:var(--bt-active);color:var(--bt-ink)}
+.bt-leftcol-foot-rail .bt-wk-trigger[aria-current=page]{background:var(--bt-active);color:var(--bt-ink)}
 .bt-wk-page{flex:1;min-width:0;display:flex;flex-direction:column;--bt-flat-w:1;background:var(--bt-main);color:var(--bt-ink);font-family:var(--bt-font);animation:bt-wk-fade .14s ease-out}
 .bt-wk-page:focus{outline:none}
 @keyframes bt-wk-fade{from{opacity:0}to{opacity:1}}
 .bt-wk-top{flex:none;padding:14px 22px;border-bottom:1px solid var(--bt-line)}
+.bt-wk-top[data-desktop-only]{border:0}
+.bt-wk-desktop{display:flex;flex-direction:column;align-items:center;padding:40px 22px 24px;overflow:auto;text-align:center}
+.bt-wk-desktop>span{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:13px;background:var(--bt-accent-soft);color:var(--bt-accent)}
+.bt-wk-desktop>span svg{width:24px;height:24px}
+.bt-wk-desktop h2{margin:18px 0 6px;font-size:16px;line-height:1.5;font-weight:600;text-wrap:balance}
+.bt-wk-desktop p{margin:0;max-width:38em;font-size:14px;line-height:1.7;color:color-mix(in srgb,var(--bt-ink) 30%,var(--bt-ink-2));text-wrap:pretty}
+.bt-wk-desktop .bt-wk-btn{margin-top:20px;height:34px;padding:0 16px;font-size:13px}
 html[data-platform=darwin]:not([data-fullscreen]) .bt-wk-top{padding-left:calc(max(76px,var(--bt-caption-start,76px)) + 12px)}
 .bt-wk-head-row,.bt-wk-head-acts{display:flex;align-items:center;gap:6px}
 .bt-wk-head-row{justify-content:space-between;flex-wrap:wrap}

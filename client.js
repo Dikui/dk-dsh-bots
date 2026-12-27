@@ -2037,6 +2037,13 @@ var init_zh = __esm({
       "What should this Worker do?": "要让这个 Worker 做什么？",
       "Work item": "工作事项",
       "Work item title": "工作事项标题",
+      "Desktop": "桌面端",
+      "Work items are only available in the local desktop app": "工作事项仅在本机桌面端可用",
+      "Open DK Bots in the DeepSeek Harness desktop app on this computer and select “Work items”.": "请在这台电脑的 DeepSeek Harness 桌面端打开 DK Bots，选择「工作事项」。",
+      "Switch to Agent": "切换到 Agent",
+      "Settings and more": "设置与更多",
+      "All statuses": "全部状态",
+      "Assign tools, skills and MCP services to Bots on your team.": "为团队中的 Bot 分配工具、技能和 MCP 服务。",
       "Work items": "工作事项",
       "Work items are not available.": "工作事项功能不可用。",
       "Worker": "Worker",
@@ -4329,6 +4336,13 @@ var init_ja = __esm({
       "What should this Worker do?": "このワーカーに何をさせますか？",
       "Work item": "作業項目",
       "Work item title": "作業項目のタイトル",
+      "Desktop": "デスクトップ",
+      "Work items are only available in the local desktop app": "作業項目はこのパソコンのデスクトップアプリでのみ利用できます",
+      "Open DK Bots in the DeepSeek Harness desktop app on this computer and select “Work items”.": "このパソコンの DeepSeek Harness デスクトップアプリで DK Bots を開き、「作業項目」を選択してください。",
+      "Switch to Agent": "Agent に切り替え",
+      "Settings and more": "設定など",
+      "All statuses": "すべての状態",
+      "Assign tools, skills and MCP services to Bots on your team.": "チームの Bot にツール、スキル、MCP サービスを割り当てます。",
       "Work items": "作業項目",
       "Work items are not available.": "作業項目は利用できません。",
       "Worker": "ワーカー",
@@ -7179,6 +7193,13 @@ var init_ko = __esm({
       "What should this Worker do?": "이 워커에게 무엇을 시킬까요?",
       "Work item": "작업 항목",
       "Work item title": "작업 항목 제목",
+      "Desktop": "데스크톱",
+      "Work items are only available in the local desktop app": "작업 항목은 이 컴퓨터의 데스크톱 앱에서만 사용할 수 있습니다",
+      "Open DK Bots in the DeepSeek Harness desktop app on this computer and select “Work items”.": "이 컴퓨터의 DeepSeek Harness 데스크톱 앱에서 DK Bots를 열고 ‘작업 항목’을 선택하세요.",
+      "Switch to Agent": "Agent로 전환",
+      "Settings and more": "설정 및 기타",
+      "All statuses": "모든 상태",
+      "Assign tools, skills and MCP services to Bots on your team.": "팀의 Bot에 도구, 스킬 및 MCP 서비스를 할당합니다.",
       "Work items": "작업 항목",
       "Work items are not available.": "작업 항목을 사용할 수 없습니다.",
       "Worker": "워커",
@@ -10030,6 +10051,13 @@ var init_es = __esm({
       "What should this Worker do?": "¿Qué debe hacer este Worker?",
       "Work item": "Elemento de trabajo",
       "Work item title": "Título del elemento de trabajo",
+      "Desktop": "Escritorio",
+      "Work items are only available in the local desktop app": "Los elementos de trabajo solo están disponibles en la aplicación de escritorio local",
+      "Open DK Bots in the DeepSeek Harness desktop app on this computer and select “Work items”.": "Abre DK Bots en la aplicación de escritorio de DeepSeek Harness de este equipo y selecciona «Elementos de trabajo».",
+      "Switch to Agent": "Cambiar a Agent",
+      "Settings and more": "Configuración y más",
+      "All statuses": "Todos los estados",
+      "Assign tools, skills and MCP services to Bots on your team.": "Asigna herramientas, habilidades y servicios MCP a los Bots de tu equipo.",
       "Work items": "Elementos de trabajo",
       "Work items are not available.": "Los elementos de trabajo no están disponibles.",
       "Worker": "Worker",
@@ -12837,6 +12865,13 @@ var init_fr = __esm({
       "What should this Worker do?": "Que doit faire ce Worker ?",
       "Work item": "Élément de travail",
       "Work item title": "Titre de l’élément de travail",
+      "Desktop": "Bureau",
+      "Work items are only available in the local desktop app": "Les éléments de travail sont disponibles uniquement dans l’application de bureau de cet ordinateur",
+      "Open DK Bots in the DeepSeek Harness desktop app on this computer and select “Work items”.": "Ouvrez DK Bots dans l’application de bureau DeepSeek Harness sur cet ordinateur et sélectionnez « Éléments de travail ».",
+      "Switch to Agent": "Passer à Agent",
+      "Settings and more": "Paramètres et plus",
+      "All statuses": "Tous les états",
+      "Assign tools, skills and MCP services to Bots on your team.": "Attribuez des outils, des compétences et des services MCP aux Bots de votre équipe.",
       "Work items": "Éléments de travail",
       "Work items are not available.": "Les éléments de travail ne sont pas disponibles.",
       "Worker": "Worker",
@@ -15687,6 +15722,13 @@ var init_de = __esm({
       "What should this Worker do?": "Was soll dieser Worker tun?",
       "Work item": "Arbeitselement",
       "Work item title": "Titel des Arbeitselements",
+      "Desktop": "Desktop",
+      "Work items are only available in the local desktop app": "Arbeitselemente sind nur in der lokalen Desktop-App verfügbar",
+      "Open DK Bots in the DeepSeek Harness desktop app on this computer and select “Work items”.": "Öffne DK Bots in der DeepSeek Harness-Desktop-App auf diesem Computer und wähle „Arbeitselemente“.",
+      "Switch to Agent": "Zu Agent wechseln",
+      "Settings and more": "Einstellungen und mehr",
+      "All statuses": "Alle Status",
+      "Assign tools, skills and MCP services to Bots on your team.": "Weise den Bots in deinem Team Werkzeuge, Skills und MCP-Dienste zu.",
       "Work items": "Arbeitselemente",
       "Work items are not available.": "Arbeitselemente sind nicht verfügbar.",
       "Worker": "Worker",
@@ -18334,6 +18376,17 @@ var fetchEnvelope = async (label, url, init, { validateResult, fallbackMessage =
     const status = response.status;
     const transport = status >= 500 || status === 408;
     const phase = transport ? DELIVERY_PHASE.DELIVERED_UNKNOWN : DELIVERY_PHASE.NOT_DELIVERED;
+    if (status === 403 && (label === "workerSnapshot" || label === "workerCommand")) {
+      let body;
+      try {
+        body = await response.json();
+      } catch (error2) {
+        if (error2?.name === "AbortError") throw error2;
+      }
+      if (body?.ok === false && body.error?.code === "bot/refused" && body.error.details?.reason === "local-desktop-required") {
+        throw Object.assign(new Error(body.error.message), { code: body.error.code, details: body.error.details, status, phase });
+      }
+    }
     const error = Object.assign(new Error(hostText(`HTTP ${status}`)), {
       code: `HTTP_${status}`,
       status,
@@ -30548,9 +30601,9 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-stack>*+*{margin-left:calc(var(--bt-stack-size) * -.3)}
 .bt-stack-more{font-size:11px;line-height:16px;color:var(--bt-ink-3);margin-left:3px!important}
 
-.bt-side{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;gap:2px;padding:0 12px 8px 0;color:var(--bt-ink);font-family:var(--bt-font);user-select:none;-webkit-user-select:none}
+.bt-side{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;gap:2px;padding-bottom:8px;color:var(--bt-ink);font-family:var(--bt-font);user-select:none;-webkit-user-select:none}
 .bt-side :is(input,textarea){user-select:text;-webkit-user-select:text}
-.bt-side-top{display:flex;flex-wrap:nowrap;justify-content:flex-start;align-items:center;gap:2px;height:52px;box-sizing:border-box;flex:none;margin-right:-12px;padding:0 2px 0 4px}
+.bt-side-top{display:flex;flex-wrap:nowrap;justify-content:flex-start;align-items:center;gap:2px;height:52px;box-sizing:border-box;flex:none;padding:0 2px 0 4px}
 .bt-brand{display:inline-flex;align-items:center;gap:6px;margin-right:auto;padding:4px 8px 4px 4px;border:0;border-radius:8px;background:none;cursor:pointer;font-family:inherit;font-size:15px;line-height:20px;font-weight:600;letter-spacing:-.01em;color:var(--bt-ink);white-space:nowrap}
 .bt-brand-whale{display:inline-flex;color:var(--bt-accent)}
 .bt-round{flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--bt-line);background:var(--bt-main);color:var(--bt-ink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:background-color .12s ease,transform .12s ease}
@@ -30559,6 +30612,14 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side-top .bt-round{width:30px;height:30px;border:0;background:transparent;color:var(--bt-ink-2)}
 .bt-side-top .bt-round:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-side-top .bt-round svg{width:16px;height:16px}
+.bt-side-shortcuts{display:flex;flex:none;gap:8px;margin:-4px 0 2px}
+.bt-side-shortcuts .bt-round{flex:1;flex-wrap:wrap;align-content:center;width:auto;min-width:0;min-height:36px;height:auto;gap:0 5px;padding:4px;border:0;border-radius:9px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:13px}
+.bt-side-shortcuts .bt-round:hover,.bt-side-shortcuts .bt-round[aria-current=page]{background:var(--bt-active);color:var(--bt-ink)}
+.bt-side-shortcuts .bt-round svg{flex:none}
+.bt-side-shortcuts .bt-wk-trigger{flex-grow:1.3}
+.bt-side-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:20px}
+.bt-wk-hint{font-size:12px;line-height:18px;background:var(--bt-tag-bg);color:var(--bt-tag-ink);padding:0 3px;border-radius:4px;white-space:nowrap}
+.bt-side-shortcuts .bt-ib-badge{position:static;flex:none;font-variant-numeric:tabular-nums}
 @property --bt-sb-alpha{syntax:'<number>';inherits:true;initial-value:0}
 .bt-list{position:relative;display:flex;flex-direction:column;gap:3px;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;padding-bottom:8px;min-height:0;flex:1 1 auto}
 /* Chromium ignores ::-webkit-scrollbar when scrollbar-width or scrollbar-color (inherited) is non-auto. */
@@ -30569,14 +30630,16 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) calc(var(--bt-sb-alpha) * 100%),transparent) padding-box}
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb:hover,.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb:active{background:color-mix(in srgb,var(--bt-ink) 32%,transparent) padding-box}
 @media (prefers-reduced-motion:reduce){.bt-side:not(.bt-rail)>.bt-list{transition:none}}
-.bt-tile-wrap{display:flex;justify-content:center;padding:8px 0 14px}
-.bt-tile{position:relative;display:flex;flex:1 1 auto;flex-direction:column;align-items:center;gap:4px;min-width:95px;max-width:100%;box-sizing:border-box;padding:10px 10px 12px;border-radius:16px;border:0;background:var(--bt-card);box-shadow:var(--bt-card-shadow);color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
+.bt-tile-wrap{display:flex;padding:8px 0 6px}
+.bt-tile{position:relative;display:flex;flex:1 1 auto;align-items:center;gap:10px;min-width:0;min-height:56px;text-align:left;box-sizing:border-box;padding:10px 9px;border-radius:10px;border:0;background:var(--bt-card);box-shadow:var(--bt-card-shadow);color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
 .bt-tile:hover{background:var(--bt-hover)}
 .bt-tile:active{background:var(--bt-active)}
 .bt-side :is(.bt-tile,.bt-row)[aria-current=page]{background:color-mix(in srgb,var(--bt-accent) 14%,var(--bt-card))}
 .bt-side :is(.bt-tile,.bt-row)[aria-current=page] :is(.bt-tile-name,.bt-row-name){color:color-mix(in srgb,var(--bt-accent) 76%,var(--bt-ink))}
-.bt-tile-name{font-size:13px;line-height:18px;font-weight:500;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-chip{display:inline-block;box-sizing:border-box;font-size:11px;line-height:16px;padding:1px 7px;border-radius:999px;background:var(--bt-tag-bg);border:.5px solid var(--bt-line);color:var(--bt-ink-2);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.bt-tile-name,.bt-tile-role,.bt-row-role{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-tile-name{font-size:14px;line-height:19px;font-weight:500}
+.bt-tile-role,.bt-row-role{font-size:12px;line-height:17px;font-weight:400;color:var(--bt-ink-2)}
+.bt-side:not(.bt-rail) .bt-row[data-bot-id]{padding-right:4px;gap:7px}
 .bt-row{display:flex;align-items:center;gap:8px;min-height:54px;padding:8px;border:0;border-radius:12px;background:transparent;color:var(--bt-ink);text-align:left;cursor:pointer;width:100%;box-sizing:border-box;font-family:inherit;transition:background-color .12s ease}
 .bt-row:hover{background:var(--bt-hover)}
 .bt-row:active{background:var(--bt-active)}
@@ -30586,6 +30649,10 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-row-body{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
 .bt-row-name{display:flex;align-items:center;gap:6px;min-width:0;font-size:14px;line-height:20px;font-weight:400}
 .bt-row-title{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Let a role that does not fit wrap out of the visible line as a whole. */
+.bt-row-identity{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;column-gap:7px;height:20px;min-width:0;overflow:hidden}
+.bt-row-identity .bt-row-title{flex:none;max-width:100%}
+.bt-row-identity .bt-row-role{padding:0;background:none;color:var(--bt-ink-2)}
 .bt-tag{flex:none;max-width:96px;font-size:12px;line-height:16px;font-weight:400;padding:1px 6px;border-radius:4px;background:var(--bt-tag-bg);color:var(--bt-tag-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-row-preview{font-size:13px;line-height:18px;color:var(--bt-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-row-line{display:flex;min-width:0}
@@ -30891,6 +30958,12 @@ html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] 
 .bt-drawer-role-input:focus{background:var(--bt-card);border-color:var(--bt-line-2);border-radius:8px;color:var(--bt-ink)}
 .bt-drawer-role-input:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-drawer-role-input::placeholder{color:var(--bt-ink-3);opacity:.72}
+.bt-drawer-top:has(>.bt-drawer-id){padding:12px 12px 4px 16px;min-height:58px}
+.bt-drawer-top>.bt-drawer-id{display:grid;flex:1;min-width:0;grid-template-columns:34px minmax(0,1fr);column-gap:6px;justify-items:start;padding:0}
+.bt-drawer-top .bt-drawer-id>.bt-mark{grid-row:1/3;margin:0;app-region:no-drag;-webkit-app-region:no-drag}
+.bt-drawer-top :is(.bt-drawer-name,.bt-drawer-name-input){font-size:14px;line-height:20px;font-weight:600;min-width:0;max-width:100%;box-sizing:border-box;padding:0 4px;text-align:left}
+.bt-drawer-top :is(.bt-drawer-role,.bt-drawer-role-input){min-height:20px;min-width:0;max-width:100%;box-sizing:border-box;padding:0 3px;margin:0;color:var(--bt-ink-2);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-drawer-body[data-capabilities]{padding-top:15px}
 .bt-tabs{position:relative;display:flex;gap:2px;margin:12px 16px 0;padding:3px;border-radius:10px;background:var(--bt-seg-track);box-shadow:inset 0 0 0 .5px var(--bt-line)}
 .bt-tab{position:relative;z-index:1;flex:1 1 0;min-width:0;border:0;background:none;border-radius:8px;padding:5px 8px;font-size:12.5px;font-weight:500;line-height:18px;color:var(--bt-ink-2);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
 .bt-tab:hover{color:var(--bt-ink)}
@@ -61340,6 +61413,7 @@ function InboxEntry({ roster, open, rail, actions }) {
       onClick: toggle
     },
     (0, import_react48.createElement)(InboxIcon, { size: 16 }),
+    !rail ? (0, import_react48.createElement)("span", { className: "bt-side-label" }, t("Inbox")) : null,
     count > 0 ? (0, import_react48.createElement)("span", { className: "bt-ib-badge", "aria-hidden": true }, count > 99 ? "99+" : String(count)) : null
   );
 }
@@ -63195,6 +63269,7 @@ init_i18n();
 var WORKER_POLL_MS = 4e3;
 var MEMORY_EXCERPT_MAX = 1e3;
 var WorkerIcon = ListCheckIcon;
+var requiresDesktop = (error) => error?.code === "bot/refused" && error.details?.reason === "local-desktop-required";
 var EMPTY_DRAFT = Object.freeze({ title: "", prompt: "", cwd: "", model: "", itemId: "", mode: "read", isolate: false });
 var EMPTY_SNAPSHOT = Object.freeze({ items: [], workers: [], runs: [] });
 var CLOSED_ITEM_STATUS = /* @__PURE__ */ new Set(["closed"]);
@@ -63630,15 +63705,21 @@ function WorkerRow({
 }
 function WorkerEntry({ open = false, rail = false, onClick }) {
   const label = t("Work items");
-  return (0, import_react50.createElement)("button", {
-    type: "button",
-    className: "bt-round bt-wk-trigger",
-    "aria-label": label,
-    title: label,
-    "aria-current": open ? "page" : void 0,
-    "data-rail": rail || void 0,
-    onClick: () => onClick?.()
-  }, (0, import_react50.createElement)(WorkerIcon));
+  return (0, import_react50.createElement)(
+    "button",
+    {
+      type: "button",
+      className: "bt-round bt-wk-trigger",
+      "aria-label": label,
+      title: label,
+      "aria-current": open ? "page" : void 0,
+      "data-rail": rail || void 0,
+      onClick: () => onClick?.()
+    },
+    (0, import_react50.createElement)(WorkerIcon),
+    !rail ? (0, import_react50.createElement)("span", { className: "bt-side-label" }, label) : null,
+    !rail && typeof window !== "undefined" && !window.dshDesktop ? (0, import_react50.createElement)("span", { className: "bt-wk-hint" }, t("Desktop")) : null
+  );
 }
 function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = null }) {
   const bots = Array.isArray(roster?.bots) ? roster.bots.filter(isRecord4) : [];
@@ -63647,6 +63728,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
   const activeBot = bots.find((bot) => bot.id === selectedBot) || bots.find((bot) => bot.id === roster?.mainBotId) || bots[0] || null;
   const activeBotId = activeBot?.id ?? null;
   const [snapshot, setSnapshot] = (0, import_react50.useState)(null);
+  const [desktopOnly, setDesktopOnly] = (0, import_react50.useState)(false);
   const [phase, setPhase] = (0, import_react50.useState)("loading");
   const [loadError, setLoadError] = (0, import_react50.useState)(null);
   const [cmdError, setCmdError] = (0, import_react50.useState)(null);
@@ -63673,6 +63755,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
   const aliveRef = (0, import_react50.useRef)(false);
   const seqRef = (0, import_react50.useRef)(0);
   (0, import_react50.useEffect)(() => {
+    if (desktopOnly) return;
     const seq = ++seqRef.current;
     const botId = activeBotId;
     aliveRef.current = true;
@@ -63721,6 +63804,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
         setLoadError(null);
       } catch (error) {
         if (!live2()) return;
+        if (requiresDesktop(error)) return setDesktopOnly(true);
         if (silent) return;
         setPhase("ready");
         setLoadError(messageOf(error) || t("Could not load work items."));
@@ -63743,7 +63827,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
       clearInterval(timer3);
       if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("focus", onFocus);
     };
-  }, [activeBotId]);
+  }, [activeBotId, desktopOnly]);
   const patch = (field) => (event) => {
     const value = event?.target?.value;
     if (field === "title" || field === "prompt") setFormError(null);
@@ -63780,7 +63864,8 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
       throw new Error(t("Could not load work items."));
     } catch (error) {
       if (aliveRef.current && activeBotRef.current === botId) {
-        setCmdError(messageOf(error) || t("Request failed."));
+        if (requiresDesktop(error)) setDesktopOnly(true);
+        else setCmdError(messageOf(error) || t("Request failed."));
       }
       return false;
     } finally {
@@ -63806,7 +63891,8 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
       setPhase("ready");
     } catch (error) {
       if (aliveRef.current && activeBotRef.current === botId) {
-        setLoadError(messageOf(error) || t("Could not load work items."));
+        if (requiresDesktop(error)) setDesktopOnly(true);
+        else setLoadError(messageOf(error) || t("Could not load work items."));
       }
     } finally {
       if (busyRef.current === ticket) {
@@ -64085,7 +64171,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
       },
       (0, import_react50.createElement)(
         "header",
-        { className: "bt-wk-top", "data-window-drag": true },
+        { className: "bt-wk-top", "data-window-drag": true, "data-desktop-only": desktopOnly || void 0 },
         (0, import_react50.createElement)(
           "div",
           { className: "bt-wk-top-in" },
@@ -64101,14 +64187,14 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
             (0, import_react50.createElement)(
               "div",
               { className: "bt-wk-head-acts" },
-              snapshot ? (0, import_react50.createElement)("button", {
+              !desktopOnly && snapshot ? (0, import_react50.createElement)("button", {
                 type: "button",
                 className: "bt-wk-btn",
                 "data-tone": "primary",
                 disabled: locked || !activeBotId,
                 onClick: toggleCreate
               }, (0, import_react50.createElement)(PlusIcon), t("New work item")) : null,
-              (0, import_react50.createElement)("button", {
+              !desktopOnly ? (0, import_react50.createElement)("button", {
                 type: "button",
                 className: "bt-icon-btn",
                 "aria-label": t("Refresh"),
@@ -64117,7 +64203,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
                 onClick: () => {
                   void refresh();
                 }
-              }, (0, import_react50.createElement)(RefreshIcon)),
+              }, (0, import_react50.createElement)(RefreshIcon)) : null,
               (0, import_react50.createElement)("button", {
                 type: "button",
                 className: "bt-icon-btn",
@@ -64129,7 +64215,14 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
           )
         )
       ),
-      (0, import_react50.createElement)(
+      desktopOnly ? (0, import_react50.createElement)(
+        "div",
+        { className: "bt-wk-desktop", role: "status" },
+        (0, import_react50.createElement)("span", null, (0, import_react50.createElement)(MonitorIcon)),
+        (0, import_react50.createElement)("h2", null, t("Work items are only available in the local desktop app")),
+        (0, import_react50.createElement)("p", null, t("Open DK Bots in the DeepSeek Harness desktop app on this computer and select “Work items”.")),
+        (0, import_react50.createElement)("button", { type: "button", className: "bt-wk-btn", "data-tone": "primary", onClick: () => actionsRef.current?.closeWorkers?.() }, t("Back to chat"))
+      ) : (0, import_react50.createElement)(
         "div",
         { className: "bt-wk-scroll" },
         (0, import_react50.createElement)(
@@ -64375,11 +64468,18 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
 var WORKER_CSS = `
 .bt-wk-pane{z-index:44}
 .bt-wk-trigger{position:relative}
-.bt-side-top .bt-wk-trigger[aria-current=page],.bt-leftcol-foot-rail .bt-wk-trigger[aria-current=page]{background:var(--bt-active);color:var(--bt-ink)}
+.bt-leftcol-foot-rail .bt-wk-trigger[aria-current=page]{background:var(--bt-active);color:var(--bt-ink)}
 .bt-wk-page{flex:1;min-width:0;display:flex;flex-direction:column;--bt-flat-w:1;background:var(--bt-main);color:var(--bt-ink);font-family:var(--bt-font);animation:bt-wk-fade .14s ease-out}
 .bt-wk-page:focus{outline:none}
 @keyframes bt-wk-fade{from{opacity:0}to{opacity:1}}
 .bt-wk-top{flex:none;padding:14px 22px;border-bottom:1px solid var(--bt-line)}
+.bt-wk-top[data-desktop-only]{border:0}
+.bt-wk-desktop{display:flex;flex-direction:column;align-items:center;padding:40px 22px 24px;overflow:auto;text-align:center}
+.bt-wk-desktop>span{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:13px;background:var(--bt-accent-soft);color:var(--bt-accent)}
+.bt-wk-desktop>span svg{width:24px;height:24px}
+.bt-wk-desktop h2{margin:18px 0 6px;font-size:16px;line-height:1.5;font-weight:600;text-wrap:balance}
+.bt-wk-desktop p{margin:0;max-width:38em;font-size:14px;line-height:1.7;color:color-mix(in srgb,var(--bt-ink) 30%,var(--bt-ink-2));text-wrap:pretty}
+.bt-wk-desktop .bt-wk-btn{margin-top:20px;height:34px;padding:0 16px;font-size:13px}
 html[data-platform=darwin]:not([data-fullscreen]) .bt-wk-top{padding-left:calc(max(76px,var(--bt-caption-start,76px)) + 12px)}
 .bt-wk-head-row,.bt-wk-head-acts{display:flex;align-items:center;gap:6px}
 .bt-wk-head-row{justify-content:space-between;flex-wrap:wrap}
@@ -64605,10 +64705,12 @@ var PinMark = () => (0, import_react52.createElement)("span", { className: "bt-p
 var nameIfCut = (event) => {
   const row = event.currentTarget;
   const name = row.querySelector(".bt-row-title");
+  const role = name?.parentElement?.querySelector(".bt-row-role");
   const status = row.getAttribute("data-status");
-  if (name && name.scrollWidth > name.clientWidth) row.title = status ? `${name.textContent}
-${status}` : name.textContent;
-  else row.removeAttribute("title");
+  const roleCut = role && (role.scrollWidth > role.clientWidth || role.parentElement.scrollHeight > role.parentElement.clientHeight);
+  if (name && (name.scrollWidth > name.clientWidth || roleCut)) {
+    row.title = [name.textContent, role?.textContent, status].filter(Boolean).join("\n");
+  } else row.removeAttribute("title");
 };
 var useFalse2 = () => false;
 var useNull = () => null;
@@ -64734,14 +64836,18 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useUi, u
         "aria-label": label,
         "aria-current": active && !hasOpenExtThread ? "page" : void 0,
         "data-bot-id": id,
-        title: [bot.name, ...statusLines.length > 0 ? statusLines : [preview]].filter(Boolean).join("\n"),
+        title: [bot.name, bot.role, ...statusLines.length > 0 ? statusLines : [preview]].filter(Boolean).join("\n"),
         onClick: () => actions.openSession(id),
         onContextMenu
       },
-      (0, import_react52.createElement)(BotAvatar, { bot, size: 60, state, main: true }),
+      (0, import_react52.createElement)(BotAvatar, { bot, size: 34, state, main: true }),
       alert && !active && state !== "alert" ? (0, import_react52.createElement)("span", { className: "bt-dot bt-dot-wait", "aria-hidden": true }) : null,
-      (0, import_react52.createElement)("span", { className: "bt-tile-name" }, bot.name),
-      bot.role ? (0, import_react52.createElement)("span", { className: "bt-chip" }, bot.role) : null
+      (0, import_react52.createElement)(
+        "span",
+        { className: "bt-row-body" },
+        (0, import_react52.createElement)("span", { className: "bt-tile-name" }, bot.name),
+        bot.role ? (0, import_react52.createElement)("span", { className: "bt-tile-role" }, bot.role) : null
+      )
     ));
   }
   const draggable = wide && !tile && (canDrag ?? Boolean(onDragStart)) && Boolean(onDragStart);
@@ -64772,7 +64878,18 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useUi, u
     wide ? (0, import_react52.createElement)(
       "span",
       { className: "bt-row-body" },
-      (0, import_react52.createElement)("span", { className: "bt-row-name" }, (0, import_react52.createElement)("span", { className: "bt-row-title" }, bot.name), bot.role ? (0, import_react52.createElement)("span", { className: "bt-tag" }, bot.role) : null, external ? (0, import_react52.createElement)("span", { className: "bt-tag bt-tag-external", "data-external-badge": "" }, t("External")) : null, pinned ? (0, import_react52.createElement)(PinMark) : null),
+      (0, import_react52.createElement)(
+        "span",
+        { className: "bt-row-name" },
+        (0, import_react52.createElement)(
+          "span",
+          { className: "bt-row-identity" },
+          (0, import_react52.createElement)("span", { className: "bt-row-title" }, bot.name),
+          bot.role ? (0, import_react52.createElement)("span", { className: "bt-tag bt-row-role" }, bot.role) : null
+        ),
+        external ? (0, import_react52.createElement)("span", { className: "bt-tag bt-tag-external", "data-external-badge": "" }, t("External")) : null,
+        pinned ? (0, import_react52.createElement)(PinMark) : null
+      ),
       waitLine ? previewLine("bt-row-preview bt-row-preview-wait", waitLine, askTime) : runningLine ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, runningLine) : awayLine ? previewLine("bt-row-preview", (0, import_react52.createElement)(Shimmer, null, awayLine), awayTime) : deferredWaitLine ? previewLine("bt-row-preview bt-row-preview-wait", deferredWaitLine, askTime) : extThreadWaitLine ? previewLine("bt-row-preview bt-row-preview-wait", extThreadWaitLine, "") : waitsFor ? previewLine("bt-row-preview", waitsFor, waitsTime) : extThreadRunningLine ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, (0, import_react52.createElement)(Shimmer, null, extThreadRunningLine)) : preview ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, preview) : null
     ) : null,
     wide && alert && !rowSelected ? (0, import_react52.createElement)("span", { className: "bt-unread bt-unread-wait", "aria-hidden": true }) : wide && unread && !rowSelected ? (0, import_react52.createElement)("span", { className: "bt-unread", "aria-hidden": true }) : !wide && !rowSelected && (alert || unread) ? (0, import_react52.createElement)("span", { className: `bt-dot${alert ? " bt-dot-wait" : ""}`, "aria-hidden": true }) : null
@@ -66170,8 +66287,6 @@ function TeamSidebar(props) {
     { className: "bt-side-top" },
     (0, import_react52.createElement)("span", { className: "bt-brand" }, (0, import_react52.createElement)(BrandName)),
     (0, import_react52.createElement)("button", { type: "button", className: "bt-round", "aria-label": t("Search"), title: t("Search"), onClick: () => actions.openPalette() }, (0, import_react52.createElement)(SearchIcon)),
-    (0, import_react52.createElement)(InboxEntry, { roster, open: inboxOpen, actions: rowActions }),
-    (0, import_react52.createElement)(WorkerEntry, { open: workersOpen, onClick: toggleWorkers }),
     (0, import_react52.createElement)("button", { type: "button", className: "bt-round", "aria-label": t("New…"), title: t("New…"), onClick: () => actions.openNewChat("new") }, (0, import_react52.createElement)(PlusIcon)),
     (0, import_react52.createElement)("button", { type: "button", className: "bt-round bt-side-collapse", "aria-label": t("Collapse sidebar"), title: t("Collapse sidebar"), onClick: onToggle }, (0, import_react52.createElement)(SidebarIcon))
   ) : (0, import_react52.createElement)(
@@ -66187,12 +66302,12 @@ function TeamSidebar(props) {
     title: agentLabel,
     "aria-label": agentLabel,
     onClick: (event) => props.switchFromIcon ? props.switchFromIcon("agent", event.currentTarget) : actions.setSurface("agent")
-  }, (0, import_react52.createElement)(import_dsh_client_ui_primitives.FishLogo, { size: 24 }), switchBadge(agentCount)) : null;
+  }, (0, import_react52.createElement)(import_dsh_client_ui_primitives.FishLogo, { size: 24 }), switchBadge(agentCount), wideContent ? (0, import_react52.createElement)("span", { className: "bt-side-label" }, t("Switch to Agent")) : null) : null;
   const foot = wideContent ? (0, import_react52.createElement)(
     import_react52.Fragment,
     null,
     returnToAgent,
-    (0, import_react52.createElement)("div", { className: "bt-leftcol-foot" }, (0, import_react52.createElement)(AccountLauncher, { seat: false, roster, actions }), props.renderFooterActions?.(wideContent))
+    (0, import_react52.createElement)("div", { className: "bt-leftcol-foot" }, (0, import_react52.createElement)(AccountLauncher, { seat: false, roster, actions, labeled: true }), props.renderFooterActions?.(wideContent))
   ) : (0, import_react52.createElement)(
     "div",
     { className: "bt-leftcol-foot bt-leftcol-foot-rail" },
@@ -66224,6 +66339,12 @@ function TeamSidebar(props) {
     "div",
     { className: wideContent ? "bt-side" : "bt-side bt-rail", onKeyDown: typeToSearch },
     top,
+    wideContent ? (0, import_react52.createElement)(
+      "div",
+      { className: "bt-side-shortcuts" },
+      (0, import_react52.createElement)(InboxEntry, { roster, open: inboxOpen, actions: rowActions }),
+      (0, import_react52.createElement)(WorkerEntry, { open: workersOpen, onClick: toggleWorkers })
+    ) : null,
     wideContent && roster.readOnly ? (0, import_react52.createElement)("div", { className: "bt-hint bt-read-only", role: "status" }, hostText(roster.readOnly)) : null,
     (0, import_react52.createElement)(
       "div",
@@ -66304,7 +66425,7 @@ function pressesShellShortcut(event, id) {
 var NO_SUBSCRIBE2 = () => () => {
 };
 var NO_SNAPSHOT = () => null;
-function AccountLauncher({ seat = true, settingsOpen, openSettings: seatOpenSettings, actions: rawActions }) {
+function AccountLauncher({ seat = true, labeled = false, settingsOpen, openSettings: seatOpenSettings, actions: rawActions }) {
   const actions = rawActions && typeof rawActions.openSettings === "function" ? rawActions : {
     ...rawActions,
     ...typeof seatOpenSettings === "function" ? { openSettings: (page) => seatOpenSettings(page) } : {}
@@ -66414,8 +66535,9 @@ function AccountLauncher({ seat = true, settingsOpen, openSettings: seatOpenSett
     null,
     (0, import_react52.createElement)(
       "button",
-      { ref: button, type: "button", className: "bt-account", "aria-label": t("Account"), "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle },
-      (0, import_react52.createElement)("span", { className: "bt-you", "aria-hidden": true }, (0, import_react52.createElement)(GearIcon))
+      { ref: button, type: "button", className: "bt-account", "aria-label": labeled ? t("Settings and more") : t("Account"), "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle },
+      (0, import_react52.createElement)("span", { className: "bt-you", "aria-hidden": true }, (0, import_react52.createElement)(GearIcon)),
+      labeled ? (0, import_react52.createElement)("span", { className: "bt-side-label" }, t("Settings and more")) : null
     ),
     open && box ? (0, import_react_dom11.createPortal)((0, import_react52.createElement)(
       "div",
@@ -66541,7 +66663,12 @@ var RETURN_CSS = `
 .bt-return{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
 .bt-return{position:relative;overflow:visible}
 .bt-return-dot{position:absolute;z-index:1;top:calc(50% - 14px);right:calc(50% - 14px);width:5px;height:5px;border-radius:50%;background:var(--bt-return-badge,#e53945);pointer-events:none}
-.bt-side>.bt-return-agent{align-self:flex-start}
+.bt-side>.bt-return-agent,.bt-side:not(.bt-rail) .bt-leftcol-foot>.bt-account{width:auto;min-width:0;justify-content:flex-start;align-items:center;gap:6px;padding:0 6px;border-radius:8px;font:inherit;font-size:13px;color:var(--bt-ink-2)}
+.bt-side>.bt-return-agent:hover,.bt-side:not(.bt-rail) .bt-leftcol-foot>.bt-account:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-side>.bt-return-agent .bt-return-dot{left:25px;right:auto}
+.bt-side:not(.bt-rail) .bt-leftcol-foot{padding-top:2px}
+.bt-side:not(.bt-rail) .bt-leftcol-foot>.bt-account{flex:1}
+.bt-side:not(.bt-rail) .bt-leftcol-foot .bt-you{flex:none;width:24px;height:24px;background:none;box-shadow:none}
 .bt-return-agent svg{width:24px;height:24px}
 .bt-return:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 .bt-return:active{transform:scale(.96)}
@@ -74322,6 +74449,9 @@ function rowSearchText(row) {
     KIND_LABELS[row.kind],
     row.source,
     SOURCE_LABELS[row.source],
+    row.toolTitle,
+    row.toolPurpose,
+    row.meta?.fullDescription,
     row.status,
     row.teamKind,
     row.teamName,
@@ -75547,6 +75677,57 @@ function CapabilityPickerBody({
   );
 }
 
+// src/client/locales/zh-tools.js
+var TOOL_COPY_ZH = {
+  answer_work: ["答复协作请求", "答复其他 Bot 在受托任务中提出的问题，让任务继续。"],
+  ask_back: ["请委派方确认", "遇到需要决定的问题时，暂停任务并询问委派方。"],
+  ask_user: ["向用户提问", "在对话中发送选择题，等待用户回答。群聊中只能选已有选项。"],
+  attach_capability: ["申请并启用能力", "请求桌面端审批。只有主 Bot 能为其他 Bot 添加能力。"],
+  cancel_work: ["取消委派", "停止自己委派的任务并记录原因，不唤醒对方回复。"],
+  create_bot: ["创建 Bot", "仅主 Bot 可用。创建团队成员并在侧栏展示。"],
+  create_group: ["创建群聊", "仅主 Bot 可用。邀请用户和团队成员加入新群聊。"],
+  delegate_work: ["委派任务", "把具体任务或问题交给其他 Bot，并接收处理结果。"],
+  delete_capability: ["删除共享能力", "请求审批后删除共享能力，同时从所有 Bot 移除。"],
+  delete_group: ["删除群聊", "仅主 Bot 可用。按用户要求删除群聊并归档历史记录。"],
+  detach_capability: ["移除已启用的能力", "从自己身上移除共享能力。只有主 Bot 能为其他 Bot 移除。"],
+  group_goal: ["管理群聊目标", "成员可查看目标、验收条件和阶段任务。仅群管理员或主 Bot 可修改。"],
+  group_relay: ["转发群聊消息", "仅供群聊中转使用。把用户消息转给被点名的 Bot 并收集回复。"],
+  group_schedule_create: ["安排群聊定时消息", "按用户明确要求，在当前群聊定时发送消息。"],
+  group_task: ["跟进群聊任务", "由群成员登记负责的工作，并更新进度和结果。"],
+  group_todo: ["维护群聊待办", "群成员可查看、新增和勾选同一份待办清单。"],
+  job_kill: ["取消后台作业", "停止当前 Bot 会话中指定的后台作业。"],
+  job_list: ["列出后台作业", "查看当前 Bot 会话中的后台作业和运行状态。"],
+  job_output: ["读取作业输出", "获取当前会话中指定后台作业的最新输出。"],
+  list_bot_models: ["查看可用模型", "列出 Bot 可用的模型，以及当前模型支持的思考强度。"],
+  list_bots: ["查看团队成员", "查看 Bot 的角色、分工、当前状态和可见群聊。"],
+  list_capabilities: ["查看能力清单", "查看共享能力、Bot 的启用情况和宿主提供的工具。"],
+  list_secrets: ["查看密钥权限", "查看密钥名称、用途和获授权的 Bot，密钥值始终隐藏。"],
+  memory_delete: ["归档过期记忆", "将过期或不再准确的记忆主题移入归档。"],
+  memory_list: ["查看记忆目录", "列出指定范围内的长期记忆主题和摘要信息。"],
+  memory_read: ["读取记忆", "查看指定记忆主题的内容、属性和时效状态。"],
+  memory_write: ["写入记忆", "创建或更新长期记忆主题并刷新目录。"],
+  note_bot: ["给 Bot 留言", "把信息留给其他 Bot，供它下次工作时参考，无需立即回复。"],
+  post_to_group: ["向群聊发消息", "主 Bot 可向任意群聊发消息，其他 Bot 仅限已加入的群聊。"],
+  private_worker: ["管理私有工作事项", "仅限 Bot 自己的主对话。创建和跟进工作事项，管理执行任务的 Worker。"],
+  propose_bot_config: ["申请更改 Bot 配置", "提交权限、目录或能力变更，用户批准后生效。仅主 Bot 可替其他 Bot 申请。"],
+  read_document: ["识别文档内容", "提取文档、扫描件或图片中的文字。调用 DeepSeek 文档识别会产生费用。"],
+  read_group_chat: ["阅读群聊记录", "主 Bot 可查看任意群聊，其他 Bot 只能查看已加入群聊的近期消息。"],
+  read_own_chat: ["查阅自己的历史记录", "在自己有权查看的对话和后台任务中查找历史内容。"],
+  request_secret: ["请求密钥", "通过安全卡片请用户提供凭证。群聊中的请求会私下发送到收件箱。"],
+  save_capability: ["保存共享能力", "通过桌面端审批创建或更新共享技能和 MCP 服务。"],
+  schedule_create: ["创建定时任务", "按设定的时间和频率向目标会话发送任务消息。"],
+  schedule_edit: ["调整定时任务", "修改、暂停、恢复或删除指定的定时任务。"],
+  schedule_list: ["列出定时任务", "查看定时任务的状态和下次执行时间。"],
+  schedule_script: ["安排定时检查", "定时运行脚本，满足条件时唤醒对话。创建或修改脚本需用户审批。"],
+  schedule_view: ["查看定时任务", "按任务编号查看一项定时任务的详细设置。"],
+  show_view: ["展示交互内容", "在自己的对话或来自即时通讯的群聊中展示图表、流程和表单。"],
+  skill: ["加载技能", "从当前 Bot 的技能目录中按名称加载技能。"],
+  stop_bot: ["停止 Bot 的工作", "仅主 Bot 可用。停止其他 Bot 的当前回复、后台任务和未完成的委派。"],
+  update_bot: ["修改 Bot 设置", "更新自己的名称、角色、头像或模型等设置。只有主 Bot 能修改其他 Bot。"],
+  update_group: ["修改群聊设置", "主 Bot 可管理任意群聊，群管理员可管理自己的群聊。"],
+  vault_shell: ["使用密钥执行命令", "在群聊中运行使用密钥库变量的前台命令，超时自动停止。"]
+};
+
 // src/client/capability-settings.js
 var import_react72 = require("react");
 init_i18n();
@@ -75673,6 +75854,7 @@ function CapabilityForm({ draft, setDraft, actions, onClose, attachToBotId, onSa
 // src/client/team-capabilities-page.js
 var import_react73 = require("react");
 init_i18n();
+init_zh_tw();
 var KIND_PILLS3 = [
   ["all", "All"],
   ["tool", "Tools"],
@@ -75692,6 +75874,12 @@ var SOURCE_OPTIONS = [
   ["custom", "Custom"],
   ["dsh", "DSH"]
 ];
+function withToolCopy(row, locale) {
+  if (row.source !== "builtin" || row.kind !== "tool" || !locale.startsWith("zh") || !Object.hasOwn(TOOL_COPY_ZH, row.name)) return row;
+  const copy = TOOL_COPY_ZH[row.name];
+  const [toolTitle, toolPurpose] = locale === "zh-TW" ? copy.map(toTraditional) : copy;
+  return { ...row, toolTitle, toolPurpose };
+}
 function TeamCapabilitiesPage({ roster, actions, run: run2 }) {
   const readOnly = Boolean(roster?.readOnly);
   const catalog = useTeamCatalog(actions, roster?.revision);
@@ -75716,8 +75904,12 @@ function TeamCapabilitiesPage({ roster, actions, run: run2 }) {
     const timer3 = setTimeout(() => setConfirming(""), 4e3);
     return () => clearTimeout(timer3);
   }, [confirming]);
-  const visibleCatalogRows = catalog.rows.filter((row) => !isSystemHiddenRow(row));
+  const locale = dateLocale();
+  const visibleCatalogRows = catalog.rows.filter((row) => !isSystemHiddenRow(row)).map((row) => withToolCopy(row, locale));
   const rows2 = filterCapabilityRows(visibleCatalogRows, { q: q2, source, status, kind });
+  const query = q2.trim().toLowerCase();
+  const exact = query ? rows2.findIndex((row) => row.name.toLowerCase() === query) : -1;
+  if (exact > 0) rows2.unshift(...rows2.splice(exact, 1));
   const bots = RosterBots(catalog.bots, roster);
   const canAdd = !readOnly && typeof actions?.saveCapability === "function";
   const canPause = !readOnly && typeof actions?.setTeamCapabilityAvailability === "function";
@@ -75912,7 +76104,7 @@ function TeamCapabilitiesPage({ roster, actions, run: run2 }) {
       (0, import_react73.createElement)("h3", null, t("Team capabilities")),
       draft || !canAdd ? null : (0, import_react73.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "cap-add", disabled: readOnly, onClick: startNew }, (0, import_react73.createElement)(PlusIcon), t("Add capability"))
     ),
-    (0, import_react73.createElement)("div", { className: "bt-set-row" }, (0, import_react73.createElement)("span", { className: "bt-set-hint" }, t("All capabilities in one place. Search and filter the collection, manage shared items, and choose which Bots receive them."))),
+    (0, import_react73.createElement)("p", { className: "bt-tc-intro" }, t("Assign tools, skills and MCP services to Bots on your team.")),
     draft && !readOnly ? (0, import_react73.createElement)(CapabilityForm, {
       draft,
       setDraft,
@@ -75968,7 +76160,7 @@ function TeamCapabilitiesPage({ roster, actions, run: run2 }) {
     catalog.data && rows2.length === 0 ? (0, import_react73.createElement)("div", { className: "bt-set-row" }, (0, import_react73.createElement)("span", { className: "bt-set-hint" }, visibleCatalogRows.length === 0 ? t("No capabilities yet") : t("No matching capabilities"))) : null,
     catalog.data && rows2.length > 0 ? (0, import_react73.createElement)(
       "div",
-      { className: "bt-set-card bt-tc-list" },
+      { className: "bt-tc-list" },
       rows2.map((row) => {
         const item = sharedRosterItem(roster, row);
         const isDsh = isDshRow(row);
@@ -75977,9 +76169,9 @@ function TeamCapabilitiesPage({ roster, actions, run: run2 }) {
         const deletable = editable && typeof actions?.deleteCapability === "function";
         const needsApproval = item && item.kind === "mcp" && item.transport === "stdio" && !item.approved && !row.teamDisabled && !readOnly && typeof actions?.approveCapability === "function";
         const canPauseRow = canPause && !busy && Boolean(row.teamKind && row.teamName);
-        const description = row.description || row.meta?.description || "";
         const hint = blockedHint(row);
         const isExpanded = expanded === row.id;
+        const description = isExpanded && row.meta?.fullDescription || row.description || row.meta?.description || "";
         const assignedCount = row.globalAllowed ? bots.filter((bot) => dshOnFor(row, bot)).length : (row.assignedBotIds ?? []).length;
         return (0, import_react73.createElement)(
           "div",
@@ -76002,15 +76194,19 @@ function TeamCapabilitiesPage({ roster, actions, run: run2 }) {
               (0, import_react73.createElement)(
                 "div",
                 { className: "bt-tc-row-title" },
-                (0, import_react73.createElement)("span", { className: "bt-tc-name" }, row.name),
+                (0, import_react73.createElement)("span", { className: "bt-tc-name" }, row.toolTitle ?? row.name),
+                row.toolTitle ? (0, import_react73.createElement)("code", { className: "bt-tc-tool-id" }, row.name) : null,
                 row.label && row.label !== row.name ? (0, import_react73.createElement)("span", { className: "bt-tc-label" }, row.label) : null,
                 (0, import_react73.createElement)(Badges, { row, showActive: false }),
                 row.globalAllowed ? (0, import_react73.createElement)("span", { className: "bt-tag bt-tc-badge bt-tc-badge-global", "data-global-badge": "true" }, t("All Bots")) : null
               ),
-              description ? (0, import_react73.createElement)("div", { className: "bt-tc-desc" }, description) : null,
+              row.toolPurpose || description ? (0, import_react73.createElement)("div", {
+                className: "bt-tc-desc",
+                lang: !row.toolPurpose && row.meta?.fullDescription ? "en" : void 0
+              }, row.toolPurpose || description) : null,
               (0, import_react73.createElement)(Members, { row, collapsible: true }),
               hint ? (0, import_react73.createElement)("div", { className: "bt-tc-hint bt-tc-hint-blocked" }, hint) : null,
-              (0, import_react73.createElement)("div", { className: "bt-tc-assigned-line" }, (0, import_react73.createElement)(AssignedSummary, { row, bots }))
+              assignedCount > 0 || row.globalAllowed ? (0, import_react73.createElement)("div", { className: "bt-tc-assigned-line" }, (0, import_react73.createElement)(AssignedSummary, { row, bots })) : null
             ),
             row.hasGlobalAllowlist === true ? (0, import_react73.createElement)("div", { className: "bt-tc-allow-line" }, (0, import_react73.createElement)(AllowlistToggle, { row, readOnly, busy: busy || allowBusy === row.id, onRequest: requestAllowlist })) : null,
             (0, import_react73.createElement)(
@@ -76031,11 +76227,11 @@ function TeamCapabilitiesPage({ roster, actions, run: run2 }) {
                 type: "button",
                 className: "bt-soft bt-soft-sm bt-tc-expand",
                 disabled: busy,
-                "aria-label": `${t("Assign to Bots")} ${row.name}`,
+                "aria-label": [t("Assign to Bots"), row.toolTitle, row.name].filter(Boolean).join(" "),
                 "aria-expanded": isExpanded,
                 "aria-controls": `bt-tc-bots-${row.id}`,
                 onClick: () => setExpanded((previous) => previous === row.id ? "" : row.id)
-              }, `${t("Assign to Bots")} (${assignedCount})`)
+              }, t("Assign to Bots"), (0, import_react73.createElement)("span", { className: "bt-tc-count" }, String(assignedCount)))
             )
           ),
           allowConfirm && allowConfirm.id === row.id ? (0, import_react73.createElement)(AllowlistConfirm, {
@@ -76048,6 +76244,7 @@ function TeamCapabilitiesPage({ roster, actions, run: run2 }) {
           isExpanded ? (0, import_react73.createElement)(
             "div",
             { className: "bt-tc-bots", id: `bt-tc-bots-${row.id}`, "data-bot-assignments": row.id },
+            row.toolPurpose && description ? (0, import_react73.createElement)("div", { className: "bt-tc-desc", lang: "en" }, description) : null,
             bots.length === 0 ? (0, import_react73.createElement)("div", { className: "bt-set-row" }, (0, import_react73.createElement)("span", { className: "bt-set-hint" }, t("No Bots yet"))) : null,
             bots.map((bot) => {
               const entry = assignedEntryFor(row, bot.id);
@@ -76409,8 +76606,7 @@ var TEAM_CAPABILITIES_CSS = `
 .bt-tc-banner-info { border-color: color-mix(in srgb, var(--bt-accent) 34%, transparent); background: color-mix(in srgb, var(--bt-accent) 8%, var(--bt-card)); color: var(--bt-ink); }
 
 .bt-tc-list { display: flex; flex-direction: column; }
-.bt-tc-row { display: flex; flex-direction: column; gap: 8px; padding: 11px 14px; border-bottom: 1px solid var(--bt-line); transition: background .12s ease; }
-.bt-tc-row:last-child { border-bottom: 0; }
+.bt-tc-row { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; transition: background .12s ease; }
 .bt-tc-row[data-paused="true"] { opacity: 0.78; }
 .bt-tc-row-denied { opacity: 0.82; background: color-mix(in srgb, var(--bt-danger) 5%, transparent); border-left: 2px solid color-mix(in srgb, var(--bt-danger) 55%, transparent); }
 .bt-tc-row-pending { background: color-mix(in srgb, var(--bt-warn) 6%, transparent); border-left: 2px solid color-mix(in srgb, var(--bt-warn) 58%, transparent); }
@@ -76446,6 +76642,20 @@ var TEAM_CAPABILITIES_CSS = `
 .bt-tc-bot-chip[data-denied="true"], .bt-tc-bot-chip-denied { color: var(--bt-danger); }
 .bt-tc-bot-chip-global { color: var(--bt-accent); }
 .bt-tc-row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.bt-tc-page > .bt-la-sec-head > h3 { font-size: 16px; line-height: 1.2; font-weight: 600; color: var(--bt-ink); }
+.bt-tc-intro { margin: -6px 0 10px; font-size: 13px; line-height: 1.7; text-wrap: pretty; }
+.bt-tc-page .bt-tc-row-main { align-items: center; }
+.bt-tc-page .bt-tc-row-main:has(.bt-tc-desc[lang=en]) { align-items: flex-start; }
+.bt-tc-page .bt-tc-row-title { font-size: 14px; line-height: 21px; }
+.bt-tc-tool-id { margin-inline: 3px; font: .875em/1.5 var(--bt-mono); overflow-wrap: anywhere; }
+.bt-tc-intro, .bt-tc-tool-id, .bt-tc-page .bt-tc-desc { color: color-mix(in srgb, var(--bt-ink) 30%, var(--bt-ink-2)); }
+.bt-tc-page .bt-tc-desc { font-size: 13px; line-height: 1.7; text-wrap: pretty; }
+.bt-tc-page .bt-tc-desc[lang=en] { line-height: 1.55; max-width: 65ch; }
+.bt-tc-page .bt-tc-expand { gap: 9px; height: 32px; font-size: 13px; }
+.bt-tc-count { color: var(--bt-ink-2); font-variant-numeric: tabular-nums; }
+.bt-tc:is(.bt-tc-page,.bt-tc-drawer) .bt-tc-pill { background: var(--bt-hover); border: 0; border-radius: 8px; min-height: 28px; }
+.bt-tc:is(.bt-tc-page,.bt-tc-drawer) .bt-tc-pill:hover { background: var(--bt-active); }
+.bt-tc:is(.bt-tc-page,.bt-tc-drawer) .bt-tc-pill[aria-pressed=true] { background: var(--bt-accent-soft); }
 
 .bt-tc-group { border: 1px solid var(--bt-line); border-radius: 12px; background: var(--bt-card); overflow: hidden; }
 .bt-tc-group-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 0; background: transparent; color: var(--bt-ink); font: inherit; font-weight: 600; font-size: 0.92em; text-align: left; cursor: pointer; transition: background .12s ease; }
@@ -76495,6 +76705,8 @@ var TEAM_CAPABILITIES_CSS = `
 .bt-tc-drawer { gap: 10px; }
 .bt-tc-drawer .bt-tc-tool-grid { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
 .bt-tc-drawer .bt-tc-sys-summary { white-space: normal; }
+.bt-tc:is(.bt-tc-page,.bt-tc-drawer) :is(.bt-tc-sys-toggle,.bt-tc-sys-summary,.bt-tc-sys-intro,.bt-tc-conflict-head,.bt-tc-conflict-note) { font-size: 12px; line-height: 1.65; }
+.bt-tc:is(.bt-tc-page,.bt-tc-drawer) :is(.bt-tc-sys-summary,.bt-tc-conflict-note) { color: var(--bt-ink-2); }
 .bt-tc-pick-row { padding: 10px 2px; }
 .bt-tc-picker .bt-tc-search { flex: 1 1 130px; min-width: 120px; }
 .bt-tc-picker .bt-tc-search-icon { left: 9px; }
@@ -76511,6 +76723,15 @@ var TEAM_CAPABILITIES_CSS = `
 .bt-tc-picker .bt-tc-row-info { flex: 1 1 120px; min-width: 0; }
 .bt-tc-picker .bt-tc-row-actions { flex: 0 1 auto; max-width: 100%; justify-content: flex-end; }
 .bt-tc-picker .bt-tc-pick-row .bt-tc-name { font-weight: 500; }
+.bt-tc-drawer .bt-tc-head > h3 { color: var(--bt-ink); margin: 0; }
+.bt-tc-drawer .bt-tc-select { flex: 1 1 106px; max-width: none; }
+.bt-tc-drawer .bt-tc-switch-label, .bt-tc-drawer .bt-tc-hint { font-size: 12px; }
+.bt-tc-drawer .bt-tc-list { gap: 2px; }
+.bt-tc-drawer .bt-tc-pick-row { box-sizing: border-box; min-height: 44px; padding: 8px 3px; justify-content: center; border: 0; border-radius: 8px; background: transparent; }
+.bt-tc-drawer .bt-tc-pick-row:hover { background: var(--bt-hover); }
+.bt-tc-drawer .bt-tc-row-title { gap: 5px; }
+.bt-tc-drawer .bt-tc-badge { padding-inline: 4px; }
+.bt-tc-drawer .bt-tc-name { font-size: 13px; }
 .bt-tc-advanced { margin-top: 10px; border: 1px solid var(--bt-line); border-radius: 12px; padding: 8px 12px; }
 .bt-tc-advanced > summary { cursor: pointer; font-weight: 600; color: var(--bt-ink-2); padding: 4px 0; }
 .bt-tc-advanced > summary:hover { color: var(--bt-ink); }
@@ -76526,6 +76747,7 @@ var TEAM_CAPABILITIES_CSS = `
 
 @media (max-width: 640px) {
   .bt-tc-row-main { flex-direction: column; }
+  .bt-tc-page .bt-tc-row-main { align-items: flex-start; }
   .bt-tc-row-info { flex: 0 0 auto; width: 100%; }
   .bt-tc-row-actions { justify-content: flex-start; }
   .bt-tc-picker .bt-tc-row-main { flex-direction: row; }
@@ -79797,7 +80019,6 @@ function Empty({ text, soft = false }) {
   );
 }
 function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }) {
-  const [tab, setTab] = (0, import_react83.useState)("wait");
   const [who, setWho] = (0, import_react83.useState)("all");
   const [dismissingAll, setDismissingAll] = (0, import_react83.useState)(false);
   const dismissingAllRef = (0, import_react83.useRef)(false);
@@ -79913,6 +80134,30 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
   }, [sourcesKey]);
   const activeWho = who !== "all" && !sources2.includes(who) ? "all" : who;
   const shown = visible.filter((item) => activeWho === "all" || itemDisplayBotId(item, approvals) === activeWho || item.roomId === activeWho);
+  const completedBots = (useBotCompletions ?? useNothing)((map) => Object.keys(map ?? {}).filter((id) => map[id] === true).sort().join("|"));
+  const statusBots = (useSessionStatus ?? useNothing)((map) => (roster.bots ?? []).map((bot) => currentPart(bot)).filter((id) => map?.get?.(id)?.completionUnread === true).join("|"));
+  const botUnread = (useBotCompletions ? completedBots : statusBots) ?? "";
+  const roomUnread = (useSessionStatus ?? useNothing)((map) => (roster.rooms ?? []).filter((room2) => map?.get?.(room2.sessionId ?? room2.id)?.completionUnread === true).map((room2) => room2.id).join("|")) ?? "";
+  const unreadParts = new Set(botUnread.split("|").filter(Boolean));
+  const unreadRoomIds = roomUnread.split("|").filter(Boolean);
+  const roomMetaKey = (useSessions ?? useNothing)((list) => unreadRoomIds.map((id) => {
+    const room2 = roster.roomsById?.[id];
+    if (!room2) return "";
+    const part = room2.sessionId ?? room2.id;
+    return `${id}\0${list?.byId?.[part]?.updatedAt ?? 0}\0${previewOf(list, part)}`;
+  }).join("")) ?? "";
+  const roomMeta = new Map(roomMetaKey ? roomMetaKey.split("").filter(Boolean).map((entry) => {
+    const [id, at3, preview] = entry.split("\0");
+    return [id, { at: Number(at3) || 0, preview: preview ?? "" }];
+  }) : []);
+  const replies = [
+    ...(roster.bots ?? []).filter((bot) => unreadParts.has(currentPart(bot))).map((bot) => ({ id: bot.id, bot, at: bot.lastAt ?? 0, preview: bot.preview })),
+    ...unreadRoomIds.map((id) => roster.roomsById?.[id]).filter(Boolean).map((room2) => {
+      const meta = roomMeta.get(room2.id);
+      return { id: room2.id, room: room2, at: room2.lastAt || meta?.at || 0, preview: room2.preview || meta?.preview || "" };
+    })
+  ].sort((a, b2) => b2.at - a.at);
+  const [tab, setTab] = (0, import_react83.useState)(items.length === 0 && replies.length > 0 ? "replies" : "wait");
   const scopeKey = `${tab}\0${activeWho}`;
   const scopeChanged = seenRef.current === null || seenRef.current.scope !== scopeKey;
   const freshIds = scopeChanged ? NONE4 : items.filter((item) => !seenRef.current.ids.has(item.id)).map((item) => item.id);
@@ -79940,29 +80185,6 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
   (0, import_react83.useEffect)(() => {
     if (who !== "all" && !sources2.includes(who)) setWho("all");
   }, [who, sourcesKey]);
-  const completedBots = (useBotCompletions ?? useNothing)((map) => Object.keys(map ?? {}).filter((id) => map[id] === true).sort().join("|"));
-  const statusBots = (useSessionStatus ?? useNothing)((map) => (roster.bots ?? []).map((bot) => currentPart(bot)).filter((id) => map?.get?.(id)?.completionUnread === true).join("|"));
-  const botUnread = (useBotCompletions ? completedBots : statusBots) ?? "";
-  const roomUnread = (useSessionStatus ?? useNothing)((map) => (roster.rooms ?? []).filter((room2) => map?.get?.(room2.sessionId ?? room2.id)?.completionUnread === true).map((room2) => room2.id).join("|")) ?? "";
-  const unreadParts = new Set(botUnread.split("|").filter(Boolean));
-  const unreadRoomIds = roomUnread.split("|").filter(Boolean);
-  const roomMetaKey = (useSessions ?? useNothing)((list) => unreadRoomIds.map((id) => {
-    const room2 = roster.roomsById?.[id];
-    if (!room2) return "";
-    const part = room2.sessionId ?? room2.id;
-    return `${id}\0${list?.byId?.[part]?.updatedAt ?? 0}\0${previewOf(list, part)}`;
-  }).join("")) ?? "";
-  const roomMeta = new Map(roomMetaKey ? roomMetaKey.split("").filter(Boolean).map((entry) => {
-    const [id, at3, preview] = entry.split("\0");
-    return [id, { at: Number(at3) || 0, preview: preview ?? "" }];
-  }) : []);
-  const replies = [
-    ...(roster.bots ?? []).filter((bot) => unreadParts.has(currentPart(bot))).map((bot) => ({ id: bot.id, bot, at: bot.lastAt ?? 0, preview: bot.preview })),
-    ...unreadRoomIds.map((id) => roster.roomsById?.[id]).filter(Boolean).map((room2) => {
-      const meta = roomMeta.get(room2.id);
-      return { id: room2.id, room: room2, at: room2.lastAt || meta?.at || 0, preview: room2.preview || meta?.preview || "" };
-    })
-  ].sort((a, b2) => b2.at - a.at);
   const sections = INBOX_SECTIONS.map(([group, title]) => {
     const rows2 = shown.filter((item) => item.group === group).sort((a, b2) => a.at - b2.at || (a.id < b2.id ? -1 : 1));
     return { group, title, rows: rows2 };
@@ -80242,7 +80464,7 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
 var INBOX_CSS = `
 .bt-ib-trigger{position:relative}
 .bt-ib-trigger[data-has]{color:var(--bt-ink)}
-.bt-side-top .bt-ib-trigger[aria-current=page],.bt-leftcol-foot-rail .bt-ib-trigger[aria-current=page]{background:var(--bt-active);color:var(--bt-ink)}
+.bt-leftcol-foot-rail .bt-ib-trigger[aria-current=page]{background:var(--bt-active);color:var(--bt-ink)}
 .bt-ib-badge{position:absolute;top:-1px;right:-2px;min-width:15px;height:15px;padding:0 4px;box-sizing:border-box;border-radius:999px;corner-shape:round;background:var(--bt-accent);color:var(--bt-accent-ink);font-size:10px;line-height:15px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 0 0 1.5px var(--bt-sidebar);pointer-events:none}
 .bt-ib-trigger[data-rail] .bt-ib-badge{top:-3px;right:-3px;min-width:16px;height:16px;line-height:16px}
 .bt-ib-pane{z-index:44}
@@ -86796,16 +87018,17 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
   }).map((key) => menuItemFor(key, actions, sessionId));
   const pluginMore = bot !== void 0 || room2 !== void 0 ? sideAppMenuItems(sessionId, actions, (id) => onSelectSideApp ? onSelectSideApp(id) : actions.setPanelView?.(id), extraMenuItems) : [];
   const more = pluginMore.length > 0 ? baseMore.length > 0 ? [...baseMore, { sep: true }, ...pluginMore] : pluginMore : baseMore;
-  const top = (0, import_react97.createElement)(
+  const top = (identity2) => (0, import_react97.createElement)(
     "div",
     { className: "bt-drawer-top", "data-move": side2, "data-window-drag": !hasStrip || void 0 },
+    identity2,
     bot || room2 ? (0, import_react97.createElement)("button", { type: "button", className: "bt-round", "aria-label": bot ? t("Edit Bot") : t("Group settings"), title: bot ? t("Edit Bot") : t("Group settings"), "data-info-row": "settings", onClick: () => setView("settings") }, (0, import_react97.createElement)(GearIcon)) : null,
     more.length > 0 ? (0, import_react97.createElement)("span", { "data-info-row": "more" }, (0, import_react97.createElement)(PanelMenu, { items: more, className: "bt-round", "aria-label": t("New tab") })) : null,
     hasStrip ? null : (0, import_react97.createElement)("button", { type: "button", className: "bt-round", "aria-label": t("Close details"), onClick: close }, (0, import_react97.createElement)(CloseIcon))
   );
   if (!bot && !room2) {
     return [
-      (0, import_react97.createElement)(import_react97.Fragment, { key: "top" }, top),
+      (0, import_react97.createElement)(import_react97.Fragment, { key: "top" }, top()),
       (0, import_react97.createElement)("div", { key: "body", className: "bt-drawer-body" }, (0, import_react97.createElement)("div", { className: "bt-muted" }, t("This conversation is not part of your Bot team.")))
     ];
   }
@@ -86822,36 +87045,37 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
     if (room2) await run2(actions.updateRoom(room2.id, { name: next }));
   };
   const subtitle = bot ? void 0 : roomSubtitle(room2, roster);
-  return [
-    (0, import_react97.createElement)(import_react97.Fragment, { key: "top" }, top),
-    (0, import_react97.createElement)(
-      "div",
-      { key: "id", className: "bt-drawer-id", "data-move": side2 },
-      bot ? (0, import_react97.createElement)(BotAvatar, { bot, size: 64, state: botMarkState, main: isMainBot, badge: false, gaze: true, pokeable: true }) : (0, import_react97.createElement)(MemberPile, { room: room2, roster }),
-      editing ? (0, import_react97.createElement)("input", {
-        className: "bt-drawer-name-input",
-        autoFocus: true,
-        value: draftName,
-        "aria-label": bot ? t("Bot name") : t("Group name"),
-        placeholder: room2 ? t("Name after members") : void 0,
-        onChange: (event) => setDraftName(event.target.value),
-        onBlur: saveName,
-        onKeyDown: (event) => {
-          if (event.key === "Enter" && !event.nativeEvent?.isComposing && event.keyCode !== 229) void saveName();
-          if (event.key === "Escape" && !event.nativeEvent?.isComposing && event.keyCode !== 229) {
-            event.preventDefault?.();
-            event.stopPropagation?.();
-            event.nativeEvent?.stopPropagation?.();
-            cancelRename();
-          }
+  const identity = (0, import_react97.createElement)(
+    "div",
+    { key: "id", className: "bt-drawer-id", "data-move": side2 },
+    bot ? (0, import_react97.createElement)(BotAvatar, { bot, size: 34, state: botMarkState, main: isMainBot, badge: false, gaze: true, pokeable: true }) : (0, import_react97.createElement)(MemberPile, { room: room2, roster }),
+    editing ? (0, import_react97.createElement)("input", {
+      className: "bt-drawer-name-input",
+      autoFocus: true,
+      value: draftName,
+      "aria-label": bot ? t("Bot name") : t("Group name"),
+      placeholder: room2 ? t("Name after members") : void 0,
+      onChange: (event) => setDraftName(event.target.value),
+      onBlur: saveName,
+      onKeyDown: (event) => {
+        if (event.key === "Enter" && !event.nativeEvent?.isComposing && event.keyCode !== 229) void saveName();
+        if (event.key === "Escape" && !event.nativeEvent?.isComposing && event.keyCode !== 229) {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          event.nativeEvent?.stopPropagation?.();
+          cancelRename();
         }
-      }) : (0, import_react97.createElement)("button", { type: "button", className: "bt-drawer-name", "aria-label": t("Rename {name}", { name: current }), title: t("Rename"), onClick: () => {
-        cancellingRename.current = false;
-        setDraftName(room2 && !room2.named ? "" : current);
-        setEditing(true);
-      } }, current),
-      bot ? roster.readOnly ? bot.role ? (0, import_react97.createElement)("span", { className: "bt-drawer-role" }, bot.role) : null : (0, import_react97.createElement)(BotLabel, { key: `role:${bot.id}`, bot, actions, run: run2 }) : subtitle ? (0, import_react97.createElement)("span", { className: "bt-drawer-role" }, subtitle) : null
-    ),
+      }
+    }) : (0, import_react97.createElement)("button", { type: "button", className: "bt-drawer-name", "aria-label": t("Rename {name}", { name: current }), title: bot ? t("Rename {name}", { name: current }) : t("Rename"), onClick: () => {
+      cancellingRename.current = false;
+      setDraftName(room2 && !room2.named ? "" : current);
+      setEditing(true);
+    } }, current),
+    bot ? roster.readOnly ? bot.role ? (0, import_react97.createElement)("span", { className: "bt-drawer-role" }, bot.role) : null : (0, import_react97.createElement)(BotLabel, { key: `role:${bot.id}`, bot, actions, run: run2 }) : subtitle ? (0, import_react97.createElement)("span", { className: "bt-drawer-role" }, subtitle) : null
+  );
+  return [
+    (0, import_react97.createElement)(import_react97.Fragment, { key: "top" }, top(bot ? identity : null)),
+    bot ? null : identity,
     tabs.length > 1 ? (0, import_react97.createElement)(
       "div",
       { key: "tabs", ref: glide2.box, className: "bt-tabs", role: "tablist", "data-move": side2 },
@@ -86864,7 +87088,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
     ) : null,
     (0, import_react97.createElement)(
       "div",
-      { key: `body:${activeTab}`, className: "bt-drawer-body", "data-move": move },
+      { key: `body:${activeTab}`, className: "bt-drawer-body", "data-move": move, "data-capabilities": activeTab === "capabilities" || void 0 },
       errorLine,
       room2 && activeTab === "details" ? (0, import_react97.createElement)(GroupOverview, { room: room2, roster, actions, usage, useWork, useComputer, openSettings: () => setView("settings") }) : null,
       bot && activeTab === "details" ? [
@@ -87443,7 +87667,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const instant = dragging || resizing;
   const [reading, setReading] = (0, import_react98.useState)(false);
   const defaultWidth = defaultWidthOf(view);
-  const panelWidth = fitWidth(width ?? defaultWidth, widthRange(view, room2));
+  const fittedWidth = fitWidth(width ?? defaultWidth, widthRange(view, room2));
   (0, import_react98.useLayoutEffect)(() => {
     if (width !== null) return;
     if (view !== "details" && view !== "side") setWidth(defaultWidthOf(view));
@@ -87451,7 +87675,8 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   (0, import_react98.useLayoutEffect)(() => {
     chatRoom.hold(instant);
   }, [instant]);
-  const [last, setLast] = (0, import_react98.useState)({ view, width: panelWidth });
+  const [last, setLast] = (0, import_react98.useState)({ view, width: fittedWidth });
+  const panelWidth = leaving ? last.width : fittedWidth;
   if (last.view !== view || last.width !== panelWidth) {
     setLast({ view, width: panelWidth });
     if (last.view !== view) setSettling(last.width !== panelWidth && !instant && !overlay);
@@ -87464,6 +87689,28 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     chatRoom.setRight(leaving || overlay ? null : panelWidth);
     if (switched) chatRoom.hold(false);
   }, [view, panelWidth, leaving, overlay]);
+  const reversing = (0, import_react98.useRef)(false);
+  (0, import_react98.useLayoutEffect)(() => {
+    const panel = root.current;
+    if (!panel || overlay || instant || reducedMotion()) return;
+    if (!reversing.current && !(leaving && panel.getAnimations?.().some((a) => a.animationName === "bt-pane-in"))) return;
+    const slide = chatRoom.columns().flatMap((column) => column.getAnimations()).find((a) => a.transitionProperty === "margin-right");
+    if (!slide) {
+      reversing.current = false;
+      return;
+    }
+    const frames = slide.effect.getKeyframes().map(({ marginRight }) => ({
+      transform: `translateX(calc(100% - ${marginRight}))`
+    }));
+    const motion = panel.animate(frames, { ...slide.effect.getTiming(), fill: "both" });
+    if (slide.startTime !== null) motion.startTime = slide.startTime;
+    reversing.current = true;
+    if (!leaving) motion.onfinish = () => {
+      reversing.current = false;
+      motion.cancel();
+    };
+    return () => motion.cancel();
+  }, [leaving, overlay, instant, panelWidth]);
   const dragCleanup = (0, import_react98.useRef)(null);
   useEscape(() => actions.closeOverlay(), !leaving, { priority: ESCAPE_PRIORITY.PANEL });
   const opener2 = (0, import_react98.useRef)(null);
@@ -87486,6 +87733,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       mounted.current = true;
       return void 0;
     }
+    if (reversing.current) return void 0;
     setResizing(true);
     const timer3 = setTimeout(() => setResizing(false), 160);
     return () => clearTimeout(timer3);

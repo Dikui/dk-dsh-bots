@@ -141,6 +141,23 @@ test('drawer settings link opens the current Bot capability tab without duplicat
   assert.ok(byLabel(tab, 'Search capabilities'))
 })
 
+test('expanding a tool reveals a search match beyond the English preview', async () => {
+  const { TeamCapabilitiesPage, harness, React } = api()
+  const fullDescription = 'Delegate a task. Mentions are for display only.'
+  const tool = sharedRow('delegate_work', 'builtin', 'tool', {
+    description: 'Delegate a task…', meta: { assignable: false, fullDescription },
+  })
+  const actions = { listTeamCapabilities: async () => [tool] }
+  const render = () => harness.render(React.createElement(TeamCapabilitiesPage, { roster: { bots: [] }, actions }))
+  render()
+  await flush()
+  byLabel(render(), 'Search capabilities').props.onChange({ target: { value: 'mentions' } })
+  const result = render()
+  assert.ok(textOf(result).includes(tool.description))
+  byLabel(result, 'Assign to Bots delegate_work').props.onClick()
+  assert.equal(textOf(findAll(render(), n => n.props?.className === 'bt-tc-desc')), fullDescription)
+})
+
 test('team page attaches built-in skills and custom items with single positive toggle (no packs or modes)', async () => {
   const { TeamCapabilitiesPage, harness } = api()
   const calls = []

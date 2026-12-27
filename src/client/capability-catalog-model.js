@@ -132,6 +132,7 @@ export function normalizeCapabilityRow(row) {
 function rowSearchText(row) {
   return [
     row.name, row.label, row.description, row.kind, KIND_LABELS[row.kind], row.source, SOURCE_LABELS[row.source],
+    row.toolTitle, row.toolPurpose, row.meta?.fullDescription,
     row.status, row.teamKind, row.teamName,
     ...(Array.isArray(row.meta?.members) ? row.meta.members : []),
     ...(row.assignedBots ?? []).map(bot => bot.name),

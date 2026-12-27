@@ -13,6 +13,7 @@ async function load() {
       workerStatusKey, statusLabel, isFinalWorkerStatus, workerActions, modeLabel, buildWorkGroups, WORKER_CSS } from './src/client/worker-panel.js'
     export { registerLocalePack, installLocale } from './src/client/i18n.js'
     export { ZH } from './src/client/locales/zh.js'
+    export { call } from './src/client/api.js'
   `)
   const harness = makeStatefulReact()
   const mod = { exports: {} }
@@ -766,6 +767,28 @@ test('memory excerpts must be non-empty contiguous parts of the result, at most 
   assert.doesNotMatch(textOf(shortRun), /Saved to project memory\./)
   assert.equal((backend.state[BOT_A].memories ?? []).length, 1, 'refused excerpt is not saved')
   assert.equal(backend.state[BOT_A].runs.find(r => r.id === 'run-short').result, 'Short result')
+})
+
+test('a local-desktop refusal ends the work item subscription and offers a way back', async (t) => {
+  const page = await load()
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    ok: false, error: { code: 'bot/refused', details: { reason: 'local-desktop-required' } },
+  }, { status: 403 }))
+  const stop = t.mock.method(globalThis, 'clearInterval')
+  const actions = {
+    workerSnapshot: payload => page.call('workerSnapshot', payload),
+    workerCommand: () => {},
+    closeWorkers: t.mock.fn(),
+  }
+  const { settle } = await openPane(t, { page, actions })
+  const tree = await settle()
+  assert.match(textOf(tree), /only available in the local desktop app/)
+  assert.equal(button(tree, 'Retry'), undefined)
+  assert.equal(aria(tree, 'Refresh').length, 0)
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(stop.mock.callCount(), 1)
+  button(tree, 'Back to chat').props.onClick()
+  assert.equal(actions.closeWorkers.mock.callCount(), 1)
 })
 
 test('a failed initial snapshot offers Retry with the host message', async (t) => {

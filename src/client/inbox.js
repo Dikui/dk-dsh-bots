@@ -494,7 +494,6 @@ function Empty({ text, soft = false }) {
  * boxes. New replies: unread conversations; clicking opens the chat.
  */
 export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }) {
-  const [tab, setTab] = useState('wait')
   const [who, setWho] = useState('all')
   const [dismissingAll, setDismissingAll] = useState(false)
   const dismissingAllRef = useRef(false)
@@ -615,31 +614,6 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
   // for one frame before the effect restores `who` to 'all'.
   const activeWho = who !== 'all' && !sources.includes(who) ? 'all' : who
   const shown = visible.filter(item => activeWho === 'all' || itemDisplayBotId(item, approvals) === activeWho || item.roomId === activeWho)
-  const scopeKey = `${tab}\u0000${activeWho}`
-  const scopeChanged = seenRef.current === null || seenRef.current.scope !== scopeKey
-  const freshIds = scopeChanged ? NONE : items.filter(item => !seenRef.current.ids.has(item.id)).map(item => item.id)
-  const freshKey = freshIds.join('\u0000')
-  const itemsKey = items.map(item => item.id).join('\u0000')
-  useEffect(() => {
-    if (seenRef.current === null || seenRef.current.scope !== scopeKey) {
-      seenRef.current = { scope: scopeKey, ids: new Set(items.map(item => item.id)) }
-      bornLiveRef.current.clear()
-      return
-    }
-    for (const id of freshIds) {
-      seenRef.current.ids.add(id)
-      bornLiveRef.current.add(id)
-    }
-  }, [scopeKey, freshKey, itemsKey])
-  const prevWhoRef = useRef({ tab, who: activeWho })
-  useLayoutEffect(() => {
-    const prev = prevWhoRef.current
-    prevWhoRef.current = { tab, who: activeWho }
-    if (prev.tab !== tab || prev.who === activeWho || reducedMotion()) return
-    stageRef.current?.animate?.([{ opacity: 0.68 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' })
-  }, [tab, activeWho])
-  const nameOf = id => roster.byId?.[id]?.name ?? roster.roomsById?.[id]?.name ?? ''
-  useEffect(() => { if (who !== 'all' && !sources.includes(who)) setWho('all') }, [who, sourcesKey])
 
   // Conversations with replies not read yet: a Bot's own chat, or a group chat. A Bot's
   // chat reads the window's completions (bot-completions.js leaves out exchanges the user
@@ -667,6 +641,34 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
       return { id: room.id, room, at: room.lastAt || meta?.at || 0, preview: room.preview || meta?.preview || '' }
     }),
   ].sort((a, b) => b.at - a.at)
+
+  // Choose once on open. Live updates change the counts, never the selected tab.
+  const [tab, setTab] = useState(items.length === 0 && replies.length > 0 ? 'replies' : 'wait')
+  const scopeKey = `${tab}\u0000${activeWho}`
+  const scopeChanged = seenRef.current === null || seenRef.current.scope !== scopeKey
+  const freshIds = scopeChanged ? NONE : items.filter(item => !seenRef.current.ids.has(item.id)).map(item => item.id)
+  const freshKey = freshIds.join('\u0000')
+  const itemsKey = items.map(item => item.id).join('\u0000')
+  useEffect(() => {
+    if (seenRef.current === null || seenRef.current.scope !== scopeKey) {
+      seenRef.current = { scope: scopeKey, ids: new Set(items.map(item => item.id)) }
+      bornLiveRef.current.clear()
+      return
+    }
+    for (const id of freshIds) {
+      seenRef.current.ids.add(id)
+      bornLiveRef.current.add(id)
+    }
+  }, [scopeKey, freshKey, itemsKey])
+  const prevWhoRef = useRef({ tab, who: activeWho })
+  useLayoutEffect(() => {
+    const prev = prevWhoRef.current
+    prevWhoRef.current = { tab, who: activeWho }
+    if (prev.tab !== tab || prev.who === activeWho || reducedMotion()) return
+    stageRef.current?.animate?.([{ opacity: 0.68 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' })
+  }, [tab, activeWho])
+  const nameOf = id => roster.byId?.[id]?.name ?? roster.roomsById?.[id]?.name ?? ''
+  useEffect(() => { if (who !== 'all' && !sources.includes(who)) setWho('all') }, [who, sourcesKey])
 
   const sections = INBOX_SECTIONS.map(([group, title]) => {
     const rows = shown.filter(item => item.group === group).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
@@ -878,7 +880,7 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
 export const INBOX_CSS = `
 .bt-ib-trigger{position:relative}
 .bt-ib-trigger[data-has]{color:var(--bt-ink)}
-.bt-side-top .bt-ib-trigger[aria-current=page],.bt-leftcol-foot-rail .bt-ib-trigger[aria-current=page]{background:var(--bt-active);color:var(--bt-ink)}
+.bt-leftcol-foot-rail .bt-ib-trigger[aria-current=page]{background:var(--bt-active);color:var(--bt-ink)}
 .bt-ib-badge{position:absolute;top:-1px;right:-2px;min-width:15px;height:15px;padding:0 4px;box-sizing:border-box;border-radius:999px;corner-shape:round;background:var(--bt-accent);color:var(--bt-accent-ink);font-size:10px;line-height:15px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 0 0 1.5px var(--bt-sidebar);pointer-events:none}
 .bt-ib-trigger[data-rail] .bt-ib-badge{top:-3px;right:-3px;min-width:16px;height:16px;line-height:16px}
 .bt-ib-pane{z-index:44}

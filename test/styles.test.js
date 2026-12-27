@@ -463,25 +463,24 @@ test('full-window modal layers keep a top drag strip in frameless windows while 
   assert.match(css, /:is\(html\[data-windows-titlebar\],html\[data-platform=darwin\]\):not\(\[data-fullscreen\]\) \.bt-ui-dialog-mask\[data-variant="console"\]\[data-leaving\] \.bt-mem::before\{-webkit-app-region:initial;app-region:initial\}/)
 })
 
-test('main-Bot tile grows to fit its name and role chip without overflowing', () => {
+test('the horizontal main-Bot tile allows long names and roles to shrink without overflowing', () => {
   const { window, module } = bench([])
   const style = window.document.createElement('style')
   style.textContent = module.exports.SHELL_CSS
   window.document.head.appendChild(style)
   const ruleOf = selector => [...style.sheet.cssRules].find(rule => rule.selectorText === selector)
   const tile = ruleOf('.bt-tile')
-  const name = ruleOf('.bt-tile-name')
-  const chip = ruleOf('.bt-chip')
-  assert.ok(tile && name && chip)
-  assert.equal(tile.style.getPropertyValue('width'), '')
-  assert.equal(tile.style.getPropertyValue('min-width'), '95px')
-  assert.equal(tile.style.getPropertyValue('max-width'), '100%')
+  assert.equal(tile.style.getPropertyValue('display'), 'flex')
+  assert.equal(tile.style.getPropertyValue('min-width'), '0px')
+  assert.equal(tile.style.getPropertyValue('min-height'), '56px')
   assert.equal(tile.style.getPropertyValue('box-sizing'), 'border-box')
-  assert.equal(name.style.getPropertyValue('max-width'), '100%')
-  assert.equal(name.style.getPropertyValue('box-sizing'), 'border-box')
-  assert.equal(chip.style.getPropertyValue('display'), 'inline-block')
-  assert.equal(chip.style.getPropertyValue('max-width'), '100%')
-  assert.equal(chip.style.getPropertyValue('box-sizing'), 'border-box')
+  window.document.body.innerHTML = '<button class="bt-tile"><span class="bt-row-body"><span class="bt-tile-name"></span><span class="bt-tile-role"></span></span></button>'
+  assert.equal(window.getComputedStyle(window.document.querySelector('.bt-tile .bt-row-body')).minWidth, '0px')
+  for (const line of window.document.querySelectorAll('.bt-tile-name,.bt-tile-role')) {
+    const css = window.getComputedStyle(line)
+    assert.equal(css.overflow, 'hidden')
+    assert.equal(css.textOverflow, 'ellipsis')
+  }
 })
 
 test('plugin mode reserves the Windows DSH caption-menu band above the sidebar top row (#2901, #2896)', () => {

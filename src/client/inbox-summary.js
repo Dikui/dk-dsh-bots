@@ -71,8 +71,7 @@ export function useInboxCount(roster) {
 }
 
 /**
- * The sidebar's entry: a quiet icon button beside New… in both the open sidebar and
- * the rail, carrying a small count badge only while something waits.
+ * Keep the count badge in both the labeled sidebar and the icon rail.
  */
 export function InboxEntry({ roster, open, rail, actions }) {
   const count = useInboxCount(roster)
@@ -83,5 +82,6 @@ export function InboxEntry({ roster, open, rail, actions }) {
     'aria-current': open ? 'page' : undefined, 'data-has': count > 0 || undefined, 'data-rail': rail || undefined, onClick: toggle,
   },
   h(InboxIcon, { size: 16 }),
+  !rail ? h('span', { className: 'bt-side-label' }, t('Inbox')) : null,
   count > 0 ? h('span', { className: 'bt-ib-badge', 'aria-hidden': true }, count > 99 ? '99+' : String(count)) : null)
 }

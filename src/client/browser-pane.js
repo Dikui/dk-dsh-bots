@@ -500,7 +500,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
 
   // One shared width across every tab in the unified panel so switching tabs stays steady.
   const defaultWidth = defaultWidthOf(view)
-  const panelWidth = fitWidth(width ?? defaultWidth, widthRange(view, room))
+  const fittedWidth = fitWidth(width ?? defaultWidth, widthRange(view, room))
   // Once any wide tab (workspace or plugin) has shown,
   // keep that width across switches instead of shrinking back to DETAILS_WIDTH.
   useLayoutEffect(() => {
@@ -512,7 +512,9 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   // the final width until the panel edge has settled. It is set while rendering, so the
   // switch's own commit is already pinned and the flying mark measures where its target
   // ends up, not where it sits before the pin.
-  const [last, setLast] = useState({ view, width: panelWidth })
+  const [last, setLast] = useState({ view, width: fittedWidth })
+  // The sidebar can reclaim space on close. Keep the outgoing panel at its shown width.
+  const panelWidth = leaving ? last.width : fittedWidth
   if (last.view !== view || last.width !== panelWidth) {
     setLast({ view, width: panelWidth })
     // An overlay panel covers the window whatever its width variable says: nothing settles.
@@ -528,6 +530,26 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
     chatRoom.setRight(leaving || overlay ? null : panelWidth)
     if (switched) chatRoom.hold(false)
   }, [view, panelWidth, leaving, overlay])
+  // An interrupted bt-pane-in would interpolate to the leaving transform and jump
+  // offscreen. Follow the reversing margin, including a reopen during that exit.
+  const reversing = useRef(false)
+  useLayoutEffect(() => {
+    const panel = root.current
+    if (!panel || overlay || instant || reducedMotion()) return
+    if (!reversing.current && !(leaving && panel.getAnimations?.().some(a => a.animationName === 'bt-pane-in'))) return
+    const slide = chatRoom.columns().flatMap(column => column.getAnimations()).find(a => a.transitionProperty === 'margin-right')
+    if (!slide) { reversing.current = false; return }
+    // CSS shortens a reversed transition according to its current progress.
+    // Mirror that exact timing on the same document timeline, without polling layout.
+    const frames = slide.effect.getKeyframes().map(({ marginRight }) => ({
+      transform: `translateX(calc(100% - ${marginRight}))`,
+    }))
+    const motion = panel.animate(frames, { ...slide.effect.getTiming(), fill: 'both' })
+    if (slide.startTime !== null) motion.startTime = slide.startTime
+    reversing.current = true
+    if (!leaving) motion.onfinish = () => { reversing.current = false; motion.cancel() }
+    return () => motion.cancel()
+  }, [leaving, overlay, instant, panelWidth])
   const dragCleanup = useRef(null)
   useEscape(() => actions.closeOverlay(), !leaving, { priority: ESCAPE_PRIORITY.PANEL })
   // Focus is not taken when the panel opens (the chat box keeps it). When the panel starts
@@ -547,6 +569,9 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   const mounted = useRef(false)
   useEffect(() => {
     if (!mounted.current) { mounted.current = true; return undefined }
+    // An interrupted open can also unfold or refold the sidebar. Holding the
+    // margin here would cancel the very transition the panel is following.
+    if (reversing.current) return undefined
     setResizing(true)
     const timer = setTimeout(() => setResizing(false), 160)
     return () => clearTimeout(timer)

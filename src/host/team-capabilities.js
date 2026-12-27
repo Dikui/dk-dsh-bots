@@ -266,12 +266,16 @@ export async function buildTeamCapabilities(rt) {
       const name = def?.name
       if (typeof name !== 'string' || !name || teamToolNames.has(name)) continue
       teamToolNames.add(name)
+      const fullDescription = text(def.description, 4096)
       addRow({
-        id: `builtin:tool:${name}`, name, description: text(def.description, 280),
+        id: `builtin:tool:${name}`, name, description: text(fullDescription, 280),
         kind: 'tool', source: 'builtin', scope: 'team', status: 'active',
         readOnly: true, isolatable: false, teamDisabled: false,
         assignedBots: [], assignedBotIds: [],
-        meta: { assignable: false, equipmentId: name, reasons: ['session-managed'] },
+        meta: {
+          assignable: false, equipmentId: name, reasons: ['session-managed'],
+          ...(fullDescription?.length > 280 ? { fullDescription } : {}),
+        },
       })
     }
     for (const def of toolDefs) {

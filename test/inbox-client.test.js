@@ -737,13 +737,16 @@ test('New replies falls back to sessions preview and timestamp for unread groups
     useBotCompletions: pick => pick({ chief: true }),
   }))
   let tree = draw()
-  all(tree, node => node.type === 'button' && textOf(node).startsWith('New replies'))[0].props.onClick()
-  tree = draw()
+  const tab = label => all(tree, node => node.type === 'button' && textOf(node).startsWith(label))[0]
+  assert.equal(tab('New replies').props['aria-pressed'], true)
   const rows = all(tree, node => hasClass(node, 'bt-ib-row'))
   assert.equal(rows.length, 2)
   assert.match(textOf(rows[0]), /Ops/)
   assert.match(textOf(rows[0]), /Group finished deploying/)
   assert.match(textOf(rows[1]), /Chief/)
+  tab('Waiting for you').props.onClick()
+  tree = draw()
+  assert.equal(tab('Waiting for you').props['aria-pressed'], true)
 })
 
 test('Inbox preserves approval body snapshot across async work/roster updates, shows semantic outcome pills, and glides out in two phases', async (t) => {

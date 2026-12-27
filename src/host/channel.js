@@ -442,6 +442,7 @@ export function install(rt) {
   })
   const ok = value => ({ ok: true, value })
   const fail = (message, code = 'bot/error', details = {}) => ({ ok: false, error: { code, message, details } })
+  const desktopRequired = () => fail('Local desktop access required.', 'bot/refused', { status: 403, reason: 'local-desktop-required' })
   // Models come from DSH, not state.json, so a provider added on the Models pages of Settings
   // changes the view without a new revision.
   let cachedModelsKeyCatalog
@@ -2329,7 +2330,7 @@ export function install(rt) {
     try {
       const body = payload ?? {}
       if (isWorkerEndpoint(endpoint) && !isTrustedLocalDesktopMeta(meta, remote)) {
-        return fail('Local desktop access required.', 'bot/refused', { status: 403 })
+        return desktopRequired()
       }
       const requests = {}
       if (endpoint === 'set-prefs') {
@@ -4438,7 +4439,7 @@ export function install(rt) {
         const localDesktop = worker && isTrustedLocalDesktopRequest(request, requestOrigin, { ctx, rt })
         const meta = { requestOrigin, localDesktop, headers: request.headers }
         if (worker && !localDesktop) {
-          return Response.json(fail('Local desktop access required.', 'bot/refused'), { status: 403 })
+          return Response.json(desktopRequired(), { status: 403 })
         }
         const result = await handle(endpoint, body?.payload, request.signal, meta)
         const headers = { 'content-type': 'application/json' }

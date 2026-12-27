@@ -37,6 +37,16 @@ const fetchEnvelope = async (label, url, init, { validateResult, fallbackMessage
     // Any 5xx (including 500, 502, 503, 504) or 408 occurs after dispatch, so delivery is unknown.
     const transport = status >= 500 || status === 408
     const phase = transport ? DELIVERY_PHASE.DELIVERED_UNKNOWN : DELIVERY_PHASE.NOT_DELIVERED
+    // A proxy can also return 403. Only the host's explicit refusal identifies a desktop-only action.
+    if (status === 403 && (label === 'workerSnapshot' || label === 'workerCommand')) {
+      let body
+      try { body = await response.json() } catch (error) {
+        if (error?.name === 'AbortError') throw error
+      }
+      if (body?.ok === false && body.error?.code === 'bot/refused' && body.error.details?.reason === 'local-desktop-required') {
+        throw Object.assign(new Error(body.error.message), { code: body.error.code, details: body.error.details, status, phase })
+      }
+    }
     const error = Object.assign(new Error(hostText(`HTTP ${status}`)), {
       code: `HTTP_${status}`,
       status,

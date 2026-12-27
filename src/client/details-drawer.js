@@ -419,12 +419,13 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   const more = pluginMore.length > 0
     ? (baseMore.length > 0 ? [...baseMore, { sep: true }, ...pluginMore] : pluginMore)
     : baseMore
-  const top = h('div', { className: 'bt-drawer-top', 'data-move': side, 'data-window-drag': !hasStrip || undefined },
+  const top = identity => h('div', { className: 'bt-drawer-top', 'data-move': side, 'data-window-drag': !hasStrip || undefined },
+    identity,
     bot || room ? h('button', { type: 'button', className: 'bt-round', 'aria-label': bot ? t('Edit Bot') : t('Group settings'), title: bot ? t('Edit Bot') : t('Group settings'), 'data-info-row': 'settings', onClick: () => setView('settings') }, h(GearIcon)) : null,
     more.length > 0 ? h('span', { 'data-info-row': 'more' }, h(PanelMenu, { items: more, className: 'bt-round', 'aria-label': t('New tab') })) : null,
     hasStrip ? null : h('button', { type: 'button', className: 'bt-round', 'aria-label': t('Close details'), onClick: close }, h(CloseIcon)))
   if (!bot && !room) {
-    return [h(Fragment, { key: 'top' }, top),
+    return [h(Fragment, { key: 'top' }, top()),
       h('div', { key: 'body', className: 'bt-drawer-body' }, h('div', { className: 'bt-muted' }, t('This conversation is not part of your Bot team.')))]
   }
   const current = bot?.name ?? room.name
@@ -438,36 +439,38 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
     if (room) await run(actions.updateRoom(room.id, { name: next }))
   }
   const subtitle = bot ? undefined : roomSubtitle(room, roster)
-  return [h(Fragment, { key: 'top' }, top),
-    h('div', { key: 'id', className: 'bt-drawer-id', 'data-move': side },
-      bot ? h(BotAvatar, { bot, size: 64, state: botMarkState, main: isMainBot, badge: false, gaze: true, pokeable: true })
-        : h(MemberPile, { room, roster }),
-      editing
-        ? h('input', {
-            className: 'bt-drawer-name-input', autoFocus: true, value: draftName, 'aria-label': bot ? t('Bot name') : t('Group name'),
-            placeholder: room ? t('Name after members') : undefined,
-            onChange: event => setDraftName(event.target.value), onBlur: saveName,
-            onKeyDown: (event) => {
-              if (event.key === 'Enter' && !event.nativeEvent?.isComposing && event.keyCode !== 229) void saveName()
-              if (event.key === 'Escape' && !event.nativeEvent?.isComposing && event.keyCode !== 229) {
-                event.preventDefault?.()
-                event.stopPropagation?.()
-                event.nativeEvent?.stopPropagation?.()
-                cancelRename()
-              }
-            },
-          })
-        : h('button', { type: 'button', className: 'bt-drawer-name', 'aria-label': t('Rename {name}', { name: current }), title: t('Rename'), onClick: () => { cancellingRename.current = false; setDraftName(room && !room.named ? '' : current); setEditing(true) } }, current),
-      bot
-        ? (roster.readOnly
-            ? (bot.role ? h('span', { className: 'bt-drawer-role' }, bot.role) : null)
-            : h(BotLabel, { key: `role:${bot.id}`, bot, actions, run }))
-        : subtitle ? h('span', { className: 'bt-drawer-role' }, subtitle) : null),
+  // Keep the header and tab targets in the same place across all Bot tabs.
+  const identity = h('div', { key: 'id', className: 'bt-drawer-id', 'data-move': side },
+    bot ? h(BotAvatar, { bot, size: 34, state: botMarkState, main: isMainBot, badge: false, gaze: true, pokeable: true })
+      : h(MemberPile, { room, roster }),
+    editing
+      ? h('input', {
+          className: 'bt-drawer-name-input', autoFocus: true, value: draftName, 'aria-label': bot ? t('Bot name') : t('Group name'),
+          placeholder: room ? t('Name after members') : undefined,
+          onChange: event => setDraftName(event.target.value), onBlur: saveName,
+          onKeyDown: (event) => {
+            if (event.key === 'Enter' && !event.nativeEvent?.isComposing && event.keyCode !== 229) void saveName()
+            if (event.key === 'Escape' && !event.nativeEvent?.isComposing && event.keyCode !== 229) {
+              event.preventDefault?.()
+              event.stopPropagation?.()
+              event.nativeEvent?.stopPropagation?.()
+              cancelRename()
+            }
+          },
+        })
+      : h('button', { type: 'button', className: 'bt-drawer-name', 'aria-label': t('Rename {name}', { name: current }), title: bot ? t('Rename {name}', { name: current }) : t('Rename'), onClick: () => { cancellingRename.current = false; setDraftName(room && !room.named ? '' : current); setEditing(true) } }, current),
+    bot
+      ? (roster.readOnly
+          ? (bot.role ? h('span', { className: 'bt-drawer-role' }, bot.role) : null)
+          : h(BotLabel, { key: `role:${bot.id}`, bot, actions, run }))
+      : subtitle ? h('span', { className: 'bt-drawer-role' }, subtitle) : null)
+  return [h(Fragment, { key: 'top' }, top(bot ? identity : null)),
+    bot ? null : identity,
     tabs.length > 1 ? h('div', { key: 'tabs', ref: glide.box, className: 'bt-tabs', role: 'tablist', 'data-move': side },
       h('span', { ref: glide.thumb, className: 'bt-thumb', 'aria-hidden': true }),
       tabs.map(key => h('button', { key, type: 'button', role: 'tab', className: 'bt-tab', 'aria-selected': activeTab === key, onClick: () => setTab(key) },
         t(TAB_LABELS[key])))) : null,
-    h('div', { key: `body:${activeTab}`, className: 'bt-drawer-body', 'data-move': move },
+    h('div', { key: `body:${activeTab}`, className: 'bt-drawer-body', 'data-move': move, 'data-capabilities': activeTab === 'capabilities' || undefined },
       errorLine,
       room && activeTab === 'details' ? h(GroupOverview, { room, roster, actions, usage, useWork, useComputer, openSettings: () => setView('settings') }) : null,
       bot && activeTab === 'details' ? [
