@@ -90609,7 +90609,7 @@ function watchBotCompletions({ roster, sessions, statuses, unread, ui, onReconci
 var EMPTY_SESSION_STATUS = /* @__PURE__ */ new Map();
 function hasContextProperty(ctx, name) {
   const props = ctx?.reflect?.props;
-  return Boolean(props && Object.prototype.hasOwnProperty.call(props, name));
+  return Boolean(props && (Object.hasOwn(props, name) || Object.hasOwn(props, name.replaceAll(".", ":"))));
 }
 function readServiceMember(ctx, serviceName, propName) {
   const dotted = `${serviceName}.${propName}`;

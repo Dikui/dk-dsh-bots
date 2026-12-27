@@ -1321,6 +1321,33 @@ test('built client.js also activates cleanly on DSH 0.2.2-rc.5 host without dott
   }
 })
 
+test('DSH 0.4 colon-registered session status updates Bots without reading the parent proxy', async () => {
+  const { createSessionStatusSource } = await import('../src/client/host-service.js')
+  const status = observable(new Map())
+  // DSH 0.4 normalizes dotted inject keys, but exposes only the colon key in reflect.props.
+  const key = 'uiSession:sessionStatus'
+  const ctx = {
+    reflect: { props: { [key]: {} } },
+    uiSession: {
+      get sessionStatus() { throw new Error(`cannot get property "${key}" without inject`) },
+    },
+    inject([name], apply) {
+      let cleanup
+      if (name.replace('.', ':') === key) {
+        apply({ [name]: status, effect(fn) { cleanup = fn() } })
+      }
+      return { dispose() { cleanup?.() } }
+    },
+  }
+  const bridge = createSessionStatusSource(ctx)
+  let running
+  bridge.source.subscribe(() => { running = bridge.source.getSnapshot().get('s1')?.running })
+  status.set(new Map([['s1', { running: true }]]))
+  assert.equal(running, true)
+  bridge.dispose()
+  assert.equal(status.listenerCount(), 0)
+})
+
 test('createSessionStatusSource is a no-op after dispose', async () => {
   const { createSessionStatusSource } = await import('../src/client/host-service.js')
   const plainStatus = observable(new Map([['s1', { running: true }]]))
@@ -1460,7 +1487,7 @@ test('#2278: wrapped sidebar.workspaces with clobbered actions keeps landOn/open
     )
 
     // Open Account menu in TeamSidebar footer and click Settings -> must invoke actions.openSettings('overview').
-    const accountBtn = document.querySelector('button[aria-label="Account"]')
+    const accountBtn = document.querySelector('button[aria-label="Settings and more"]')
     assert.ok(accountBtn, 'Account button should render in TeamSidebar footer')
     act(() => {
       accountBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))

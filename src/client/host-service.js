@@ -1,7 +1,7 @@
 // Safe Cordis service member access across DSH versions.
 //
 // A Cordis `Service` instance is wrapped in a traceable proxy whose `get` trap redirects
-// `service.<prop>` to `ctx['<service>.<prop>']` whenever `<service>.<prop>` is registered in
+// `service.<prop>` to the associated service whenever its key is registered in
 // `ctx.reflect.props`. Reading `ctx.get('uiSession')?.sessionStatus` therefore throws
 // `cannot get property "uiSession.sessionStatus" without inject` on DSH hosts where
 // `uiSession.sessionStatus` is its own dotted service, even though `ctx.get('uiSession')`
@@ -13,7 +13,8 @@ const EMPTY_SESSION_STATUS = new Map()
 
 export function hasContextProperty(ctx, name) {
   const props = ctx?.reflect?.props
-  return Boolean(props && Object.prototype.hasOwnProperty.call(props, name))
+  // DSH 0.4 accepts dotted keys in inject/get, but reflect.props stores colon keys only.
+  return Boolean(props && (Object.hasOwn(props, name) || Object.hasOwn(props, name.replaceAll('.', ':'))))
 }
 
 export function readServiceMember(ctx, serviceName, propName) {
