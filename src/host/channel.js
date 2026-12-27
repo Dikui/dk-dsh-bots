@@ -1081,6 +1081,15 @@ export function install(rt) {
     throw err
   }
   registerChannelRoutes('diagnostics', diagnosticsRoutes(rt))
+  registerChannelRoutes('usage', {
+    usage: {
+      readOnly: true,
+      handler: async ({ body }) => {
+        await rt.load()
+        return rt.usageView({ timeZone: typeof body.timeZone === 'string' ? body.timeZone.slice(0, 64) : undefined })
+      },
+    },
+  })
   registerChannelRoutes('sidebar', {
     'pin-order': {
       handler: async ({ body }) => {

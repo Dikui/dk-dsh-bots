@@ -594,6 +594,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     groupRows: (roomId, from, to, anchor) => call('group-rows', { roomId, from, ...(to === undefined ? {} : { to }), ...(anchor === undefined ? {} : { anchor }) }).catch(() => null),
     groupRelayReplies: (sessionId, preview) => call('group-relay-replies', { sessionId, preview }).catch(() => null),
     earlier: (sessionId, cursor, deliverables = false) => call('earlier', { sessionId, cursor: cursor ?? null, ...(deliverables ? { deliverables: true } : {}) }),
+    usage: () => call('usage', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
     // The details panel's status line: turns, speed, cache hits and context for one Bot.
     runStats: botId => call('run-stats', { botId }),
     // `summarize` starts a summary when the entries changed; `regenerate` always does.
@@ -813,7 +814,7 @@ export const SETTINGS_PANEL_IDS = new Set([
   'overview', 'general', 'shortcuts',
   'models', 'bot-models',
   'bots', 'groups', 'schedules',
-  'capabilities', 'secrets', 'external-access',
+  'capabilities', 'secrets', 'external-access', 'usage',
 ])
 
 // Shared action assembler: builds the complete shared-view action surface from

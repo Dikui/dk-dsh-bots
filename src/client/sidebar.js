@@ -7,7 +7,7 @@ import { botOwnedSessionIds, hasBotRelatedAncestor, isBotRelatedSession, isMainO
 import { currentPart, previewOf } from './text.js'
 import { activityTime, reorderIdList } from '../shared/conversation-order.js'
 import { orderedTeamEntries } from './sidebar-order.js'
-import { PlusIcon, SearchIcon, SidebarIcon, ClockIcon, GearIcon, GlobeIcon, PinMarkIcon, SwitchIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
+import { PlusIcon, SearchIcon, SidebarIcon, ClockIcon, GaugeIcon, GearIcon, GlobeIcon, PinMarkIcon, SwitchIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
 import { MAIN_LOOK } from './characters.js'
 import { botState, lastTurnFailed, latestTurnOf, BotMark, BotAvatar, RoomAvatar } from './mark.js'
 export { botPendingOf } from './mark.js'
@@ -1935,6 +1935,7 @@ export function AccountLauncher({ seat = true, label = t('Account'), settingsOpe
     [
       openModels ? [t('Models and API keys'), SlidersIcon, () => openModels()] : null,
       [t('Scheduled tasks'), ClockIcon, () => actions.openSettings('schedules')],
+      [t('Usage'), GaugeIcon, () => actions.openSettings('usage')],
       [t('Settings'), GearIcon, () => actions.openSettings('overview')],
     ].filter(Boolean),
     typeof actions.setSurface === 'function' ? [[t('Switch to classic Agent mode'), SwitchIcon, () => actions.setSurface('agent')]] : null,

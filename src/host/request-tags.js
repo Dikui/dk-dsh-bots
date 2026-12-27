@@ -9,7 +9,7 @@ import { startActivity } from './model-activity.js'
 // Calls are summed per quarter hour, which every time zone offset divides.
 const SLOT_MS = 15 * 60_000
 const TRACKED_SESSION_IDS_MAX = 512
-const installedByRt = new WeakSet()
+const installedByRt = new WeakMap()
 
 export function usageChunk(stream) {
   if (!Array.isArray(stream)) return undefined
@@ -42,7 +42,8 @@ export function hourKeys(timeZone) {
 }
 
 export function install(rt) {
-  if (installedByRt.has(rt)) return
+  if (installedByRt.has(rt)) return installedByRt.get(rt)
+  const state = { hooks: {} }
   const { ctx } = rt
   let disposed = false
   const sendOwner = Symbol('ds-bot:usage-sends')
@@ -72,6 +73,7 @@ export function install(rt) {
 
   ctx.effect?.(() => () => {
     disposed = true
+    state.hooks = {}
     clearPendingSentRequestsByOwner(sendOwner)
     idleUnloadedSessions.clear()
   }, 'ds-bot: request tags')
@@ -83,6 +85,7 @@ export function install(rt) {
     const tag = tags.get(options.messages)
     const logicalSessionId = rt.originalSessionId?.(options) ?? options.sessionId
     if (tag === undefined && logicalSessionId !== undefined && options.purpose === undefined) {
+      state.hooks.noteSession?.(logicalSessionId)
       idleUnloadedSessions.delete(logicalSessionId)
       const liveSeq = serviceOf(ctx, 'sessions')?.get?.(logicalSessionId)?.seq
       noteSentRequest(
@@ -115,7 +118,9 @@ export function install(rt) {
         }
       })()
     }
-    return next()
+    return state.hooks.meterStream
+      ? state.hooks.meterStream(options, next, { tag, logicalSessionId })
+      : next()
   })
 
   ctx.on?.('session/event', (session, event) => {
@@ -179,5 +184,15 @@ export function install(rt) {
   })
 
   Object.assign(rt, { tagUsage, carryUsageTag, ownRequest })
-  installedByRt.add(rt)
+  installedByRt.set(rt, state)
+  return state
+}
+
+// Keep one stream listener for cache tracking, model activity and usage metering.
+export function attachUsageMeter(rt, hooks) {
+  const state = install(rt)
+  state.hooks = hooks
+  return () => {
+    if (state.hooks === hooks) state.hooks = {}
+  }
 }

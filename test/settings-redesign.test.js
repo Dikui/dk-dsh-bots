@@ -402,7 +402,7 @@ test('Team settings omit role templates even with a legacy roster', async () => 
   })
 })
 
-test('SettingsDialog opens on Overview, lists 5 nav groups, and switches discrete domain tabs for every legacy deep link', async () => {
+test('SettingsDialog opens on Overview, lists the nav groups, and switches discrete domain tabs for every legacy deep link', async () => {
   const code = await loadBundle("export { SettingsDialog } from './src/client/settings.js'")
   await withGlobals(async () => {
     const harness = makeStatefulReact()
@@ -439,7 +439,7 @@ test('SettingsDialog opens on Overview, lists 5 nav groups, and switches discret
     assert.equal(textOf(findAll(home, n => n.type === 'h2')[0]), 'Overview')
     const nav = findAll(home, n => n.type === 'nav' && n.props?.className === 'bt-settings-nav')[0]
     const labels = findAll(nav, n => n.props?.className === 'bt-settings-label').map(textOf)
-    assert.deepEqual(labels, ['Overview', 'General', 'Models', 'Team', 'Tools'])
+    assert.deepEqual(labels, ['Overview', 'General', 'Models', 'Team', 'Tools', 'External Access', 'Usage'])
     // Team shows its count.
     assert.equal(textOf(findAll(nav, n => n.props?.className === 'bt-settings-count')[0]), '2')
     assert.equal(findAll(home, n => n.type === 'section' && n.props?.className === 'bt-ov-tiles').length, 1)
@@ -1045,8 +1045,8 @@ test('Overview directs missing keys to DSH, marks the Bots it stops, and sums th
     const tiles = findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-ov-tile')
     const value = at => textOf(findAll(tiles[at], n => n.props?.className === 'bt-ov-value')[0])
     assert.equal(value(0), '1models')
-    assert.equal(value(3), '3.5Ktokens')
-    assert.equal(value(4), '1active')
+    assert.equal(value(2), '3.5Ktokens')
+    assert.equal(value(3), '1active')
 
     // Bot models' offer lists only the Bots that would move, and none shows when none would.
     const offerOf = ref => {

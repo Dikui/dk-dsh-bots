@@ -1,10 +1,11 @@
-import { createElement as h } from 'react'
+import { createElement as h, useEffect, useState } from 'react'
 import { BotAvatar } from './mark.js'
 import { ChevronRightIcon, PlusIcon, SearchIcon } from './icons.js'
 import { KeyIcon } from './secret-card.js'
 import { modelLine } from './bot-models-page.js'
 import { modelRefOf } from './bot-model-batch.js'
 import { nextText, useSchedules } from './schedules.js'
+import { RANGES, compact, summarize } from './usage-data.js'
 import { isLocalRoute } from './agent-routes.js'
 import { t } from './i18n.js'
 
@@ -12,6 +13,31 @@ import { t } from './i18n.js'
 // Each card opens its page; credentials are managed by DSH.
 
 const TEAM_SLOTS = 6
+
+// The last seven days of tokens, from the same rows as the Usage page. Phone width shows
+// no cards, so it asks for none.
+function useWeek(actions, wanted) {
+  const [week, setWeek] = useState(null)
+  useEffect(() => {
+    if (!wanted || typeof actions.usage !== 'function') return undefined
+    let stopped = false
+    let timer
+    const load = () => Promise.resolve(actions.usage()).then((view) => {
+      if (stopped || !view?.rows) return
+      const range = RANGES.find(entry => entry.id === '7d')
+      const sum = summarize(view, range)
+      setWeek({ incomplete: view.incomplete, total: sum.total.total, days: sum.buckets.map(bucket => bucket.sum.total) })
+      if (view.scanning || view.incomplete) timer = setTimeout(load, view.scanning ? 3000 : 20000)
+    }).catch(() => {
+      if (stopped) return
+      setWeek(previous => ({ total: 0, days: [], ...previous, incomplete: true }))
+      timer = setTimeout(load, 20000)
+    })
+    void load()
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [wanted])
+  return week
+}
 
 const needsKey = (bot, roster) => {
   const ref = modelRefOf(bot)
@@ -102,8 +128,10 @@ function Tile({ icon: Icon, title, onOpen, value, unit, children, extra = null }
 
 const uniq = list => [...new Set(list.filter(Boolean))]
 
-function Tiles({ roster, actions, icons, missing, onNavigate }) {
+function Tiles({ roster, actions, icons, missing, narrow, onNavigate }) {
   const navigate = onNavigate ?? actions.openSettings
+  const week = useWeek(actions, !narrow)
+  const peak = week ? Math.max(1, ...week.days) : 1
   const schedules = useSchedules(actions)
   const models = roster.models ?? []
   const usable = models.filter(entry => entry.needsKey !== true && !isLocalRoute(entry.ref))
@@ -122,6 +150,13 @@ function Tiles({ roster, actions, icons, missing, onNavigate }) {
       keyless.map(name => h(Chip, { key: `k:${name}`, tone: 'warn' }, name))),
     h(Tile, { icon: icons.capabilities, title: t('Tools'), onOpen: () => navigate('capabilities'), value: capabilities.length, unit: t('capabilities') },
       secrets.length > 0 ? h(Chip, null, t('Secrets {count}', { count: secrets.length })) : null),
+    h(Tile, {
+      icon: icons.usage, title: t('Last 7 days'), onOpen: () => navigate('usage'),
+      value: week && (!week.incomplete || week.total > 0) ? compact(week.total) : '–', unit: t('tokens'),
+      extra: week ? h('span', { className: 'bt-ov-bars', 'aria-hidden': true }, week.days.map((day, at) => h('span', {
+        key: at, className: 'bt-ov-bar', 'data-today': at === week.days.length - 1 || undefined, style: { height: `${Math.max(8, Math.round((day / peak) * 100))}%` },
+      }))) : null,
+    }, week?.incomplete ? t('Usage data may be incomplete.') : week ? t('Today {count}', { count: compact(week.days.at(-1) ?? 0) }) : null),
     h(Tile, { icon: icons.schedules, title: t('Scheduled tasks'), onOpen: () => navigate('schedules'), value: tasks.length, unit: t('active') },
       soonest ? h('span', { className: 'bt-ov-meta' }, nextText(soonest)) : null))
 }
@@ -137,13 +172,13 @@ function HomeList({ groups, icons, status, onOpen }) {
         h(ChevronRightIcon))))))
 }
 
-export function OverviewPage({ roster, actions, icons, needsModel, homeGroups, homeStatus, onHomeOpen, onNavigate, onSearch }) {
+export function OverviewPage({ roster, actions, icons, needsModel, narrow = false, homeGroups, homeStatus, onHomeOpen, onNavigate, onSearch }) {
   const missing = missingKeys(roster)
   return [
     h('button', { key: 'search', type: 'button', className: 'bt-ov-search', 'data-tour': 'search', onClick: onSearch }, h(SearchIcon), h('span', null, t('Search'))),
     h(Attention, { key: 'attention', roster, actions, missing, needsModel, onNavigate }),
     h(Team, { key: 'team', roster, actions, onNavigate }),
-    h(Tiles, { key: 'tiles', roster, actions, icons, missing, onNavigate }),
+    h(Tiles, { key: 'tiles', roster, actions, icons, missing, narrow, onNavigate }),
     h(HomeList, { key: 'home', groups: homeGroups, icons, status: homeStatus, onOpen: onHomeOpen }),
   ]
 }

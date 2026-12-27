@@ -58,6 +58,7 @@ import { AVATAR_LIBRARY_CSS } from './avatar-library.js'
 import { GROUP_SETTINGS_CSS } from './group-settings.js'
 import { FOLDER_CSS } from './folder-menu.js'
 import { PERMISSION_CSS } from './permission-picker.js'
+import { USAGE_CSS } from './usage-page.js'
 import { SCHEDULE_CSS } from './schedules.js'
 import { SHORTCUTS_PAGE_CSS } from './shortcuts-page.js'
 import { registerPluginShortcuts } from './plugin-shortcuts.js'
@@ -1051,6 +1052,7 @@ export function apply(ctx) {
     [SECRET_CSS + CONFIG_PROPOSAL_CSS + EXTENSION_REQUESTS_CSS + DSH_MODELS_CSS + EXTERNAL_ACCESS_CSS + EXTERNAL_THREADS_CSS, 'secrets'],
     [MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + BOT_MODELS_CSS + GROUP_SETTINGS_CSS + AVATAR_LIBRARY_CSS, 'models'],
     [TEAM_CAPABILITIES_CSS, 'team-capabilities'],
+    [USAGE_CSS, 'usage'],
     [SCHEDULE_CSS, 'schedules'],
     [SHORTCUTS_PAGE_CSS, 'shortcuts-page'],
     [ERROR_TOAST_CSS, 'error-toast'],

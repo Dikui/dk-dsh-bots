@@ -58,6 +58,7 @@ export const SEARCH_ENTRIES = [
   { id: 'secret-providers', label: 'Shell exposure', group: 'Tools', section: 'Secrets', page: 'secrets', icon: 'secrets', settingId: 'secret-providers', keywords: 'shell env temp file exposure secret 环境变量 临时文件 密钥暴露' },
 
   // External Access
+  { id: 'usage', label: 'Usage', group: 'Usage', page: 'usage', icon: 'usage', isPage: true, keywords: 'tokens stats chart cache 用量 统计 消耗 缓存' },
   { id: 'external-access', label: 'External Access', group: 'External Access', page: 'external-access', icon: 'external-access', isPage: true, keywords: 'external access mcp remote token grant member thread 对外访问 外部访问 成员 令牌 授权 线程' },
 ]
 

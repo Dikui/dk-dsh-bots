@@ -252,6 +252,8 @@ export interface HostRuntime {
   checkPairLoop: any
   /** @owner src/host/chat-index.js */
   checkpointChatIndex: any
+  /** @owner src/host/usage.js */
+  checkpointUsageLedger: any
   /** @owner src/host/groups.js */
   checkRoomCallCycle: any
   /** @owner src/host/groups.js */
@@ -1168,6 +1170,8 @@ export interface HostRuntime {
   reconcileWedgedRoomWorks: any
   /** @owner src/host/handoffs.js */
   recordPairExchange: any
+  /** @owner src/host/usage.js */
+  recordUsage: any
   /** @owner src/host/handoffs.js */
   recordWorkProgress: any
   /** @owner src/host/parts.js */
@@ -1622,6 +1626,10 @@ export interface HostRuntime {
   updateRoom: any
   /** @owner src/host/handoffs.js */
   upstreamOf: any
+  /** @owner src/host/usage.js */
+  usageDayRows: any
+  /** @owner src/host/usage.js */
+  usageView: any
   /** @owner src/host/roster.js */
   userAnswered: any
   /** @owner src/host/session-controls.js */

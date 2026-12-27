@@ -36,6 +36,7 @@ import {
   SecretsPage,
   SettingsPalette,
   ShortcutsPage,
+  UsagePage,
 } from './settings-pages.js'
 
 const isMac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? navigator.userAgent ?? '')
@@ -75,6 +76,7 @@ const NAV_GROUPS = [
     pages: [['external-access', 'External Access']],
     section: 'main',
   },
+  { id: 'usage', label: 'Usage', icon: 'usage', pages: [['usage', 'Usage']], section: 'main' },
 ]
 
 // `guide` was the landing page before Overview.
@@ -589,14 +591,15 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
   const room = shown === 'groups' && id ? roster.roomsById[id] : undefined
   const activeGroup = groups.find(group => group.pages.some(([key]) => key === shown)) ?? groups[0]
   const depth = bot || creatingBot || room ? 1 : 0
+  const usageFocus = shown === 'usage' && id ? id : null
   const atHome = shown === 'overview'
   const label = creatingBot ? t('New Bot') : atHome && narrowNav ? t('Settings') : t(activeGroup.label)
   // Phone width: the rail hides and Overview lists the pages, so each page leads back there.
-  const back = bot || creatingBot ? t('Back to Bots') : room ? t('Back to group chats') : narrowNav && !atHome ? t('Settings') : null
+  const back = bot || creatingBot ? t('Back to Bots') : room ? t('Back to group chats') : usageFocus ? t('All usage') : narrowNav && !atHome ? t('Settings') : null
   const goBack = () => {
     pendingSettingRef.current = null
     clearSearchHighlight()
-    actions.openSettings(depth > 0 ? shown : 'overview')
+    actions.openSettings(depth > 0 || usageFocus ? shown : 'overview')
   }
   const navKey = activeGroup.id
   const layoutSyncKey = t('General')
@@ -1071,6 +1074,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       case 'schedules': return h(SchedulesPage, { key: request('schedules')?.key ?? 'schedules', roster, actions, start: request('schedules')?.id })
       case 'capabilities': return h(TeamCapabilitiesPage, { roster, actions, run })
       case 'secrets': return h(SecretsPage, { roster, actions, run, Section: SetSection })
+      case 'usage': return h(UsagePage, { roster, actions, focusId: usageFocus })
       case 'external-access': return h(ExternalAccessPage, { roster, actions, run })
       default: return null
     }

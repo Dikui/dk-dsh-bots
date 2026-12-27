@@ -3,7 +3,7 @@
 // use it inside a single owner turn without awaiting; multi-step transitions run
 // in BEGIN IMMEDIATE transactions and roll back completely on any validation or
 // state error.
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -192,6 +192,18 @@ CREATE TABLE IF NOT EXISTS worker_idempotency (
   PRIMARY KEY (bot_id, action, request_id)
 );
 `
+
+// Usage also needs completed Workers. Read only the durable bindings, without
+// starting the scheduler, recovering runs or exposing private prompts and results.
+export function workerSessionOwners(path) {
+  if (!existsSync(path)) return []
+  const db = new DatabaseSync(path, { readOnly: true })
+  try {
+    return db.prepare("SELECT session_id AS sessionId, bot_id AS botId FROM workers WHERE session_id GLOB 'session-dk-worker-*'").all()
+  } finally {
+    db.close()
+  }
+}
 
 export function createWorkerStore(path) {
   if (typeof path !== 'string' || path.trim() === '') throw invalid('store path must be a non-empty string')

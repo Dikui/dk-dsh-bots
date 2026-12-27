@@ -1171,6 +1171,74 @@ var init_zh = __esm({
       "That was too long to recognize": "这段太长了，识别不了",
       "Couldn't reach the speech service": "语音识别服务不可用",
       // Usage page
+      "24 hours": "24 小时",
+      "Last 7 days": "近 7 天",
+      "Today {count}": "今天 {count}",
+      "7 days": "7 天",
+      "30 days": "30 天",
+      "12 weeks": "12 周",
+      "12 months": "12 个月",
+      "Per hour": "按小时",
+      "Per day": "按天",
+      "Per week": "按周",
+      "Per month": "按月",
+      "Output": "输出",
+      "Cache hit": "缓存命中",
+      "1 day": "1 天",
+      "{count} days": "{count} 天",
+      "Last {range}": "最近 {range}",
+      "Compared with the {range} before": "与再往前 {range} 相比",
+      "Compared with the day before": "与前一天相比",
+      "Compared with the {count} days before": "与再往前 {count} 天相比",
+      "Deleted Bot": "已删除的 Bot",
+      "Deleted group chat": "已删除的群聊",
+      "Group chat": "群聊",
+      "Other": "其他",
+      "Own chat": "单聊",
+      "Compaction and handoff": "压缩与交接",
+      "Image reading": "识图",
+      "Titles": "标题",
+      "Cache hit rate": "缓存命中率",
+      "Tokens over time": "Token 走势",
+      "Group usage by": "用量分组",
+      "By Bot": "按 Bot",
+      "By model": "按模型",
+      "{count} tokens": "{count} Token",
+      "Model colors": "模型颜色",
+      "Custom color": "自定义颜色",
+      "{tokens} tokens · {calls} calls": "{tokens} Token · {calls} 次调用",
+      "{share}% of all usage from {span}": "占 {span} 全部用量的 {share}%",
+      "{share}% of all usage in the last {range}": "占最近 {range}全部用量的 {share}%",
+      "Previous month": "往前一个月",
+      "Next month": "往后一个月",
+      "Month": "月份",
+      "Year": "年份",
+      "This month": "本月",
+      "Last month": "上个月",
+      "This year": "今年",
+      "Custom range": "自定义时间范围",
+      "Pick the last day": "选择结束日期",
+      "Pick the first day": "选择开始日期",
+      "Active on 1 day in the last year": "近一年有 1 天在用",
+      "Active on {count} days in the last year": "近一年有 {count} 天在用",
+      "Activity": "活跃度",
+      "Light": "少",
+      "Heavy": "多",
+      "Unknown model": "未知模型",
+      "More Bots": "其余 Bot",
+      "More models": "其余模型",
+      "Reading your chats…": "正在读取聊天记录…",
+      "No usage yet.": "还没有用量。",
+      "Token usage shows up here after a model is called.": "调用模型之后，这里会显示 Token 用量。",
+      "Custom": "自定义",
+      "Nothing in this range.": "这段时间没有用量。",
+      "Who used it": "谁在用",
+      "What for": "用途",
+      "Time range": "时间范围",
+      "Usage data may be incomplete.": "用量数据可能不完整。",
+      "Sessions not read: {count}": "有 {count} 个会话未能读取。",
+      "Still reading older chats; totals may grow.": "还在读取较早的聊天记录，数字可能还会变大。",
+      "All usage": "全部用量",
       Input: "输入",
       Deleted: "已删除",
       "Side chat": "侧边对话",
@@ -2763,6 +2831,73 @@ var init_ja = __esm({
       "Resize sidebar": "サイドバーの幅を調整",
       "Settings": "設定",
       "Usage": "使用量",
+      "24 hours": "24 時間",
+      "Last 7 days": "過去 7 日間",
+      "Today {count}": "今日 {count}",
+      "7 days": "7 日間",
+      "30 days": "30 日間",
+      "12 weeks": "12 週間",
+      "12 months": "12 か月",
+      "Per hour": "時間別",
+      "Per day": "日別",
+      "Per week": "週別",
+      "Per month": "月別",
+      "Output": "出力",
+      "Cache hit": "キャッシュヒット",
+      "1 day": "1 日間",
+      "{count} days": "{count} 日間",
+      "Last {range}": "過去 {range}",
+      "Compared with the {range} before": "その前の {range} と比較",
+      "Compared with the day before": "前日と比較",
+      "Compared with the {count} days before": "その前の {count} 日間と比較",
+      "Deleted Bot": "削除された Bot",
+      "Deleted group chat": "削除されたグループチャット",
+      "Group chat": "グループチャット",
+      "Other": "その他",
+      "Own chat": "個別チャット",
+      "Compaction and handoff": "圧縮と引き継ぎ",
+      "Image reading": "画像読み取り",
+      "Titles": "タイトル生成",
+      "Cache hit rate": "キャッシュヒット率",
+      "Tokens over time": "トークン使用量の推移",
+      "Group usage by": "グループ化",
+      "By Bot": "Bot 別",
+      "By model": "モデル別",
+      "{count} tokens": "{count} トークン",
+      "Model colors": "モデルの色",
+      "Custom color": "カスタムカラー",
+      "{tokens} tokens · {calls} calls": "{tokens} トークン · {calls} 回",
+      "{share}% of all usage from {span}": "{span} の全使用量の {share}%",
+      "{share}% of all usage in the last {range}": "過去 {range} の全使用量の {share}%",
+      "Previous month": "前月",
+      "Next month": "翌月",
+      "Month": "月",
+      "Year": "年",
+      "This month": "今月",
+      "Last month": "先月",
+      "This year": "今年",
+      "Custom range": "カスタム期間",
+      "Pick the last day": "終了日を選択",
+      "Pick the first day": "開始日を選択",
+      "Active on 1 day in the last year": "過去 1 年間で 1 日稼働",
+      "Active on {count} days in the last year": "過去 1 年間で {count} 日稼働",
+      "Activity": "アクティビティ",
+      "Light": "少",
+      "Heavy": "多",
+      "Unknown model": "不明なモデル",
+      "More Bots": "その他の Bot",
+      "More models": "その他のモデル",
+      "Reading your chats…": "チャット履歴を読み込み中…",
+      "No usage yet.": "まだ使用量がありません。",
+      "Token usage shows up here after a model is called.": "モデルが呼び出されると、ここにトークン使用量が表示されます。",
+      "Nothing in this range.": "この期間の使用量はありません。",
+      "Who used it": "使用者",
+      "What for": "用途",
+      "Time range": "期間",
+      "Usage data may be incomplete.": "使用量データが不完全な可能性があります。",
+      "Sessions not read: {count}": "読み込めなかったセッションは {count} 件です。",
+      "Still reading older chats; totals may grow.": "過去のチャットをまだ読み込み中です。合計値が増える場合があります。",
+      "All usage": "すべての使用量",
       "Account": "アカウント",
       "Cancel": "キャンセル",
       "Delete": "削除",
@@ -5356,6 +5491,73 @@ var KO, HOST_ERRORS_KO, DSH_KO;
 var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
+      "24 hours": "24시간",
+      "Last 7 days": "최근 7일",
+      "Today {count}": "오늘 {count}",
+      "7 days": "7일",
+      "30 days": "30일",
+      "12 weeks": "12주",
+      "12 months": "12개월",
+      "Per hour": "시간별",
+      "Per day": "일별",
+      "Per week": "주별",
+      "Per month": "월별",
+      "Output": "출력",
+      "Cache hit": "캐시 적중",
+      "1 day": "1일",
+      "{count} days": "{count}일",
+      "Last {range}": "최근 {range}",
+      "Compared with the {range} before": "이전 {range} 대비",
+      "Compared with the day before": "전날 대비",
+      "Compared with the {count} days before": "이전 {count}일 대비",
+      "Deleted Bot": "삭제된 Bot",
+      "Deleted group chat": "삭제된 그룹 채팅",
+      "Group chat": "그룹 채팅",
+      "Other": "기타",
+      "Own chat": "개인 대화",
+      "Compaction and handoff": "압축 및 인수인계",
+      "Image reading": "이미지 읽기",
+      "Titles": "제목",
+      "Cache hit rate": "캐시 적중률",
+      "Tokens over time": "시간별 토큰 추이",
+      "Group usage by": "그룹화 기준",
+      "By Bot": "Bot별",
+      "By model": "모델별",
+      "{count} tokens": "{count} 토큰",
+      "Model colors": "모델 색상",
+      "Custom color": "사용자 지정 색상",
+      "{tokens} tokens · {calls} calls": "{tokens} 토큰 · {calls}회 호출",
+      "{share}% of all usage from {span}": "{span} 전체 사용량의 {share}%",
+      "{share}% of all usage in the last {range}": "최근 {range} 전체 사용량의 {share}%",
+      "Previous month": "이전 달",
+      "Next month": "다음 달",
+      "Month": "월",
+      "Year": "연도",
+      "This month": "이번 달",
+      "Last month": "지난달",
+      "This year": "올해",
+      "Custom range": "사용자 지정 기간",
+      "Pick the last day": "종료일 선택",
+      "Pick the first day": "시작일 선택",
+      "Active on 1 day in the last year": "최근 1년간 1일 활동",
+      "Active on {count} days in the last year": "최근 1년간 {count}일 활동",
+      "Activity": "활동",
+      "Light": "적음",
+      "Heavy": "많음",
+      "Unknown model": "알 수 없는 모델",
+      "More Bots": "기타 Bot",
+      "More models": "기타 모델",
+      "Reading your chats…": "대화 기록 읽는 중…",
+      "No usage yet.": "아직 사용량이 없습니다.",
+      "Token usage shows up here after a model is called.": "모델을 호출하면 여기에 토큰 사용량이 표시됩니다.",
+      "Nothing in this range.": "이 기간에는 사용 내역이 없습니다.",
+      "Who used it": "사용자(Bot)",
+      "What for": "용도",
+      "Time range": "기간",
+      "Usage data may be incomplete.": "사용량 데이터가 불완전할 수 있습니다.",
+      "Sessions not read: {count}": "세션 {count}개를 읽지 못했습니다.",
+      "Still reading older chats; totals may grow.": "이전 대화 기록을 계속 읽고 있어 합계가 늘어날 수 있습니다.",
+      "All usage": "전체 사용량",
       "Code review": "코드 리뷰",
       "Copywriting": "카피 작성",
       "Analyze user needs, prioritize the product roadmap, and define measurable acceptance criteria.": "요구 사항을 분석하고 제품 계획의 우선순위와 측정 가능한 인수 기준을 정합니다.",
@@ -8214,6 +8416,73 @@ var ES, HOST_ERRORS_ES, DSH_ES;
 var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
+      "24 hours": "24 horas",
+      "Last 7 days": "Últimos 7 días",
+      "Today {count}": "Hoy {count}",
+      "7 days": "7 días",
+      "30 days": "30 días",
+      "12 weeks": "12 semanas",
+      "12 months": "12 meses",
+      "Per hour": "Por hora",
+      "Per day": "Por día",
+      "Per week": "Por semana",
+      "Per month": "Por mes",
+      "Output": "Salida",
+      "Cache hit": "Acierto de caché",
+      "1 day": "1 día",
+      "{count} days": "{count} días",
+      "Last {range}": "Últimos {range}",
+      "Compared with the {range} before": "En comparación con el periodo anterior ({range})",
+      "Compared with the day before": "En comparación con el día anterior",
+      "Compared with the {count} days before": "En comparación con los {count} días anteriores",
+      "Deleted Bot": "Bot eliminado",
+      "Deleted group chat": "Chat grupal eliminado",
+      "Group chat": "Chat grupal",
+      "Other": "Otros",
+      "Own chat": "Chat individual",
+      "Compaction and handoff": "Compactación y traspaso",
+      "Image reading": "Lectura de imágenes",
+      "Titles": "Títulos",
+      "Cache hit rate": "Tasa de acierto de caché",
+      "Tokens over time": "Tokens a lo largo del tiempo",
+      "Group usage by": "Agrupar uso por",
+      "By Bot": "Por Bot",
+      "By model": "Por modelo",
+      "{count} tokens": "{count} tokens",
+      "Model colors": "Colores de modelos",
+      "Custom color": "Color personalizado",
+      "{tokens} tokens · {calls} calls": "{tokens} tokens · {calls} llamadas",
+      "{share}% of all usage from {span}": "{share}% de todo el uso de {span}",
+      "{share}% of all usage in the last {range}": "{share}% de todo el uso en el último periodo ({range})",
+      "Previous month": "Mes anterior",
+      "Next month": "Mes siguiente",
+      "Month": "Mes",
+      "Year": "Año",
+      "This month": "Este mes",
+      "Last month": "El mes pasado",
+      "This year": "Este año",
+      "Custom range": "Periodo personalizado",
+      "Pick the last day": "Elige el último día",
+      "Pick the first day": "Elige el primer día",
+      "Active on 1 day in the last year": "Activo 1 día en el último año",
+      "Active on {count} days in the last year": "Activo {count} días en el último año",
+      "Activity": "Actividad",
+      "Light": "Bajo",
+      "Heavy": "Alto",
+      "Unknown model": "Modelo desconocido",
+      "More Bots": "Más Bots",
+      "More models": "Más modelos",
+      "Reading your chats…": "Leyendo tus chats…",
+      "No usage yet.": "Aún no hay uso.",
+      "Token usage shows up here after a model is called.": "El uso de tokens aparece aquí después de llamar a un modelo.",
+      "Nothing in this range.": "Nada en este periodo.",
+      "Who used it": "Quién lo usó",
+      "What for": "Para qué",
+      "Time range": "Periodo",
+      "Usage data may be incomplete.": "Los datos de uso pueden estar incompletos.",
+      "Sessions not read: {count}": "Sesiones sin leer: {count}",
+      "Still reading older chats; totals may grow.": "Aún leyendo chats antiguos; los totales pueden aumentar.",
+      "All usage": "Todo el uso",
       "Code review": "Revisión de código",
       "Copywriting": "Redacción",
       "Analyze user needs, prioritize the product roadmap, and define measurable acceptance criteria.": "Analiza necesidades, prioriza el plan de producto y define criterios de aceptación medibles.",
@@ -11072,6 +11341,73 @@ var FR, HOST_ERRORS_FR, DSH_FR;
 var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
+      "24 hours": "24 heures",
+      "Last 7 days": "7 derniers jours",
+      "Today {count}": "Aujourd’hui {count}",
+      "7 days": "7 jours",
+      "30 days": "30 jours",
+      "12 weeks": "12 semaines",
+      "12 months": "12 mois",
+      "Per hour": "Par heure",
+      "Per day": "Par jour",
+      "Per week": "Par semaine",
+      "Per month": "Par mois",
+      "Output": "Sortie",
+      "Cache hit": "Cache atteint",
+      "1 day": "1 jour",
+      "{count} days": "{count} jours",
+      "Last {range}": "Derniers {range}",
+      "Compared with the {range} before": "Par rapport aux {range} précédents",
+      "Compared with the day before": "Par rapport à la veille",
+      "Compared with the {count} days before": "Par rapport aux {count} jours précédents",
+      "Deleted Bot": "Bot supprimé",
+      "Deleted group chat": "Discussion de groupe supprimée",
+      "Group chat": "Discussion de groupe",
+      "Other": "Autre",
+      "Own chat": "Discussion privée",
+      "Compaction and handoff": "Compaction et passation",
+      "Image reading": "Lecture d’images",
+      "Titles": "Titres",
+      "Cache hit rate": "Taux de succès du cache",
+      "Tokens over time": "Jetons au fil du temps",
+      "Group usage by": "Grouper par",
+      "By Bot": "Par Bot",
+      "By model": "Par modèle",
+      "{count} tokens": "{count} jetons",
+      "Model colors": "Couleurs des modèles",
+      "Custom color": "Couleur personnalisée",
+      "{tokens} tokens · {calls} calls": "{tokens} jetons · {calls} appels",
+      "{share}% of all usage from {span}": "{share} % de l’utilisation totale sur {span}",
+      "{share}% of all usage in the last {range}": "{share} % de l’utilisation totale sur les derniers {range}",
+      "Previous month": "Mois précédent",
+      "Next month": "Mois suivant",
+      "Month": "Mois",
+      "Year": "Année",
+      "This month": "Ce mois-ci",
+      "Last month": "Le mois dernier",
+      "This year": "Cette année",
+      "Custom range": "Période personnalisée",
+      "Pick the last day": "Choisir le dernier jour",
+      "Pick the first day": "Choisir le premier jour",
+      "Active on 1 day in the last year": "Actif 1 jour au cours de l’année écoulée",
+      "Active on {count} days in the last year": "Actif {count} jours au cours de l’année écoulée",
+      "Activity": "Activité",
+      "Light": "Faible",
+      "Heavy": "Élevé",
+      "Unknown model": "Modèle inconnu",
+      "More Bots": "Autres Bots",
+      "More models": "Autres modèles",
+      "Reading your chats…": "Lecture de vos discussions…",
+      "No usage yet.": "Aucune utilisation pour le moment.",
+      "Token usage shows up here after a model is called.": "La consommation de jetons s’affiche ici après l’appel d’un modèle.",
+      "Nothing in this range.": "Aucune donnée sur cette période.",
+      "Who used it": "Utilisé par",
+      "What for": "Usage",
+      "Time range": "Période",
+      "Usage data may be incomplete.": "Les données d’utilisation peuvent être incomplètes.",
+      "Sessions not read: {count}": "Sessions non lues : {count}",
+      "Still reading older chats; totals may grow.": "Lecture des discussions plus anciennes en cours ; les totaux peuvent encore augmenter.",
+      "All usage": "Toute l’utilisation",
       "Code review": "Revue de code",
       "Copywriting": "Rédaction",
       "Analyze user needs, prioritize the product roadmap, and define measurable acceptance criteria.": "Analysez les besoins, hiérarchisez la feuille de route et définissez des critères mesurables de validation.",
@@ -13885,6 +14221,73 @@ var DE, HOST_ERRORS_DE, DSH_DE;
 var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
+      "24 hours": "24 Stunden",
+      "Last 7 days": "Letzte 7 Tage",
+      "Today {count}": "Heute {count}",
+      "7 days": "7 Tage",
+      "30 days": "30 Tage",
+      "12 weeks": "12 Wochen",
+      "12 months": "12 Monate",
+      "Per hour": "Pro Stunde",
+      "Per day": "Pro Tag",
+      "Per week": "Pro Woche",
+      "Per month": "Pro Monat",
+      "Output": "Ausgabe",
+      "Cache hit": "Cache-Treffer",
+      "1 day": "1 Tag",
+      "{count} days": "{count} Tage",
+      "Last {range}": "Letzte {range}",
+      "Compared with the {range} before": "Im Vergleich zu den {range} davor",
+      "Compared with the day before": "Im Vergleich zum Vortag",
+      "Compared with the {count} days before": "Im Vergleich zu den {count} Tagen davor",
+      "Deleted Bot": "Gelöschter Bot",
+      "Deleted group chat": "Gelöschter Gruppenchat",
+      "Group chat": "Gruppenchat",
+      "Other": "Sonstiges",
+      "Own chat": "Einzelchat",
+      "Compaction and handoff": "Komprimierung und Übergabe",
+      "Image reading": "Bilderfassung",
+      "Titles": "Titel",
+      "Cache hit rate": "Cache-Trefferquote",
+      "Tokens over time": "Token-Verlauf",
+      "Group usage by": "Nutzung gruppieren nach",
+      "By Bot": "Nach Bot",
+      "By model": "Nach Modell",
+      "{count} tokens": "{count} Tokens",
+      "Model colors": "Modellfarben",
+      "Custom color": "Eigene Farbe",
+      "{tokens} tokens · {calls} calls": "{tokens} Tokens · {calls} Aufrufe",
+      "{share}% of all usage from {span}": "{share}% der Gesamtnutzung vom {span}",
+      "{share}% of all usage in the last {range}": "{share}% der Gesamtnutzung in den letzten {range}",
+      "Previous month": "Vorheriger Monat",
+      "Next month": "Nächster Monat",
+      "Month": "Monat",
+      "Year": "Jahr",
+      "This month": "Dieser Monat",
+      "Last month": "Letzter Monat",
+      "This year": "Dieses Jahr",
+      "Custom range": "Benutzerdefinierter Zeitraum",
+      "Pick the last day": "Enddatum wählen",
+      "Pick the first day": "Startdatum wählen",
+      "Active on 1 day in the last year": "An 1 Tag im letzten Jahr aktiv",
+      "Active on {count} days in the last year": "An {count} Tagen im letzten Jahr aktiv",
+      "Activity": "Aktivität",
+      "Light": "Wenig",
+      "Heavy": "Viel",
+      "Unknown model": "Unbekanntes Modell",
+      "More Bots": "Weitere Bots",
+      "More models": "Weitere Modelle",
+      "Reading your chats…": "Chatverläufe werden gelesen…",
+      "No usage yet.": "Noch keine Nutzung.",
+      "Token usage shows up here after a model is called.": "Die Token-Nutzung wird hier angezeigt, sobald ein Modell aufgerufen wurde.",
+      "Nothing in this range.": "Keine Nutzung in diesem Zeitraum.",
+      "Who used it": "Wer es genutzt hat",
+      "What for": "Wofür",
+      "Time range": "Zeitraum",
+      "Usage data may be incomplete.": "Die Nutzungsdaten sind möglicherweise unvollständig.",
+      "Sessions not read: {count}": "Nicht gelesene Sitzungen: {count}",
+      "Still reading older chats; totals may grow.": "Ältere Chats werden noch ausgewertet; die Summen können sich noch erhöhen.",
+      "All usage": "Gesamte Nutzung",
       "Code review": "Codeprüfung",
       "Copywriting": "Texten",
       "Analyze user needs, prioritize the product roadmap, and define measurable acceptance criteria.": "Analysiere Anforderungen, priorisiere die Produktplanung und definiere messbare Abnahmekriterien.",
@@ -17727,17 +18130,17 @@ var init_text = __esm({
 
 // src/client/new-part-syntax.js
 function parseNewPartLine(line) {
-  const trimmed = String(line ?? "").trim();
-  if (!trimmed.startsWith("/")) return null;
-  const gap = trimmed.search(/\s/);
-  const token = gap === -1 ? trimmed : trimmed.slice(0, gap);
+  const trimmed2 = String(line ?? "").trim();
+  if (!trimmed2.startsWith("/")) return null;
+  const gap = trimmed2.search(/\s/);
+  const token = gap === -1 ? trimmed2 : trimmed2.slice(0, gap);
   const rawName = token.slice(1);
   if (rawName === "") return null;
   const lower2 = rawName.toLowerCase();
   const isCanonical = lower2 === "new-part";
   const isAlias = !isCanonical && NEW_PART_ALIASES.some((alias) => alias.toLowerCase() === lower2);
   if (!isCanonical && !isAlias) return null;
-  const args = gap === -1 ? "" : trimmed.slice(gap + 1);
+  const args = gap === -1 ? "" : trimmed2.slice(gap + 1);
   return { token, args, bare: args.trim() === "", isAlias };
 }
 var NEW_PART_ALIASES;
@@ -17786,8 +18189,8 @@ function stripSpans(text, spans) {
   return out + text.slice(cursor);
 }
 function parseGroupNewPartArgs(args, room2, roster) {
-  const trimmed = String(args ?? "").trim();
-  if (trimmed === "") return { ok: true, botIds: void 0, all: true };
+  const trimmed2 = String(args ?? "").trim();
+  if (trimmed2 === "") return { ok: true, botIds: void 0, all: true };
   const memberIds = new Set(room2?.members ?? []);
   const allBots = [];
   const seenBot = /* @__PURE__ */ new Set();
@@ -17796,8 +18199,8 @@ function parseGroupNewPartArgs(args, room2, roster) {
     seenBot.add(bot.id);
     allBots.push(bot);
   }
-  const spans = mentionSpans(trimmed, allBots);
-  const remainder = stripSpans(trimmed, spans);
+  const spans = mentionSpans(trimmed2, allBots);
+  const remainder = stripSpans(trimmed2, spans);
   const leftover = remainder.replace(/[\s,，、;；]+/g, " ").trim();
   const unknown = [];
   const seenUnknown = /* @__PURE__ */ new Set();
@@ -18314,8 +18717,8 @@ function issueUrl(base, { what = "", diagnostics }) {
   const text = what.trim().slice(0, WHAT_MAX);
   const title = text.split("\n")[0].slice(0, 80);
   const build = (body) => `${base}?${new URLSearchParams({ template: "bug.yml", ...title ? { title } : {}, ...text ? { what: text } : {}, diagnostics: body })}`;
-  const full = build(diagnostics);
-  if (full.length <= URL_LIMIT) return { url: full, inline: true };
+  const full2 = build(diagnostics);
+  if (full2.length <= URL_LIMIT) return { url: full2, inline: true };
   const facts = build(`${diagnostics.split("\n\n")[0]}
 
 ${REST_NOTE}`);
@@ -18658,7 +19061,7 @@ function bodyOf(def, paint, flat = false) {
     return "";
   }
 }
-var eyeMarkup = ([cx, cy, w, h88, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><rect class="bt-eye" x="${-w / 2}" y="${-h88 / 2}" width="${w}" height="${h88}" rx="${w / 2}"/></g>`;
+var eyeMarkup = ([cx, cy, w, h90, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><rect class="bt-eye" x="${-w / 2}" y="${-h90 / 2}" width="${w}" height="${h90}" rx="${w / 2}"/></g>`;
 var maskBox = (size) => `maskUnits="userSpaceOnUse" x="${-size}" y="${-size}" width="${size * 3}" height="${size * 3}"`;
 var holes = (def, eyes) => `<rect x="${-def.size}" y="${-def.size}" width="${def.size * 3}" height="${def.size * 3}" fill="#fff"/>${eyes}`;
 var MASK_ID = "%MASK%";
@@ -20632,7 +21035,7 @@ function normalizeQuoteText(text) {
         if (prevKind === "text") out[out.length - 1] = out[out.length - 1].trimEnd();
         out.push("\n\n");
       } else {
-        for (const blank2 of pendingBlanks) out.push("\n", blank2);
+        for (const blank3 of pendingBlanks) out.push("\n", blank3);
         out.push("\n");
       }
     }
@@ -20883,8 +21286,8 @@ var normalizePieces = (value) => {
   const out = [];
   for (const item of list) {
     if (typeof item !== "string") continue;
-    const trimmed = item.trim();
-    if (trimmed !== "") out.push(trimmed);
+    const trimmed2 = item.trim();
+    if (trimmed2 !== "") out.push(trimmed2);
   }
   return out;
 };
@@ -22279,9 +22682,9 @@ var mirror = (made, s) => {
 };
 var at = (keys, k) => keys.map(([t2, v, e]) => [t2 * k, v, e]);
 var HOP = 0.84;
-function hopTracks(h88, pace = 1) {
+function hopTracks(h90, pace = 1) {
   return {
-    y: at([[0, 0], [0.1, 0.8, "out"], [0.3, -h88, "out"], [0.36, -h88, "linear"], [0.54, 0, "in"], [0.84, 0, "linear"]], pace),
+    y: at([[0, 0], [0.1, 0.8, "out"], [0.3, -h90, "out"], [0.36, -h90, "linear"], [0.54, 0, "in"], [0.84, 0, "linear"]], pace),
     sq: at([[0, 0], [0.1, 0.09, "out"], [0.2, -0.09, "out"], [0.36, 0, "inOut"], [0.54, 0, "linear"], [0.6, 0.12, "out"], [0.72, -0.035, "inOut"], [0.84, 0, "inOut"]], pace),
     pitch: at([[0, 0], [0.1, 3], [0.3, -4], [0.56, 2.5], [0.76, 0]], pace)
   };
@@ -22674,13 +23077,13 @@ function capsule(W2, H2) {
 }
 var LID_ROUND = 0.6;
 var EYE_POINTS = 56;
-function liddedEye(w, h88, top, bottom) {
+function liddedEye(w, h90, top, bottom) {
   const r = w / 2;
-  const a = Math.max(0, h88 / 2 - r);
-  const ry2 = Math.min(r, h88 / 2);
+  const a = Math.max(0, h90 / 2 - r);
+  const ry2 = Math.min(r, h90 / 2);
   const deepest = (lid) => [-r, 0, r].map((x) => lid.at(x));
-  const kTop = top ? Math.min(LID_ROUND * w, Math.max(0, Math.max(...deepest(top)) + h88 / 2)) : 0;
-  const kBottom = bottom ? Math.min(LID_ROUND * w, Math.max(0, h88 / 2 - Math.min(...deepest(bottom)))) : 0;
+  const kTop = top ? Math.min(LID_ROUND * w, Math.max(0, Math.max(...deepest(top)) + h90 / 2)) : 0;
+  const kBottom = bottom ? Math.min(LID_ROUND * w, Math.max(0, h90 / 2 - Math.min(...deepest(bottom)))) : 0;
   const body = (x, y) => a > 0 ? Math.hypot(x, Math.max(Math.abs(y) - a, 0)) - r : (Math.hypot(x / r, y / ry2) - 1) * ry2;
   const inside = (x, y) => {
     let d = body(x, y);
@@ -22688,10 +23091,10 @@ function liddedEye(w, h88, top, bottom) {
     if (bottom) d = smoothMax(d, bottom.distance(x, y, -1), kBottom);
     return d;
   };
-  const upper = top ? Math.max(-h88 / 2, top.at(0)) : -h88 / 2;
-  const lower2 = bottom ? Math.min(h88 / 2, bottom.at(0)) : h88 / 2;
+  const upper = top ? Math.max(-h90 / 2, top.at(0)) : -h90 / 2;
+  const lower2 = bottom ? Math.min(h90 / 2, bottom.at(0)) : h90 / 2;
   const cy = (upper + lower2) / 2;
-  const reach = Math.hypot(w, h88);
+  const reach = Math.hypot(w, h90);
   const points = [];
   for (let i = 0; i < EYE_POINTS; i += 1) {
     const angle = Math.PI + 2 * Math.PI * i / EYE_POINTS;
@@ -22739,8 +23142,8 @@ function lidOf(y0, slope, bow, width) {
 }
 function smoothMax(a, b2, k) {
   if (k <= 0) return Math.max(a, b2);
-  const h88 = Math.max(k - Math.abs(a - b2), 0) / k;
-  return Math.max(a, b2) + h88 * h88 * k / 4;
+  const h90 = Math.max(k - Math.abs(a - b2), 0) / k;
+  return Math.max(a, b2) + h90 * h90 * k / 4;
 }
 function stroke(centerline, width, out) {
   const n = centerline.length / 2;
@@ -22787,11 +23190,11 @@ function eyePolygons(shape, W2, H2, side2, closed = 0) {
   const out = [];
   if (shape.kind === "capsule") {
     const w = W2 * shape.w;
-    const h88 = H2 * shape.h;
+    const h90 = H2 * shape.h;
     const inner = -side2;
-    const top = shape.top > 0 ? lidOf(-h88 / 2 + shape.top * h88, Math.tan(shape.topTilt * Math.PI / 180) * -inner, 0, w) : null;
-    const bottom = shape.bottom > 0 ? lidOf(h88 / 2 - shape.bottom * h88, Math.tan(shape.bottomTilt * Math.PI / 180) * -inner, shape.bottomCurve * h88, w) : null;
-    const points = top || bottom ? liddedEye(w, h88, top, bottom) : capsule(w, h88);
+    const top = shape.top > 0 ? lidOf(-h90 / 2 + shape.top * h90, Math.tan(shape.topTilt * Math.PI / 180) * -inner, 0, w) : null;
+    const bottom = shape.bottom > 0 ? lidOf(h90 / 2 - shape.bottom * h90, Math.tan(shape.bottomTilt * Math.PI / 180) * -inner, shape.bottomCurve * h90, w) : null;
+    const points = top || bottom ? liddedEye(w, h90, top, bottom) : capsule(w, h90);
     for (let i = 0; i < points.length; i += 2) {
       points[i] += shape.dx * W2;
       points[i + 1] += shape.dy * H2;
@@ -23150,11 +23553,11 @@ var Avatar = class {
       const w = w0 * settle;
       let rest = dt2;
       while (rest > 0) {
-        const h88 = Math.min(rest, 1 / 240);
+        const h90 = Math.min(rest, 1 / 240);
         const a = w * w * (spring2.target - spring2.x) - 2 * zeta * w * spring2.v;
-        spring2.v += a * h88;
-        spring2.x += spring2.v * h88;
-        rest -= h88;
+        spring2.v += a * h90;
+        spring2.x += spring2.v * h90;
+        rest -= h90;
       }
       if (Math.abs(spring2.target - spring2.x) > 1e-3 || Math.abs(spring2.v) > 1e-3) moving = true;
       else {
@@ -23492,8 +23895,8 @@ function capsule2(a, b2, r) {
   const ba = sub(b2, a);
   return (p) => {
     const pa = sub(p, a);
-    const h88 = Math.max(0, Math.min(1, dot(pa, ba) / dot(ba, ba)));
-    return len(sub(pa, ba.map((v) => v * h88))) - r;
+    const h90 = Math.max(0, Math.min(1, dot(pa, ba) / dot(ba, ba)));
+    return len(sub(pa, ba.map((v) => v * h90))) - r;
   };
 }
 function roundCone(a, b2, r1, r2) {
@@ -23533,8 +23936,8 @@ var box2 = (cx, cy, hx, hy) => (x, y) => {
 };
 var circle2 = (cx, cy, r) => (x, y) => Math.hypot(x - cx, y - cy) - r;
 var smin = (k, ...parts) => (p) => parts.map((f) => f(p)).reduce((a, b2) => {
-  const h88 = Math.max(k - Math.abs(a - b2), 0) / k;
-  return Math.min(a, b2) - h88 * h88 * k / 4;
+  const h90 = Math.max(k - Math.abs(a - b2), 0) / k;
+  return Math.min(a, b2) - h90 * h90 * k / 4;
 });
 var clipBelow = (f, y) => (p) => Math.max(f(p), y - p[1]);
 function flatten(d) {
@@ -23675,8 +24078,8 @@ function polygonDistance(loops, x, y) {
       const [x2, y2] = loop2[a];
       const dx = x2 - x1;
       const dy = y2 - y1;
-      const h88 = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)));
-      best = Math.min(best, Math.hypot(x - x1 - dx * h88, y - y1 - dy * h88));
+      const h90 = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(x - x1 - dx * h90, y - y1 - dy * h90));
       if (y1 > y !== y2 > y && x < x1 + (y - y1) * dx / dy) inside = !inside;
     }
   }
@@ -23802,8 +24205,8 @@ function createModels({ grid = 260 } = {}) {
         const outer = circle2(0.06, 0, 0.88)(x, y);
         const inner = circle2(-0.52, 0.24, 0.69)(x, y);
         const k = 0.14;
-        const h88 = Math.max(k - Math.abs(outer + inner), 0) / k;
-        return Math.max(outer, -inner) + h88 * h88 * k / 4;
+        const h90 = Math.max(k - Math.abs(outer + inner), 0) / k;
+        return Math.max(outer, -inner) + h90 * h90 * k / 4;
       }, 0.14, 0.22),
       eyes: [[0.14, -0.1], [0.48, -0.1]],
       eye: 0.82
@@ -28550,6 +28953,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     groupRows: (roomId, from, to, anchor) => call2("group-rows", { roomId, from, ...to === void 0 ? {} : { to }, ...anchor === void 0 ? {} : { anchor } }).catch(() => null),
     groupRelayReplies: (sessionId, preview) => call2("group-relay-replies", { sessionId, preview }).catch(() => null),
     earlier: (sessionId, cursor, deliverables = false) => call2("earlier", { sessionId, cursor: cursor ?? null, ...deliverables ? { deliverables: true } : {} }),
+    usage: () => call2("usage", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
     // The details panel's status line: turns, speed, cache hits and context for one Bot.
     runStats: (botId) => call2("run-stats", { botId }),
     // `summarize` starts a summary when the entries changed; `regenerate` always does.
@@ -28769,7 +29173,8 @@ var SETTINGS_PANEL_IDS = /* @__PURE__ */ new Set([
   "schedules",
   "capabilities",
   "secrets",
-  "external-access"
+  "external-access",
+  "usage"
 ]);
 function assembleTeamActions({
   call: call2,
@@ -29225,14 +29630,14 @@ var hslOf = (hex) => {
   if (hi === lo) return [0, 0, l];
   const d = hi - lo;
   const s = d / (1 - Math.abs(2 * l - 1));
-  const h88 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
-  return [h88 < 0 ? h88 + 360 : h88, s, l];
+  const h90 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
+  return [h90 < 0 ? h90 + 360 : h90, s, l];
 };
-var hexOfHsl = (h88, s, l) => {
+var hexOfHsl = (h90, s, l) => {
   const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(h88 / 60 % 2 - 1));
+  const x = c * (1 - Math.abs(h90 / 60 % 2 - 1));
   const m = l - c / 2;
-  const rgb = h88 < 60 ? [c, x, 0] : h88 < 120 ? [x, c, 0] : h88 < 180 ? [0, c, x] : h88 < 240 ? [0, x, c] : h88 < 300 ? [x, 0, c] : [c, 0, x];
+  const rgb = h90 < 60 ? [c, x, 0] : h90 < 120 ? [x, c, 0] : h90 < 180 ? [0, c, x] : h90 < 240 ? [0, x, c] : h90 < 300 ? [x, 0, c] : [c, 0, x];
   return toHex(rgb.map((value) => (value + m) * 255));
 };
 var toward = (from, to, ratio) => toHex(channels(from).map((value, index) => value + (channels(to)[index] - value) * ratio));
@@ -29859,12 +30264,12 @@ function liveSprings(apply2) {
     fresh = false;
     last = stamp2;
     const steps = Math.ceil(dt2 * 240);
-    const h88 = dt2 / steps;
+    const h90 = dt2 / steps;
     let moving = false;
     for (const [key, value] of values) {
       for (let index = 0; index < steps; index += 1) {
-        value.v += (-value.k * (value.x - value.to) - value.c * value.v) * h88;
-        value.x += value.v * h88;
+        value.v += (-value.k * (value.x - value.to) - value.c * value.v) * h90;
+        value.x += value.v * h90;
       }
       if (Math.abs(value.x - value.to) < 0.05 && Math.abs(value.v) < 1) {
         value.x = value.to;
@@ -31230,7 +31635,7 @@ body[data-ds-dark-theme] .bt-main-pill[aria-pressed=true]{background:color-mix(i
 .bt-ov-new,.bt-ov-more{justify-content:center;background:none;box-shadow:none;border-style:dashed;border-color:var(--bt-line-2);color:var(--bt-ink-2)}
 .bt-ov-new svg{width:20px;height:20px}
 .bt-ov-more-count{font-size:17px;line-height:24px;font-weight:600;color:var(--bt-ink)}
-.bt-ov-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.bt-ov-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .bt-ov-tile{min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:6px;min-height:112px;padding:14px 16px;border-radius:12px;border:.5px solid var(--bt-glass-rim);background:var(--bt-card);box-shadow:var(--bt-card-shadow);color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer;transition:border-color .14s ease}
 .bt-ov-tile:hover{border-color:var(--bt-line-2)}
 .bt-ov-tile-head{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
@@ -31238,7 +31643,7 @@ body[data-ds-dark-theme] .bt-main-pill[aria-pressed=true]{background:color-mix(i
 .bt-ov-tile-head>svg:last-child{width:14px;height:14px;color:var(--bt-ink-3)}
 .bt-ov-tile-title{flex:1;min-width:0}
 .bt-ov-tile-body{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;min-height:28px}
-.bt-ov-value{min-width:0;font-size:22px;line-height:28px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-ov-value{flex-shrink:0;max-width:100%;min-width:0;font-size:22px;line-height:28px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-ov-unit{margin-left:6px;font-size:13px;font-weight:400;color:var(--bt-ink-2)}
 .bt-ov-tile-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:18px;font-size:12px;line-height:16px;color:var(--bt-ink-3)}
 .bt-ov-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:11px;line-height:18px;padding:0 7px;border-radius:999px;background:var(--bt-tag-bg);color:var(--bt-tag-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -31246,7 +31651,7 @@ body[data-ds-dark-theme] .bt-main-pill[aria-pressed=true]{background:color-mix(i
 .bt-ov-chip[data-tone=ok]{color:var(--bt-ink)}
 .bt-ov-chip-dot{width:6px;height:6px;border-radius:50%;background:var(--bt-green)}
 .bt-ov-meta{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bt-ov-bars{flex:none;display:flex;align-items:flex-end;gap:3px;height:28px}
+.bt-ov-bars{flex:0 1 52px;min-width:0;display:flex;align-items:flex-end;gap:2px;height:28px}
 .bt-ov-bar{width:6px;border-radius:4px;background:color-mix(in srgb,var(--bt-accent) 42%,transparent)}
 .bt-ov-bar[data-today]{background:var(--bt-accent)}
 .bt-ov-swatch{flex:none;display:flex;width:44px;height:24px;border-radius:6px;overflow:hidden;box-shadow:0 0 0 .5px var(--bt-line-2)}
@@ -33507,7 +33912,7 @@ function movePreservingFocus(host, move) {
     }
   }
 }
-function IntoTranscript({ blank: blank2 = false, selectors = DEFAULT_COLUMN_SELECTORS, children }) {
+function IntoTranscript({ blank: blank3 = false, selectors = DEFAULT_COLUMN_SELECTORS, children }) {
   const anchorRef = (0, import_react4.useRef)(null);
   const hostRef = (0, import_react4.useRef)(null);
   if (hostRef.current === null && typeof document !== "undefined" && typeof document.createElement === "function") {
@@ -33539,7 +33944,7 @@ function IntoTranscript({ blank: blank2 = false, selectors = DEFAULT_COLUMN_SELE
         }
         return;
       }
-      if (blank2 === true) {
+      if (blank3 === true) {
         const seat = findComposerSeat(center, anchor, selectors);
         if (seat?.parentNode) {
           host.classList?.add("bt-tail-blank-mode");
@@ -33563,8 +33968,8 @@ function IntoTranscript({ blank: blank2 = false, selectors = DEFAULT_COLUMN_SELE
       const center = findColumnCenter(anchor, selectors);
       const flowNow = findColumnFlow(center, selectors);
       if (flowNow !== null && host.parentNode === flowNow) return;
-      if (flowNow === null && !blank2 && host.parentNode === null) return;
-      if (flowNow === null && blank2) {
+      if (flowNow === null && !blank3 && host.parentNode === null) return;
+      if (flowNow === null && blank3) {
         const seat = findComposerSeat(center, anchor, selectors);
         if (seat?.parentNode && host.parentNode === seat.parentNode && host.nextSibling === seat) return;
       }
@@ -33575,7 +33980,7 @@ function IntoTranscript({ blank: blank2 = false, selectors = DEFAULT_COLUMN_SELE
       observer2.disconnect();
       detach();
     };
-  }, [blank2, selectors.center, selectors.flow, selectors.seat]);
+  }, [blank3, selectors.center, selectors.flow, selectors.seat]);
   return (0, import_react4.createElement)(
     "span",
     { ref: anchorRef, className: "bt-tail-anchor", hidden: true },
@@ -34216,15 +34621,15 @@ function measureSelectPlace(trigger, { variant = "default", minMenuWidth, menuWi
   const rect = trigger.getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = viewBottom();
-  const compact = variant === "compact";
-  const baseMin = minMenuWidth ?? (compact ? 112 : 180);
+  const compact2 = variant === "compact";
+  const baseMin = minMenuWidth ?? (compact2 ? 112 : 180);
   const maxAllowedW = Math.max(80, vw - VIEW_MARGIN * 2);
   const minWidth = Math.min(Math.max(baseMin, Math.ceil(rect.width)), maxAllowedW);
-  const maxWidth = Math.min(compact ? 220 : 360, maxAllowedW);
+  const maxWidth = Math.min(compact2 ? 220 : 360, maxAllowedW);
   const effectiveW = menuWidth ? Math.min(Math.max(minWidth, Math.ceil(menuWidth)), maxWidth) : minWidth;
   let rawLeft;
   let originX;
-  if (compact) {
+  if (compact2) {
     rawLeft = rect.left + (rect.width - effectiveW) / 2;
     originX = "center";
   } else if (rect.left + rect.width / 2 > vw / 2) {
@@ -34637,8 +35042,8 @@ function splitMiddleEllipsis(raw, { kind = "auto", minLength = 12 } = {}) {
   if (text.length <= minLength) return { head: text, tail: "" };
   const isPath = kind === "path" || kind === "auto" && /[\\/]/.test(text);
   if (isPath) {
-    const trimmed = text.replace(/[\\/]+$/, "");
-    const sep = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+    const trimmed2 = text.replace(/[\\/]+$/, "");
+    const sep = Math.max(trimmed2.lastIndexOf("/"), trimmed2.lastIndexOf("\\"));
     if (sep > 0 && sep < text.length - 1) {
       const tail = text.slice(sep);
       if (tail.length <= 24) return { head: text.slice(0, sep), tail };
@@ -34647,9 +35052,9 @@ function splitMiddleEllipsis(raw, { kind = "auto", minLength = 12 } = {}) {
       const cut = text.length - suffixLen;
       if (cut > 3) return { head: text.slice(0, cut), tail: text.slice(cut) };
     }
-    const dot2 = trimmed.lastIndexOf(".");
-    if (dot2 > 3 && trimmed.length - dot2 <= 10) {
-      const suffixLen = Math.min(trimmed.length - 3, trimmed.length - dot2 + 6);
+    const dot2 = trimmed2.lastIndexOf(".");
+    if (dot2 > 3 && trimmed2.length - dot2 <= 10) {
+      const suffixLen = Math.min(trimmed2.length - 3, trimmed2.length - dot2 + 6);
       const cut = text.length - suffixLen;
       if (cut > 3) return { head: text.slice(0, cut), tail: text.slice(cut) };
     }
@@ -36013,8 +36418,8 @@ function DynamicIsland({
   const visiblePods = pods.filter((entry) => entry && entry.node !== null && entry.node !== void 0);
   const hasPods = visiblePods.length > 0;
   const anyOpen = expanded || visiblePods.some((entry) => entry.open === true);
-  const compact = hoverReveal && hasPods && !anyOpen && !hovered || Boolean(topAction) && !hasPods && !anyOpen;
-  const resolvedMorphKey = compact ? `compact:${morphKey}` : morphKey;
+  const compact2 = hoverReveal && hasPods && !anyOpen && !hovered || Boolean(topAction) && !hasPods && !anyOpen;
+  const resolvedMorphKey = compact2 ? `compact:${morphKey}` : morphKey;
   useMorph(island, resolvedMorphKey, { width: true, curve: anyOpen ? SPRING_SHAPE : SPRING_SLIDE });
   (0, import_react11.useEffect)(() => () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
@@ -36037,22 +36442,22 @@ function DynamicIsland({
     }, 180);
   } : void 0;
   const canDismiss = (anyOpen || dismissible) && typeof onClose === "function";
-  const hasTop = pill !== null && pill !== void 0 || Boolean(topAction) || Boolean(compact && compactBadge);
+  const hasTop = pill !== null && pill !== void 0 || Boolean(topAction) || Boolean(compact2 && compactBadge);
   return (0, import_react11.createElement)(
     "div",
     {
       ref: island,
       className: className ? `bt-island ${className}` : "bt-island",
       "data-open": anyOpen || void 0,
-      "data-compact": compact || void 0,
+      "data-compact": compact2 || void 0,
       "data-no-pill": hasTop ? void 0 : "",
       onMouseEnter: onEnter,
       onMouseLeave: onLeave,
       ...dataAttrs
     },
     canDismiss ? (0, import_react11.createElement)(IslandDismiss, { island, close: onClose }) : null,
-    hasTop ? (0, import_react11.createElement)("div", { className: "bt-island-top" }, pill, topAction, compact ? compactBadge : null) : null,
-    compact || !hasPods ? null : (0, import_react11.createElement)(
+    hasTop ? (0, import_react11.createElement)("div", { className: "bt-island-top" }, pill, topAction, compact2 ? compactBadge : null) : null,
+    compact2 || !hasPods ? null : (0, import_react11.createElement)(
       "div",
       { className: "bt-goal-pod" },
       visiblePods.map((entry, idx) => (0, import_react11.createElement)(
@@ -40409,15 +40814,15 @@ function Me(e, n, t2, r) {
 }
 function Xn(e, n, t2, r) {
   let o = {}, i, s = 0, a = e.nodes(), l = function(c) {
-    let f = o[c.v], h88 = o[c.w];
-    if (!f || !h88) return;
+    let f = o[c.v], h90 = o[c.w];
+    if (!f || !h90) return;
     let g = t2(c);
-    f.distance + g < h88.distance && (o[c.w] = { distance: f.distance + g, predecessor: c.v }, i = true);
+    f.distance + g < h90.distance && (o[c.w] = { distance: f.distance + g, predecessor: c.v }, i = true);
   }, u = function() {
     a.forEach(function(c) {
       r(c).forEach(function(f) {
-        let h88 = f.v === c ? f.v : f.w, g = h88 === f.v ? f.w : f.v;
-        l({ v: h88, w: g });
+        let h90 = f.v === c ? f.v : f.w, g = h90 === f.v ? f.w : f.v;
+        l({ v: h90, w: g });
       });
     });
   };
@@ -40506,9 +40911,9 @@ function qn(e, n, t2, r) {
   let o = {}, i = new Pe(), s, a, l = function(u) {
     let d = u.v !== s ? u.v : u.w, c = o[d];
     if (!c) return;
-    let f = t2(u), h88 = a.distance + f;
+    let f = t2(u), h90 = a.distance + f;
     if (f < 0) throw new Error("dijkstra does not allow negative edge weights. Bad edge: " + u + " Weight: " + f);
-    h88 < c.distance && (c.distance = h88, c.predecessor = s, i.decrease(d, h88));
+    h90 < c.distance && (c.distance = h90, c.predecessor = s, i.decrease(d, h90));
   };
   for (e.nodes().forEach(function(u) {
     let d = u === n ? 0 : Number.POSITIVE_INFINITY;
@@ -40585,8 +40990,8 @@ function Qn(e, n, t2) {
       l && o.forEach(function(u) {
         let d = l[i], c = s[u], f = l[u];
         if (d && c && f) {
-          let h88 = d.distance + c.distance;
-          h88 < f.distance && (f.distance = h88, f.predecessor = c.predecessor);
+          let h90 = d.distance + c.distance;
+          h90 < f.distance && (f.distance = h90, f.predecessor = c.predecessor);
         }
       });
     });
@@ -40649,8 +41054,8 @@ function rt(e, n) {
   function a(d) {
     let c = d.v === s ? d.w : d.v, f = i.priority(c);
     if (f !== void 0) {
-      let h88 = n(d);
-      h88 < f && (o[c] = s, i.decrease(c, h88));
+      let h90 = n(d);
+      h90 < f && (o[c] = s, i.decrease(c, h90));
     }
   }
   if (e.nodeCount() === 0) return r;
@@ -40818,7 +41223,7 @@ function He(e, n) {
 }
 var V = "\0";
 function ee(e, n, t2) {
-  var u, d, c, f, h88, g;
+  var u, d, c, f, h90, g;
   if (!(e && n && t2 && n.dummy === "edge" && t2.dummy === "edge" && n.edgeObj && t2.edgeObj && e[n.edgeObj.v] && e[t2.edgeObj.v] && e[n.edgeObj.w] && e[t2.edgeObj.w])) return 0;
   let r = true;
   n.edgeObj.w === t2.edgeObj.w && (r = false);
@@ -40830,7 +41235,7 @@ function ee(e, n, t2) {
     return ((L = m[1].edgeObj) == null ? void 0 : L.v) === t2.edgeObj.v && ((y = m[1].edgeObj) == null ? void 0 : y.w) === t2.edgeObj.w && m[1].rank === o;
   });
   if (!i || !s) return 0;
-  let a = (h88 = i[1].order) != null ? h88 : NaN, l = (g = s[1].order) != null ? g : NaN;
+  let a = (h90 = i[1].order) != null ? h90 : NaN, l = (g = s[1].order) != null ? g : NaN;
   return isNaN(a - l) ? 0 : a - l;
 }
 var ue = "3.1.4";
@@ -41050,11 +41455,11 @@ function nn(e, n, t2) {
   s || (i = false, s = n.edge(o, t2)), a = s.weight;
   let l = n.inEdges(t2) || [], u = n.outEdges(t2) || [], d = l.length, c = d + u.length;
   for (let f = 0; f < c; f++) {
-    let h88 = f < d ? l[f] : u[f - d], g = h88.v === t2;
-    if (f >= d && h88.w === t2) continue;
-    let m = g ? h88.w : h88.v;
+    let h90 = f < d ? l[f] : u[f - d], g = h90.v === t2;
+    if (f >= d && h90.w === t2) continue;
+    let m = g ? h90.w : h90.v;
     if (m !== o) {
-      let L = g === i, y = n.edge(h88).weight;
+      let L = g === i, y = n.edge(h90).weight;
       a += L ? y : -y;
       let b2 = e.edge(t2, m);
       if (b2) {
@@ -41184,7 +41589,7 @@ function cn(e, n, t2, r, o, i, s) {
   e.setParent(l, s), d.borderTop = l, e.setParent(u, s), d.borderBottom = u, a.forEach((f) => {
     var b2;
     cn(e, n, t2, r, o, i, f);
-    let h88 = e.node(f), g = h88.borderTop ? h88.borderTop : f, m = h88.borderBottom ? h88.borderBottom : f, L = h88.borderTop ? r : 2 * r, y = g !== m ? 1 : o - ((b2 = i[s]) != null ? b2 : 0) + 1;
+    let h90 = e.node(f), g = h90.borderTop ? h90.borderTop : f, m = h90.borderBottom ? h90.borderBottom : f, L = h90.borderTop ? r : 2 * r, y = g !== m ? 1 : o - ((b2 = i[s]) != null ? b2 : 0) + 1;
     e.setEdge(l, g, { weight: L, minlen: y, nestingEdge: true }), e.setEdge(m, u, { weight: L, minlen: y, nestingEdge: true });
   }), e.parent(s) || e.setEdge(n, l, { weight: 0, minlen: o + ((c = i[s]) != null ? c : 0) });
 }
@@ -41270,8 +41675,8 @@ function Le(e, n = null) {
   }
   r.sort((d, c) => e.node(d).rank - e.node(c).rank).forEach(a);
   function u(d, c) {
-    let f = e.node(d), h88 = e.node(c);
-    return ee(n, f, h88);
+    let f = e.node(d), h90 = e.node(c);
+    return ee(n, f, h90);
   }
   return s;
 }
@@ -41347,17 +41752,17 @@ function Yt(e, n) {
 function Ge(e, n, t2, r, o) {
   let i = {}, s = null, a = null, l = o;
   typeof n == "boolean" ? (l = n, i = {}) : n && (i = n, s = t2 != null ? t2 : null, a = r != null ? r : null);
-  let u = ze(e, (y) => Object.hasOwn(y, "barycenter")), d = u.lhs, c = u.rhs.sort((y, b2) => b2.i - y.i), f = [], h88 = 0, g = 0, m = 0;
+  let u = ze(e, (y) => Object.hasOwn(y, "barycenter")), d = u.lhs, c = u.rhs.sort((y, b2) => b2.i - y.i), f = [], h90 = 0, g = 0, m = 0;
   d.sort(Bt(a, s, !!l));
   for (let [y, b2] of Object.entries(i)) {
     let p = d.findIndex((E) => E.vs[0] === y);
     d.splice(p + 1, 0, b2);
   }
   m = Ln(f, c, m), d.forEach((y) => {
-    m += y.vs.length, f.push(y.vs), h88 += y.barycenter * y.weight, g += y.weight, m = Ln(f, c, m);
+    m += y.vs.length, f.push(y.vs), h90 += y.barycenter * y.weight, g += y.weight, m = Ln(f, c, m);
   });
   let L = { vs: f.flat(1) };
-  return g && (L.barycenter = h88 / g, L.weight = g), L;
+  return g && (L.barycenter = h90 / g, L.weight = g), L;
 }
 function Ln(e, n, t2) {
   let r;
@@ -41388,18 +41793,18 @@ function te(e, n, t2, r, o) {
       c[v.v] = x, Object.hasOwn(x, "barycenter") && Xt(v, x);
     }
   });
-  let h88 = Ne(f, t2);
-  Wt(h88, c);
+  let h90 = Ne(f, t2);
+  Wt(h90, c);
   let g = {}, m = false;
-  for (let v = 0; v < h88.length; v++) for (let x = v + 1; x < h88.length; x++) if (!(!h88[v] || !h88[x] || !((y = h88[v]) != null && y.barycenter) || !((b2 = h88[x]) != null && b2.barycenter)) && ((p = h88[v]) == null ? void 0 : p.barycenter) === h88[x].barycenter) {
-    let G = (w = (E = h88[v]) == null ? void 0 : E.vs[0]) != null ? w : "", N = (_ = (k = h88[x]) == null ? void 0 : k.vs[0]) != null ? _ : "", C = e.node(G), B = e.node(N);
+  for (let v = 0; v < h90.length; v++) for (let x = v + 1; x < h90.length; x++) if (!(!h90[v] || !h90[x] || !((y = h90[v]) != null && y.barycenter) || !((b2 = h90[x]) != null && b2.barycenter)) && ((p = h90[v]) == null ? void 0 : p.barycenter) === h90[x].barycenter) {
+    let G = (w = (E = h90[v]) == null ? void 0 : E.vs[0]) != null ? w : "", N = (_ = (k = h90[x]) == null ? void 0 : k.vs[0]) != null ? _ : "", C = e.node(G), B = e.node(N);
     if (C.dummy === "edge" && B.dummy === "edge" && ((O = C.edgeObj) == null ? void 0 : O.v) === ((j = B.edgeObj) == null ? void 0 : j.v) && ((R = C.edgeObj) == null ? void 0 : R.w) === ((I = B.edgeObj) == null ? void 0 : I.w)) if (C.edgeLabel.reversed) {
-      g[N] = h88[v], h88.splice(v, 1), v--;
+      g[N] = h90[v], h90.splice(v, 1), v--;
       break;
-    } else g[G] || (g[G] = h88[x], h88.splice(x, 1), x--);
+    } else g[G] || (g[G] = h90[x], h90.splice(x, 1), x--);
     else m = true;
   }
-  let L = Ge(h88, g, i, e, s);
+  let L = Ge(h90, g, i, e, s);
   if (u && d) {
     L.vs = [u, L.vs, d].flat(1);
     let v = e.predecessors(u);
@@ -41427,8 +41832,8 @@ function ve(e, n, t2, r) {
       i.setNode(s), i.setParent(s, l || o);
       let u = e[t2](s);
       u && u.forEach((d) => {
-        let c = d.v === s ? d.w : d.v, f = i.edge(c, s), h88 = f !== void 0 ? f.weight : 0;
-        i.setEdge(c, s, { weight: e.edge(d).weight + h88 });
+        let c = d.v === s ? d.w : d.v, f = i.edge(c, s), h90 = f !== void 0 ? f.weight : 0;
+        i.setEdge(c, s, { weight: e.edge(d).weight + h90 });
       }), Object.hasOwn(a, "minRank") && i.setNode(s, { borderLeft: a.borderLeft[n], borderRight: a.borderRight[n] });
     }
   }), i;
@@ -41494,14 +41899,14 @@ function qt(e, n) {
   function r(o, i) {
     let s = 0, a = 0, l = o.length, u = i[i.length - 1];
     return i.forEach((d, c) => {
-      let f = Ut(e, d), h88 = f ? e.node(f).order : l;
+      let f = Ut(e, d), h90 = f ? e.node(f).order : l;
       (f || d === u) && (i.slice(a, c + 1).forEach((g) => {
         let m = e.predecessors(g);
         m && m.forEach((L) => {
           let y = e.node(L), b2 = y.order;
-          (b2 < s || h88 < b2) && !(y.dummy && e.node(g).dummy) && Gn(t2, L, g);
+          (b2 < s || h90 < b2) && !(y.dummy && e.node(g).dummy) && Gn(t2, L, g);
         });
-      }), a = c + 1, s = h88);
+      }), a = c + 1, s = h90);
     }), i;
   }
   return n.length && n.reduce(r), t2;
@@ -41515,26 +41920,26 @@ function $t(e, n) {
   if (!e.nodes().some(r)) return t2;
   function i(a, l, u, d, c) {
     D(l, u).forEach((f) => {
-      let h88 = a[f];
-      if (h88 !== void 0 && e.node(h88).dummy) {
-        let g = e.predecessors(h88);
+      let h90 = a[f];
+      if (h90 !== void 0 && e.node(h90).dummy) {
+        let g = e.predecessors(h90);
         g && g.forEach((m) => {
           if (m === void 0) return;
           let L = e.node(m);
-          L.dummy && (L.order < d || L.order > c) && Gn(t2, m, h88);
+          L.dummy && (L.order < d || L.order > c) && Gn(t2, m, h90);
         });
       }
     });
   }
   function s(a, l) {
     let u = -1, d = -1, c = 0;
-    return l.forEach((f, h88) => {
+    return l.forEach((f, h90) => {
       if (r(f)) {
         let g = e.predecessors(f);
         if (g && g.length) {
           let m = g[0];
           if (m === void 0) return;
-          d = e.node(m).order, i(l, c, h88, u, d), c = h88, u = d;
+          d = e.node(m).order, i(l, c, h90, u, d), c = h90, u = d;
         }
       }
       i(l, c, l.length, d, a.length);
@@ -41571,8 +41976,8 @@ function Kt(e, n, t2, r, o) {
       i[u] = u, s[u] = u, a[u] = d;
     });
   }), n.forEach((l) => {
-    let u = -1, d = -1, c = false, f = l, h88 = l.findIndex((g) => (o == null ? void 0 : o.includes(g)) || Nn(g, e, o));
-    h88 > 0 && (f = [l[h88], ...l.slice(0, h88), ...l.slice(h88 + 1)], c = true), f.forEach((g) => {
+    let u = -1, d = -1, c = false, f = l, h90 = l.findIndex((g) => (o == null ? void 0 : o.includes(g)) || Nn(g, e, o));
+    h90 > 0 && (f = [l[h90], ...l.slice(0, h90), ...l.slice(h90 + 1)], c = true), f.forEach((g) => {
       var L;
       let m = r(g);
       if (m && m.length) {
@@ -41596,10 +42001,10 @@ function Kt(e, n, t2, r, o) {
 }
 function Qt(e, n, t2, r, o = false) {
   let i = {}, s = Zt(e, n, t2, o), a = o ? "borderLeft" : "borderRight";
-  function l(h88, g) {
+  function l(h90, g) {
     let m = s.nodes().slice(), L = {}, y = m.pop();
     for (; y; ) {
-      if (L[y]) h88(y);
+      if (L[y]) h90(y);
       else {
         L[y] = true, m.push(y);
         for (let b2 of g(y)) m.push(b2);
@@ -41607,33 +42012,33 @@ function Qt(e, n, t2, r, o = false) {
       y = m.pop();
     }
   }
-  function u(h88) {
-    let g = s.inEdges(h88);
-    g ? i[h88] = g.reduce((m, L) => {
+  function u(h90) {
+    let g = s.inEdges(h90);
+    g ? i[h90] = g.reduce((m, L) => {
       var p;
       let y = (p = i[L.v]) != null ? p : 0, b2 = s.edge(L);
       return Math.max(m, y + (b2 !== void 0 ? b2 : 0));
-    }, 0) : i[h88] = 0;
+    }, 0) : i[h90] = 0;
   }
-  function d(h88) {
-    let g = s.outEdges(h88), m = Number.POSITIVE_INFINITY;
+  function d(h90) {
+    let g = s.outEdges(h90), m = Number.POSITIVE_INFINITY;
     g && (m = g.reduce((y, b2) => {
       let p = i[b2.w], E = s.edge(b2);
       return Math.min(y, (p !== void 0 ? p : 0) - (E !== void 0 ? E : 0));
     }, Number.POSITIVE_INFINITY));
-    let L = e.node(h88);
-    m !== Number.POSITIVE_INFINITY && L.borderType !== a && (i[h88] = Math.max(i[h88] !== void 0 ? i[h88] : 0, m));
+    let L = e.node(h90);
+    m !== Number.POSITIVE_INFINITY && L.borderType !== a && (i[h90] = Math.max(i[h90] !== void 0 ? i[h90] : 0, m));
   }
-  function c(h88) {
-    return s.predecessors(h88) || [];
+  function c(h90) {
+    return s.predecessors(h90) || [];
   }
-  function f(h88) {
-    return s.successors(h88) || [];
+  function f(h90) {
+    return s.successors(h90) || [];
   }
-  return l(u, c), l(d, f), Object.keys(r).forEach((h88) => {
+  return l(u, c), l(d, f), Object.keys(r).forEach((h90) => {
     var m;
-    let g = t2[h88];
-    g !== void 0 && (i[h88] = (m = i[g]) != null ? m : 0);
+    let g = t2[h90];
+    g !== void 0 && (i[h90] = (m = i[g]) != null ? m : 0);
   }), i;
 }
 function Zt(e, n, t2, r) {
@@ -41825,15 +42230,15 @@ function In(e, n, t2) {
   e.edges().forEach((b2) => {
     (d.has(b2.v) || d.has(b2.w)) && f.push({ edge: b2, label: e.edge(b2) });
   });
-  let h88 = /* @__PURE__ */ new Map();
+  let h90 = /* @__PURE__ */ new Map();
   d.forEach((b2) => {
     let p = e.parent(b2);
-    h88.set(b2, typeof p == "string" ? p : void 0);
+    h90.set(b2, typeof p == "string" ? p : void 0);
   }), u.forEach((b2, p) => {
     let E = e.node(p), w = [];
     b2.forEach((O) => {
       let j = e.node(O);
-      j && (w.push({ id: O, node: j, parent: h88.get(O) }), e.removeNode(O));
+      j && (w.push({ id: O, node: j, parent: h90.get(O) }), e.removeNode(O));
     });
     let k = f.filter(({ edge: O }) => b2.includes(O.v) || b2.includes(O.w)), _ = o[p];
     E && (i.push({ clusterId: p, subgraph: E._dagreClusterSubgraph, bounds: _, children: b2, removedNodes: w, removedEdges: k }), E.width = _.width, E.height = _.height);
@@ -41952,8 +42357,8 @@ function pr(e) {
 function mr(e) {
   let n = Number.POSITIVE_INFINITY, t2 = 0, r = Number.POSITIVE_INFINITY, o = 0, i = e.graph(), s = i.marginx || 0, a = i.marginy || 0;
   function l(u) {
-    let d = u.x, c = u.y, f = u.width, h88 = u.height;
-    n = Math.min(n, d - f / 2), t2 = Math.max(t2, d + f / 2), r = Math.min(r, c - h88 / 2), o = Math.max(o, c + h88 / 2);
+    let d = u.x, c = u.y, f = u.width, h90 = u.height;
+    n = Math.min(n, d - f / 2), t2 = Math.max(t2, d + f / 2), r = Math.min(r, c - h90 / 2), o = Math.max(o, c + h90 / 2);
   }
   e.nodes().forEach((u) => l(e.node(u))), e.edges().forEach((u) => {
     let d = e.edge(u);
@@ -42027,8 +42432,8 @@ function vr(e) {
   e.nodes().forEach((n) => {
     let t2 = e.node(n), r = (o) => typeof o == "number" && isFinite(o);
     if (t2.dummy === "selfedge") {
-      let o = t2, i = e.node(o.e.v), s = r(i == null ? void 0 : i.x) ? i.x : 0, a = r(i == null ? void 0 : i.y) ? i.y : 0, l = r(i == null ? void 0 : i.width) ? i.width : 0, u = r(i == null ? void 0 : i.height) ? i.height : 0, d = r(t2.x) ? t2.x : s, c = r(t2.y) ? t2.y : a, f = l / 2, h88 = u / 2;
-      o.edgeLabel.points = [{ x: d + f, y: c - h88 }, { x: d + f, y: c - h88 }, { x: d, y: c }, { x: d - f, y: c + h88 }, { x: d - f, y: c + h88 }, { x: d, y: c }, { x: d, y: c }], o.edgeLabel.x = d, o.edgeLabel.y = c, e.setEdge(o.e, o.edgeLabel), e.removeNode(n);
+      let o = t2, i = e.node(o.e.v), s = r(i == null ? void 0 : i.x) ? i.x : 0, a = r(i == null ? void 0 : i.y) ? i.y : 0, l = r(i == null ? void 0 : i.width) ? i.width : 0, u = r(i == null ? void 0 : i.height) ? i.height : 0, d = r(t2.x) ? t2.x : s, c = r(t2.y) ? t2.y : a, f = l / 2, h90 = u / 2;
+      o.edgeLabel.points = [{ x: d + f, y: c - h90 }, { x: d + f, y: c - h90 }, { x: d, y: c }, { x: d - f, y: c + h90 }, { x: d - f, y: c + h90 }, { x: d, y: c }, { x: d, y: c }], o.edgeLabel.x = d, o.edgeLabel.y = c, e.setEdge(o.e, o.edgeLabel), e.removeNode(n);
     } else t2 && Array.isArray(t2.selfEdges) && t2.selfEdges.forEach((o) => {
       if (!Array.isArray(o.label.points) || o.label.points.length !== 7) {
         let i = r(t2.x) ? t2.x : 0, s = r(t2.y) ? t2.y : 0, a = r(t2.width) ? t2.width : 0, l = r(t2.height) ? t2.height : 0, u = a / 2, d = l / 2;
@@ -42967,11 +43372,11 @@ function normalizeComponent(out, depth, state) {
   if (Array.isArray(out.trend)) setOwn(out, "trend", out.trend.map(numeric));
   if (Array.isArray(out.highlightRows)) setOwn(out, "highlightRows", out.highlightRows.map(numeric));
   if (typeof out.title === "string") {
-    const trimmed = out.title.trim();
+    const trimmed2 = out.title.trim();
     delete out.title;
-    if (depth > 0 && trimmed !== "") {
-      if (PROPS[type].includes("label") && out.label === void 0) setOwn(out, "label", trimmed);
-      else if (PROPS[type].includes("caption") && out.caption === void 0) setOwn(out, "caption", trimmed);
+    if (depth > 0 && trimmed2 !== "") {
+      if (PROPS[type].includes("label") && out.label === void 0) setOwn(out, "label", trimmed2);
+      else if (PROPS[type].includes("caption") && out.caption === void 0) setOwn(out, "caption", trimmed2);
     }
   }
   if (typeof out.tone === "string") {
@@ -44300,19 +44705,19 @@ function validateChoiceInput(node, value, at3) {
         continue;
       }
       if (node.allowCustom === true && typeof raw === "string") {
-        const trimmed = raw.trim();
-        if (trimmed === "") return { error: `${at3}: custom value cannot be empty` };
-        if (trimmed.length > MAX_TEXT) return { error: `${at3}: ${trimmed.length} characters exceeds the limit of ${MAX_TEXT}` };
-        if (declared.has(trimmed)) {
-          if (seen.has(trimmed)) return { error: `${at3}: duplicate selection ${quoted(trimmed)}` };
-          seen.add(trimmed);
-          normalized2.push(trimmed);
+        const trimmed2 = raw.trim();
+        if (trimmed2 === "") return { error: `${at3}: custom value cannot be empty` };
+        if (trimmed2.length > MAX_TEXT) return { error: `${at3}: ${trimmed2.length} characters exceeds the limit of ${MAX_TEXT}` };
+        if (declared.has(trimmed2)) {
+          if (seen.has(trimmed2)) return { error: `${at3}: duplicate selection ${quoted(trimmed2)}` };
+          seen.add(trimmed2);
+          normalized2.push(trimmed2);
           continue;
         }
         customCount += 1;
         if (customCount > 1) return { error: `${at3}: at most one custom value is allowed` };
-        seen.add(trimmed);
-        normalized2.push(trimmed);
+        seen.add(trimmed2);
+        normalized2.push(trimmed2);
         continue;
       }
       return { error: `${at3}: expected one of the options' values` };
@@ -44321,10 +44726,10 @@ function validateChoiceInput(node, value, at3) {
   }
   if (declared.has(value)) return { value };
   if (node.allowCustom === true && typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed === "") return { error: `${at3}: custom value cannot be empty` };
-    if (trimmed.length > MAX_TEXT) return { error: `${at3}: ${trimmed.length} characters exceeds the limit of ${MAX_TEXT}` };
-    return { value: trimmed };
+    const trimmed2 = value.trim();
+    if (trimmed2 === "") return { error: `${at3}: custom value cannot be empty` };
+    if (trimmed2.length > MAX_TEXT) return { error: `${at3}: ${trimmed2.length} characters exceeds the limit of ${MAX_TEXT}` };
+    return { value: trimmed2 };
   }
   return { error: `${at3}: expected one of the options' values` };
 }
@@ -44338,15 +44743,15 @@ function validateOptions(node, values) {
     if (labels2.has(raw)) {
       picked.push(raw);
     } else if (node.allowCustom === true) {
-      const trimmed = raw.trim();
-      if (trimmed === "") continue;
-      if (trimmed.length > MAX_TEXT) return { error: `values.selected: ${trimmed.length} characters exceeds the limit of ${MAX_TEXT}` };
-      if (labels2.has(trimmed)) {
-        picked.push(trimmed);
+      const trimmed2 = raw.trim();
+      if (trimmed2 === "") continue;
+      if (trimmed2.length > MAX_TEXT) return { error: `values.selected: ${trimmed2.length} characters exceeds the limit of ${MAX_TEXT}` };
+      if (labels2.has(trimmed2)) {
+        picked.push(trimmed2);
       } else {
         customCount += 1;
         if (customCount > 1) return { error: "values.selected: at most one custom option is allowed" };
-        picked.push(trimmed);
+        picked.push(trimmed2);
       }
     }
   }
@@ -47827,9 +48232,9 @@ function donut({ series }, width, active, hover) {
     points.push({ x: cx + Math.cos(mid) * (r - (r - inner) / 2), y: cy + Math.sin(mid) * (r - (r - inner) / 2) });
     if (sweep > 0) {
       const large = sweep > Math.PI ? 1 : 0;
-      const full = sweep >= Math.PI * 2 - 1e-6;
+      const full2 = sweep >= Math.PI * 2 - 1e-6;
       const p = (radius, theta) => `${cx + Math.cos(theta) * radius},${cy + Math.sin(theta) * radius}`;
-      const d = full ? `M${p(r, angle)}A${r},${r} 0 1 1 ${p(r, angle + Math.PI)}A${r},${r} 0 1 1 ${p(r, angle)}M${p(inner, angle)}A${inner},${inner} 0 1 0 ${p(inner, angle + Math.PI)}A${inner},${inner} 0 1 0 ${p(inner, angle)}z` : `M${p(r, angle)}A${r},${r} 0 ${large} 1 ${p(r, end)}L${p(inner, end)}A${inner},${inner} 0 ${large} 0 ${p(inner, angle)}z`;
+      const d = full2 ? `M${p(r, angle)}A${r},${r} 0 1 1 ${p(r, angle + Math.PI)}A${r},${r} 0 1 1 ${p(r, angle)}M${p(inner, angle)}A${inner},${inner} 0 1 0 ${p(inner, angle + Math.PI)}A${inner},${inner} 0 1 0 ${p(inner, angle)}z` : `M${p(r, angle)}A${r},${r} 0 ${large} 1 ${p(r, end)}L${p(inner, end)}A${inner},${inner} 0 ${large} 0 ${p(inner, angle)}z`;
       parts.push(/* @__PURE__ */ import_react24.default.createElement("path", { key: `s${at3}`, className: "dvui-chart-mark", "data-dim": active !== null && active !== at3 ? "" : void 0, d, fillRule: "evenodd", style: { fill: colorAt(at3) }, onPointerEnter: () => hover(at3) }));
     }
     angle = end;
@@ -50779,22 +51184,22 @@ function WidgetProgress({ node, lookup, t: t2 }) {
     const summary = parts.map((part) => `${part.label !== "" ? `${part.label} ` : ""}${Math.round(part.value / total * 100)}%`).join(", ");
     return /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress dvui-progress-segmented", "data-tone": toneAttr }, node.label !== void 0 || right !== void 0 ? /* @__PURE__ */ import_react30.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react30.default.createElement("span", null, node.label), right !== void 0 ? /* @__PURE__ */ import_react30.default.createElement("span", null, right) : null) : null, /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress-track dvui-progress-segments", role: "img", "aria-label": `${node.label ?? t2("Progress")}: ${summary}`, "aria-roledescription": t2("Segmented bar") }, parts.map((part, index) => /* @__PURE__ */ import_react30.default.createElement("div", { key: index, className: "dvui-progress-fill", "data-tone": part.tone, style: { flexGrow: part.value, flexBasis: 0 } }))), parts.some((part) => part.label !== "") ? /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress-legend" }, parts.filter((part) => part.label !== "").map((part, index) => /* @__PURE__ */ import_react30.default.createElement("span", { key: index }, /* @__PURE__ */ import_react30.default.createElement("i", { "data-tone": part.tone }), part.label, " ", Math.round(part.value / total * 100), "%"))) : null);
   }
-  let percent2;
-  if (node.percent !== void 0) percent2 = Number(resolve(node.percent, lookup, 0));
+  let percent3;
+  if (node.percent !== void 0) percent3 = Number(resolve(node.percent, lookup, 0));
   else {
     const max = Number(resolve(node.max, lookup, 0));
-    percent2 = max > 0 ? Number(resolve(node.value, lookup, 0)) / max * 100 : 0;
+    percent3 = max > 0 ? Number(resolve(node.value, lookup, 0)) / max * 100 : 0;
   }
-  percent2 = Math.max(0, Math.min(100, Number.isFinite(percent2) ? percent2 : 0));
-  const text = right ?? `${Math.round(percent2)}%`;
+  percent3 = Math.max(0, Math.min(100, Number.isFinite(percent3) ? percent3 : 0));
+  const text = right ?? `${Math.round(percent3)}%`;
   if (node.variant === "ring") {
     const size = 96;
     const stroke2 = 10;
     const radius = (size - stroke2) / 2;
     const circumference = 2 * Math.PI * radius;
-    return /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress dvui-progress-ring", "data-tone": toneAttr }, /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress-ring-figure" }, /* @__PURE__ */ import_react30.default.createElement("svg", { width: size, height: size, viewBox: `0 0 ${size} ${size}`, role: "progressbar", "aria-valuenow": Math.round(percent2), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": node.label ?? t2("Progress"), "aria-valuetext": text }, /* @__PURE__ */ import_react30.default.createElement("circle", { className: "dvui-progress-ring-track", cx: size / 2, cy: size / 2, r: radius, fill: "none", strokeWidth: stroke2 }), /* @__PURE__ */ import_react30.default.createElement("circle", { className: "dvui-progress-ring-fill", cx: size / 2, cy: size / 2, r: radius, fill: "none", strokeWidth: stroke2, strokeLinecap: "round", strokeDasharray: `${circumference * percent2 / 100} ${circumference}`, transform: `rotate(-90 ${size / 2} ${size / 2})` })), /* @__PURE__ */ import_react30.default.createElement("span", { className: "dvui-progress-ring-value" }, text)), node.label !== void 0 ? /* @__PURE__ */ import_react30.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react30.default.createElement("span", null, node.label)) : null);
+    return /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress dvui-progress-ring", "data-tone": toneAttr }, /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress-ring-figure" }, /* @__PURE__ */ import_react30.default.createElement("svg", { width: size, height: size, viewBox: `0 0 ${size} ${size}`, role: "progressbar", "aria-valuenow": Math.round(percent3), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": node.label ?? t2("Progress"), "aria-valuetext": text }, /* @__PURE__ */ import_react30.default.createElement("circle", { className: "dvui-progress-ring-track", cx: size / 2, cy: size / 2, r: radius, fill: "none", strokeWidth: stroke2 }), /* @__PURE__ */ import_react30.default.createElement("circle", { className: "dvui-progress-ring-fill", cx: size / 2, cy: size / 2, r: radius, fill: "none", strokeWidth: stroke2, strokeLinecap: "round", strokeDasharray: `${circumference * percent3 / 100} ${circumference}`, transform: `rotate(-90 ${size / 2} ${size / 2})` })), /* @__PURE__ */ import_react30.default.createElement("span", { className: "dvui-progress-ring-value" }, text)), node.label !== void 0 ? /* @__PURE__ */ import_react30.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react30.default.createElement("span", null, node.label)) : null);
   }
-  return /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress", "data-tone": toneAttr }, /* @__PURE__ */ import_react30.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react30.default.createElement("span", null, node.label), /* @__PURE__ */ import_react30.default.createElement("span", null, text)), /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress-track", role: "progressbar", "aria-valuenow": Math.round(percent2), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": node.label ?? t2("Progress"), "aria-valuetext": text }, /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress-fill", "data-incomplete": Math.round(percent2) < 100 ? "" : void 0, style: { width: `${percent2}%` } })));
+  return /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress", "data-tone": toneAttr }, /* @__PURE__ */ import_react30.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react30.default.createElement("span", null, node.label), /* @__PURE__ */ import_react30.default.createElement("span", null, text)), /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress-track", role: "progressbar", "aria-valuenow": Math.round(percent3), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": node.label ?? t2("Progress"), "aria-valuetext": text }, /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-progress-fill", "data-incomplete": Math.round(percent3) < 100 ? "" : void 0, style: { width: `${percent3}%` } })));
 }
 function useMetricCountUp(value, enabled) {
   const canAnimate = enabled && typeof requestAnimationFrame === "function" && !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -50915,7 +51320,7 @@ function SliderInput({ node, ctx }) {
   const min = numericBound(resolve(node.min, ctx.lookup, void 0));
   const max = numericBound(resolve(node.max, ctx.lookup, void 0));
   const rawPercent = min !== void 0 && max !== void 0 && max > min && Number.isFinite(value) ? (value - min) / (max - min) * 100 : 0;
-  const percent2 = Math.max(0, Math.min(100, rawPercent));
+  const percent3 = Math.max(0, Math.min(100, rawPercent));
   return /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react30.default.createElement(InputHead, { id, label: node.label, value: withUnit2(grouped2(value), node.unit) }), /* @__PURE__ */ import_react30.default.createElement(
     "input",
     {
@@ -50927,7 +51332,7 @@ function SliderInput({ node, ctx }) {
       step: node.step ?? "any",
       value,
       disabled: ctx.locked,
-      style: { "--_dvui-fill": `${percent2}%` },
+      style: { "--_dvui-fill": `${percent3}%` },
       onChange: (event) => ctx.setInput(node.id, Number(event.target.value))
     }
   ));
@@ -50982,10 +51387,10 @@ function ChoiceInput({ node, ctx, t: t2 }) {
     const updateCustom = (raw) => {
       setCustomDraft(raw);
       const base = list.filter((item) => declaredValues.has(item));
-      const trimmed = raw.trim();
-      if (trimmed === "") ctx.setInput(node.id, base);
-      else if (declaredValues.has(trimmed)) ctx.setInput(node.id, base.includes(trimmed) ? base : [...base, trimmed]);
-      else ctx.setInput(node.id, [...base, trimmed]);
+      const trimmed2 = raw.trim();
+      if (trimmed2 === "") ctx.setInput(node.id, base);
+      else if (declaredValues.has(trimmed2)) ctx.setInput(node.id, base.includes(trimmed2) ? base : [...base, trimmed2]);
+      else ctx.setInput(node.id, [...base, trimmed2]);
     };
     return /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react30.default.createElement("span", { className: "dvui-input-label", id: labelId }, node.label), /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-checks", role: "group", "aria-labelledby": labelId }, options.map((option) => {
       const val = choiceValue(option);
@@ -55373,20 +55778,20 @@ function filterModelGroups(models2, query) {
   })]).filter(([, list]) => list.length > 0);
 }
 function ModelRows({ roster, current, onPick, query = "", filtering = false, opening = 0 }) {
-  const trimmed = typeof query === "string" ? query.trim() : "";
-  const groups = filterModelGroups(roster.models, trimmed);
+  const trimmed2 = typeof query === "string" ? query.trim() : "";
+  const groups = filterModelGroups(roster.models, trimmed2);
   const [selection, setSelection] = (0, import_react39.useState)({});
   if (groups.length === 0) return (0, import_react39.createElement)(
     "div",
     { className: "bt-model-none", role: "status" },
-    trimmed || filtering ? t("No matching models.") : t("No models are set up in DeepSeek Harness yet.")
+    trimmed2 || filtering ? t("No matching models.") : t("No models are set up in DeepSeek Harness yet.")
   );
   return (0, import_react39.createElement)(ModelGroupList, {
     groups,
     current,
     defaultModel: roster.defaultModel,
     onPick,
-    filtering: filtering || trimmed.length > 0,
+    filtering: filtering || trimmed2.length > 0,
     providerId: selection.opening === opening ? selection.id : void 0,
     onProvider: (id) => setSelection({ opening, id })
   });
@@ -55457,11 +55862,11 @@ function useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort,
     chooseEffort: (effort) => onPickEffort ? onPickEffort(effort) : run2(actions.updateBot(bot.id, { effort: effort ?? null }))
   };
 }
-var modelTrigger = (picker, { wide, compact, disabled, button, isOpen, onClick, unsetLabel }) => {
+var modelTrigger = (picker, { wide, compact: compact2, disabled, button, isOpen, onClick, unsetLabel }) => {
   const { shown, models: models2, withEfforts, effortLabel, inherited, local, current } = picker;
   const emptyLabel = unsetLabel ?? t("Choose a model");
   const accessibleName = unsetLabel !== void 0 ? `${picker.bot.name}: ${shown?.name ?? unsetLabel}` : t("Model: {model}", { model: shown?.name ?? t("none") });
-  if (compact) {
+  if (compact2) {
     const sub2 = withEfforts && effortLabel !== void 0 ? effortLabel : null;
     return (0, import_react39.createElement)(
       "button",
@@ -55564,7 +55969,7 @@ var modelMenuLabel = (bot) => t("Model for {name}", { name: bot.name });
 function ModelMenu(props) {
   return props.inline ? (0, import_react39.createElement)(InlineModelMenu, props) : (0, import_react39.createElement)(PopupModelMenu, props);
 }
-function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact = false, disabled = false, align = "right", onPick, onPickEffort, withEfforts = true, sources: sources2, fallbackModel, effortModel, autoEffort = false, unsetLabel, portalRef, openRef }) {
+function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact: compact2 = false, disabled = false, align = "right", onPick, onPickEffort, withEfforts = true, sources: sources2, fallbackModel, effortModel, autoEffort = false, unsetLabel, portalRef, openRef }) {
   const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(460, align);
   const picker = useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, effortModel, autoEffort, sources: sources2, isOpen });
   const { manage, hasEfforts } = picker;
@@ -55610,7 +56015,7 @@ function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact
   return (0, import_react39.createElement)(
     import_react39.Fragment,
     null,
-    modelTrigger(picker, { wide, compact, disabled, button, isOpen, onClick: toggle, unsetLabel }),
+    modelTrigger(picker, { wide, compact: compact2, disabled, button, isOpen, onClick: toggle, unsetLabel }),
     shownPlace ? (0, import_react_dom7.createPortal)((0, import_react39.createElement)(
       "div",
       { ref: menu, className: `bt-menu bt-model-menu${shownPlace.bottom !== void 0 ? " bt-menu-up" : ""}`, "data-wide": wide || void 0, role: "menu", "aria-label": modelMenuLabel(bot), style: shownPlace, "data-leaving": leaving || void 0 },
@@ -56755,10 +57160,10 @@ function stripEmphasis(segment) {
   return text;
 }
 function stripTablePipes(line) {
-  const trimmed = line.trim();
-  if (!trimmed.includes("|")) return line;
-  if (!trimmed.startsWith("|") && !trimmed.endsWith("|")) return line;
-  const inner = trimmed.replace(/^\|/, "").replace(/\|$/, "");
+  const trimmed2 = line.trim();
+  if (!trimmed2.includes("|")) return line;
+  if (!trimmed2.startsWith("|") && !trimmed2.endsWith("|")) return line;
+  const inner = trimmed2.replace(/^\|/, "").replace(/\|$/, "");
   return inner.split("|").map((cell) => cell.trim()).join(" ");
 }
 function plainMarkdownText(raw) {
@@ -56957,9 +57362,9 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live: live2 = false, ma
   };
   const code = view.code === void 0 ? void 0 : !cut ? view.code : async () => {
     const loaded2 = await readWhole();
-    const full = loaded2.whole === true ? foldView(loaded2.text, ALWAYS, markdown)?.code : void 0;
-    if (full === void 0) throw new Error("Could not read the whole code block");
-    return full;
+    const full2 = loaded2.whole === true ? foldView(loaded2.text, ALWAYS, markdown)?.code : void 0;
+    if (full2 === void 0) throw new Error("Could not read the whole code block");
+    return full2;
   };
   const shown = code === void 0 ? view.head : view.prose;
   const count = visibleCount.toLocaleString();
@@ -57919,10 +58324,10 @@ function EarlierUserAttachments({ row, sessionId }) {
   );
 }
 function Attachments({ attachments, renderMessageImages }) {
-  const compact = attachments.length > 1;
+  const compact2 = attachments.length > 1;
   return (0, import_react44.createElement)("div", { className: "bt-uattach" }, attachments.map((block, index) => {
     if (block.type === "image") {
-      return renderMessageImages ? (0, import_react44.createElement)(import_react44.Fragment, { key: index }, renderMessageImages({ images: [{ attachment: block.attachment }], align: "end", compact })) : null;
+      return renderMessageImages ? (0, import_react44.createElement)(import_react44.Fragment, { key: index }, renderMessageImages({ images: [{ attachment: block.attachment }], align: "end", compact: compact2 })) : null;
     }
     const file = block.attachment;
     const meta = [import_dsh_client_ui_primitives.fileExtension?.(file.name)?.toUpperCase().slice(0, 8), import_dsh_client_ui_primitives.fileSizeText?.(file.bytes)].filter(Boolean).join(" · ");
@@ -58526,8 +58931,8 @@ function thinkingPreviewLine(text) {
     if (isBlankSep) {
       if (candidate !== "") break;
     } else {
-      const trimmed = line.trim();
-      if (trimmed !== "") candidate = trimmed;
+      const trimmed2 = line.trim();
+      if (trimmed2 !== "") candidate = trimmed2;
     }
     end = nl;
   }
@@ -60953,12 +61358,12 @@ function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatu
     const bucket = state[sessionId];
     if (!bucket) return "{}";
     if (waitingLocal) return JSON.stringify(bucket);
-    const compact = {};
+    const compact2 = {};
     for (const key of Object.keys(bucket)) {
       const entry = bucket[key];
-      compact[key] = entry?.text ? { text: true } : entry;
+      compact2[key] = entry?.text ? { text: true } : entry;
     }
-    return JSON.stringify(compact);
+    return JSON.stringify(compact2);
   });
   const entries3 = (0, import_react46.useMemo)(() => Object.values(JSON.parse(liveKey)), [liveKey]);
   const textEntries = entries3.filter((entry) => entry.text);
@@ -62132,10 +62537,10 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
       alive = false;
     };
   }, [bot?.id, threadId, actions, applyInitial]);
-  const refresh = (0, import_react49.useCallback)(async ({ full = false } = {}) => {
+  const refresh = (0, import_react49.useCallback)(async ({ full: full2 = false } = {}) => {
     if (!bot?.id || !threadId || typeof actions?.readExternalThreadMessages !== "function") return;
     const seq = ++reqSeq.current;
-    const activeCursor = full ? null : cursorRef.current;
+    const activeCursor = full2 ? null : cursorRef.current;
     setRefreshing(true);
     setError("");
     try {
@@ -66606,6 +67011,7 @@ function AccountLauncher({ seat = true, label = t("Account"), settingsOpen, open
     [
       openModels ? [t("Models and API keys"), SlidersIcon, () => openModels()] : null,
       [t("Scheduled tasks"), ClockIcon, () => actions.openSettings("schedules")],
+      [t("Usage"), GaugeIcon, () => actions.openSettings("usage")],
       [t("Settings"), GearIcon, () => actions.openSettings("overview")]
     ].filter(Boolean),
     typeof actions.setSurface === "function" ? [[t("Switch to classic Agent mode"), SwitchIcon, () => actions.setSurface("agent")]] : null
@@ -66662,7 +67068,7 @@ function AccountLauncher({ seat = true, label = t("Account"), settingsOpen, open
 }
 function landingPlan({ mainView, roster, isAgentSession: isAgentSession2, last }) {
   if (!roster.ready || !roster.mainBotId) return { kind: "wait", key: "wait", nextLast: last };
-  const [id, blank2] = mainView.split("|");
+  const [id, blank3] = mainView.split("|");
   const bot = id === "" ? void 0 : roster.byId[id];
   if (bot !== void 0) {
     const target = currentPart(bot);
@@ -66675,7 +67081,7 @@ function landingPlan({ mainView, roster, isAgentSession: isAgentSession2, last }
     const nextLast = { kind: "room", id: room2.id, roomId: room2.id, sessionId: id };
     return target !== id ? { kind: "follow-room", id: room2.id, key: `follow-room:${room2.id}:${id}:${target}`, nextLast } : { kind: "stay", key: `stay-room:${room2.id}:${id}`, nextLast };
   }
-  if (id !== "" && ((isAgentSession2?.(id) ?? roster.agentOf[id] !== void 0) || blank2 !== "1")) {
+  if (id !== "" && ((isAgentSession2?.(id) ?? roster.agentOf[id] !== void 0) || blank3 !== "1")) {
     return { kind: "stay", key: `stay-other:${id}`, nextLast: null };
   }
   const lastOwner = last?.kind === "room" ? roster.roomsById[last.id] : last ? roster.byId[last.botId ?? last.id] : void 0;
@@ -70186,12 +70592,12 @@ function sideChatsOf(roster, botId) {
   return Array.isArray(chats) ? chats : [];
 }
 function parseSideLine(line) {
-  const trimmed = String(line ?? "").trim();
-  if (!trimmed.startsWith("/")) return null;
-  const gap = trimmed.search(/\s/);
-  const token = gap === -1 ? trimmed : trimmed.slice(0, gap);
+  const trimmed2 = String(line ?? "").trim();
+  if (!trimmed2.startsWith("/")) return null;
+  const gap = trimmed2.search(/\s/);
+  const token = gap === -1 ? trimmed2 : trimmed2.slice(0, gap);
   if (token !== "/side") return null;
-  const args = gap === -1 ? "" : trimmed.slice(gap + 1);
+  const args = gap === -1 ? "" : trimmed2.slice(gap + 1);
   return { args, bare: args.trim() === "" };
 }
 function sideQueryMatches(query) {
@@ -71823,7 +72229,7 @@ function labelForDef(def, classic = false) {
   const key = classic && def.classicLabel ? def.classicLabel : def.label;
   return def.labelVars ? t(key, def.labelVars) : t(key);
 }
-function ShortcutsPage({ roster, actions, surfaceMode = "bot", Section, Row: Row2, store = shortcutsStore, resetFilterToken = 0 }) {
+function ShortcutsPage({ roster, actions, surfaceMode = "bot", Section, Row: Row3, store = shortcutsStore, resetFilterToken = 0 }) {
   const overrides = useShortcutOverrides(store);
   const mac = isMacPlatform();
   const classic = surfaceMode === "agent";
@@ -72084,7 +72490,7 @@ function ShortcutsPage({ roster, actions, surfaceMode = "bot", Section, Row: Row
           "div",
           { key: def.id, className: "bt-sc-item", "data-shortcut-row": def.id, "data-setting": `shortcut:${def.id}` },
           (0, import_react64.createElement)(
-            Row2,
+            Row3,
             {
               label: (0, import_react64.createElement)(
                 "span",
@@ -72142,7 +72548,7 @@ function ShortcutsPage({ roster, actions, surfaceMode = "bot", Section, Row: Row
       Section,
       { key: "fixed", title: t("Fixed") },
       fixedRows.map((row) => (0, import_react64.createElement)(
-        Row2,
+        Row3,
         { key: row.id, label: row.label },
         (0, import_react64.createElement)(KeyCaps, { caps: row.caps })
       ))
@@ -73467,7 +73873,7 @@ function WorkingFolders({
   extraDirs = [],
   group = false,
   multiple = true,
-  compact = false,
+  compact: compact2 = false,
   wide = false,
   actions,
   run: run2,
@@ -73559,7 +73965,7 @@ function WorkingFolders({
     portalRef,
     onPick: (path) => onChangeRef.current({ workDir: path })
   };
-  if (compact) return (0, import_react68.createElement)(FolderMenu, menuProps);
+  if (compact2) return (0, import_react68.createElement)(FolderMenu, menuProps);
   return (0, import_react68.createElement)(
     "div",
     { className: "bt-set-row bt-bs-row" },
@@ -79823,7 +80229,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
   };
   const displayBotId = itemDisplayBotId(item, hooks.approvals);
   const open = () => openItem(item, actions, displayBotId);
-  const compact = (label, onClick, { disabled = false, primary = true, dotTone = null, secondary = null } = {}) => (0, import_react83.createElement)(DeepView, {
+  const compact2 = (label, onClick, { disabled = false, primary = true, dotTone = null, secondary = null } = {}) => (0, import_react83.createElement)(DeepView, {
     as: "div",
     className: "bt-ib-compact-card",
     ariaLabel: summary || void 0,
@@ -79840,7 +80246,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
       ) : (0, import_react83.createElement)("button", { type: "button", className: primary ? "bt-q-submit bt-ib-btn" : "bt-q-btn bt-ib-btn", disabled: disabled || locked, onClick }, t(label))
     )
   });
-  const openFallback = () => compact("Open in chat", open, { primary: false });
+  const openFallback = () => compact2("Open in chat", open, { primary: false });
   const guardedActions = {
     ...actions,
     answerApproval: (id, choice) => run2(() => actions.answerApproval(id, choice), { rethrow: true, outcome: outcomeOf("approval", choice) }),
@@ -79889,13 +80295,13 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     case "extension":
       return payload ? (0, import_react83.createElement)(ExtensionRequestCard, { item: payload, readOnly }) : openFallback();
     case "room-paused":
-      return compact("Continue", () => {
+      return compact2("Continue", () => {
         if (!readOnly) void run2(() => actions.resumeRoomPause(item.roomId));
       }, { disabled: busy || readOnly, dotTone: "warn" });
     // The chat's own failure card holds every fix (a key, a sign-in, another model).
     // Dismiss clears the notice for one the user chooses not to retry.
     case "blocked":
-      return compact(
+      return compact2(
         "Retry",
         () => {
           if (!readOnly) void run2(() => actions.resume(item.botId, { sessionId: item.sessionId, roomId: item.roomId }));
@@ -82262,10 +82668,167 @@ var DSH_MODELS_CSS = `
 .bt-dsh-model-group .bt-set-row{padding-left:32px}
 `;
 
+// src/shared/usage-data.js
+var HOUR = 0;
+var OWNER = 1;
+var MODEL = 2;
+var KIND = 3;
+var HOUR_MS = 36e5;
+var DAY_MS = 864e5;
+var RANGES = [
+  { id: "24h", unit: "hour", count: 24, stride: 6 },
+  { id: "7d", unit: "day", count: 7, stride: 1 },
+  { id: "30d", unit: "day", count: 30, stride: 5 },
+  { id: "12w", unit: "week", count: 12, stride: 2 },
+  { id: "12m", unit: "month", count: 12, stride: 1 }
+];
+var hourMs = (key) => Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10)), Number(key.slice(11, 13)) || 0);
+var dayKey = (ms) => new Date(ms).toISOString().slice(0, 10);
+var hourKey = (ms) => new Date(ms).toISOString().slice(0, 13).replace("T", " ");
+var mondayOf = (ms) => ms - (new Date(ms).getUTCDay() + 6) % 7 * DAY_MS;
+function spanRange(from, to) {
+  if (to < from) [from, to] = [to, from];
+  const days = Math.round((hourMs(to) - hourMs(from)) / DAY_MS) + 1;
+  const unit = days <= 2 ? "hour" : days <= 62 ? "day" : days <= 182 ? "week" : "month";
+  const range = { id: "custom", unit, from, to, days };
+  const count = spanBuckets(range).length;
+  const stride = unit === "hour" ? 6 : [1, 2, 3, 5, 7, 10, 14].find((step) => count / step <= 12) ?? Math.ceil(count / 12);
+  return { ...range, count, stride };
+}
+function spanBuckets(range) {
+  const first = hourMs(range.from);
+  const end = hourMs(range.to) + DAY_MS;
+  const buckets = [];
+  if (range.unit === "hour" || range.unit === "day") {
+    const step = range.unit === "hour" ? HOUR_MS : DAY_MS;
+    for (let start = first; start < end; start += step) buckets.push({ start, end: start + step, key: range.unit === "hour" ? hourKey(start) : dayKey(start) });
+  } else if (range.unit === "week") {
+    for (let monday = mondayOf(first); monday < end; monday += 7 * DAY_MS) {
+      buckets.push({ start: Math.max(monday, first), end: Math.min(monday + 7 * DAY_MS, end), key: dayKey(monday) });
+    }
+  } else {
+    const year = new Date(first).getUTCFullYear();
+    for (let month = new Date(first).getUTCMonth(); Date.UTC(year, month, 1) < end; month += 1) {
+      const start = Date.UTC(year, month, 1);
+      buckets.push({ start: Math.max(start, first), end: Math.min(Date.UTC(year, month + 1, 1), end), key: dayKey(start).slice(0, 7) });
+    }
+  }
+  return buckets;
+}
+function spanOf(range, now3) {
+  if (range.from) {
+    return { buckets: spanBuckets(range), from: `${range.from} 00`, to: `${range.to} 23`, before: hourKey(hourMs(range.from) - range.days * DAY_MS) };
+  }
+  const buckets = bucketsOf(range, now3);
+  return { buckets: buckets.slice(range.count), from: hourKey(buckets[range.count].start), to: now3, before: hourKey(buckets[0].start) };
+}
+function bucketsOf(range, now3) {
+  const end = hourMs(now3);
+  const today = end - end % DAY_MS;
+  const buckets = [];
+  for (let back = range.count * 2 - 1; back >= 0; back -= 1) {
+    let start;
+    if (range.unit === "hour") start = end - back * HOUR_MS;
+    else if (range.unit === "day") start = today - back * DAY_MS;
+    else if (range.unit === "week") start = mondayOf(today) - back * 7 * DAY_MS;
+    else start = Date.UTC(new Date(end).getUTCFullYear(), new Date(end).getUTCMonth() - back, 1);
+    buckets.push({ start, key: range.unit === "hour" ? hourKey(start) : range.unit === "month" ? dayKey(start).slice(0, 7) : dayKey(start) });
+  }
+  return buckets;
+}
+var tokensOf = (row) => row[4] + row[5] + row[6] + row[7];
+var blank2 = () => ({ input: 0, cacheRead: 0, output: 0, calls: 0, total: 0 });
+function addRow(sum, row) {
+  sum.input += row[4] + row[6];
+  sum.cacheRead += row[5];
+  sum.output += row[7];
+  sum.calls += row[8];
+  sum.total += tokensOf(row);
+  return sum;
+}
+function addTo(map, key, row) {
+  map.set(key, addRow(map.get(key) ?? blank2(), row));
+}
+function summarize(view, range, keep = () => true, seriesOf = () => "all") {
+  const { buckets, from, to, before } = spanOf(range, view.now);
+  const index = new Map(buckets.map((bucket, at3) => [bucket.key, at3]));
+  const weeks = /* @__PURE__ */ new Map();
+  const keyOf = (hour) => {
+    if (range.unit === "hour") return hour;
+    if (range.unit === "day") return hour.slice(0, 10);
+    if (range.unit === "month") return hour.slice(0, 7);
+    const day = hour.slice(0, 10);
+    let week = weeks.get(day);
+    if (week === void 0) weeks.set(day, week = dayKey(mondayOf(hourMs(day))));
+    return week;
+  };
+  const current = buckets.map((bucket) => ({ ...bucket, sum: blank2(), stacks: /* @__PURE__ */ new Map() }));
+  const result = { buckets: current, total: blank2(), previous: 0, owners: /* @__PURE__ */ new Map(), models: /* @__PURE__ */ new Map(), kinds: /* @__PURE__ */ new Map() };
+  for (const row of view.rows) {
+    const hour = row[HOUR];
+    if (hour < before || hour > to || !keep(row)) continue;
+    if (hour < from) {
+      result.previous += tokensOf(row);
+      continue;
+    }
+    const at3 = index.get(keyOf(hour));
+    if (at3 === void 0) continue;
+    const bucket = current[at3];
+    addRow(bucket.sum, row);
+    addRow(result.total, row);
+    const series = seriesOf(row);
+    bucket.stacks.set(series, (bucket.stacks.get(series) ?? 0) + tokensOf(row));
+    addTo(result.owners, row[OWNER], row);
+    addTo(result.models, row[MODEL], row);
+    addTo(result.kinds, row[KIND], row);
+  }
+  return result;
+}
+function trimmed(value) {
+  const text = value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2);
+  return text.includes(".") ? text.replace(/\.?0+$/, "") : text;
+}
+function compact(count) {
+  for (const [size, unit] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]]) {
+    if (count >= size * 0.9995) return `${trimmed(count / size)}${unit}`;
+  }
+  return String(Math.round(count));
+}
+function percent2(part, whole2) {
+  if (!(whole2 > 0) || !(part > 0)) return "0";
+  const value = part / whole2 * 100;
+  return value < 1 ? "<1" : String(Math.round(value));
+}
+
 // src/client/settings-overview.js
 var import_react90 = require("react");
 init_i18n();
 var TEAM_SLOTS = 6;
+function useWeek(actions, wanted) {
+  const [week, setWeek] = (0, import_react90.useState)(null);
+  (0, import_react90.useEffect)(() => {
+    if (!wanted || typeof actions.usage !== "function") return void 0;
+    let stopped = false;
+    let timer3;
+    const load = () => Promise.resolve(actions.usage()).then((view) => {
+      if (stopped || !view?.rows) return;
+      const range = RANGES.find((entry) => entry.id === "7d");
+      const sum = summarize(view, range);
+      setWeek({ incomplete: view.incomplete, total: sum.total.total, days: sum.buckets.map((bucket) => bucket.sum.total) });
+      if (view.scanning || view.incomplete) timer3 = setTimeout(load, view.scanning ? 3e3 : 2e4);
+    }).catch(() => {
+      if (stopped) return;
+      setWeek((previous) => ({ total: 0, days: [], ...previous, incomplete: true }));
+      timer3 = setTimeout(load, 2e4);
+    });
+    void load();
+    return () => {
+      stopped = true;
+      clearTimeout(timer3);
+    };
+  }, [wanted]);
+  return week;
+}
 var needsKey = (bot, roster) => {
   const ref = modelRefOf(bot);
   return Boolean(ref) && (roster.models ?? []).some((entry) => entry.ref === ref && entry.needsKey === true);
@@ -82399,8 +82962,10 @@ function Tile({ icon: Icon, title, onOpen, value, unit, children, extra = null }
   );
 }
 var uniq = (list) => [...new Set(list.filter(Boolean))];
-function Tiles({ roster, actions, icons, missing, onNavigate }) {
+function Tiles({ roster, actions, icons, missing, narrow, onNavigate }) {
   const navigate = onNavigate ?? actions.openSettings;
+  const week = useWeek(actions, !narrow);
+  const peak = week ? Math.max(1, ...week.days) : 1;
   const schedules = useSchedules(actions);
   const models2 = roster.models ?? [];
   const usable = models2.filter((entry) => entry.needsKey !== true && !isLocalRoute(entry.ref));
@@ -82424,6 +82989,19 @@ function Tiles({ roster, actions, icons, missing, onNavigate }) {
       { icon: icons.capabilities, title: t("Tools"), onOpen: () => navigate("capabilities"), value: capabilities.length, unit: t("capabilities") },
       secrets.length > 0 ? (0, import_react90.createElement)(Chip, null, t("Secrets {count}", { count: secrets.length })) : null
     ),
+    (0, import_react90.createElement)(Tile, {
+      icon: icons.usage,
+      title: t("Last 7 days"),
+      onOpen: () => navigate("usage"),
+      value: week && (!week.incomplete || week.total > 0) ? compact(week.total) : "–",
+      unit: t("tokens"),
+      extra: week ? (0, import_react90.createElement)("span", { className: "bt-ov-bars", "aria-hidden": true }, week.days.map((day, at3) => (0, import_react90.createElement)("span", {
+        key: at3,
+        className: "bt-ov-bar",
+        "data-today": at3 === week.days.length - 1 || void 0,
+        style: { height: `${Math.max(8, Math.round(day / peak * 100))}%` }
+      }))) : null
+    }, week?.incomplete ? t("Usage data may be incomplete.") : week ? t("Today {count}", { count: compact(week.days.at(-1) ?? 0) }) : null),
     (0, import_react90.createElement)(
       Tile,
       { icon: icons.schedules, title: t("Scheduled tasks"), onOpen: () => navigate("schedules"), value: tasks.length, unit: t("active") },
@@ -82449,13 +83027,13 @@ function HomeList({ groups, icons, status, onOpen }) {
     ))
   );
 }
-function OverviewPage({ roster, actions, icons, needsModel, homeGroups, homeStatus, onHomeOpen, onNavigate, onSearch }) {
+function OverviewPage({ roster, actions, icons, needsModel, narrow = false, homeGroups, homeStatus, onHomeOpen, onNavigate, onSearch }) {
   const missing = missingKeys(roster);
   return [
     (0, import_react90.createElement)("button", { key: "search", type: "button", className: "bt-ov-search", "data-tour": "search", onClick: onSearch }, (0, import_react90.createElement)(SearchIcon), (0, import_react90.createElement)("span", null, t("Search"))),
     (0, import_react90.createElement)(Attention, { key: "attention", roster, actions, missing, needsModel, onNavigate }),
     (0, import_react90.createElement)(Team, { key: "team", roster, actions, onNavigate }),
-    (0, import_react90.createElement)(Tiles, { key: "tiles", roster, actions, icons, missing, onNavigate }),
+    (0, import_react90.createElement)(Tiles, { key: "tiles", roster, actions, icons, missing, narrow, onNavigate }),
     (0, import_react90.createElement)(HomeList, { key: "home", groups: homeGroups, icons, status: homeStatus, onOpen: onHomeOpen })
   ];
 }
@@ -82504,6 +83082,7 @@ var SEARCH_ENTRIES = [
   { id: "secret-encrypt", label: "Encryption at rest", group: "Tools", section: "Secrets", page: "secrets", icon: "secrets", settingId: "secret-encrypt", keywords: "encrypt passphrase lock unlock vault password 静态加密 密钥加密 口令 密码保护" },
   { id: "secret-providers", label: "Shell exposure", group: "Tools", section: "Secrets", page: "secrets", icon: "secrets", settingId: "secret-providers", keywords: "shell env temp file exposure secret 环境变量 临时文件 密钥暴露" },
   // External Access
+  { id: "usage", label: "Usage", group: "Usage", page: "usage", icon: "usage", isPage: true, keywords: "tokens stats chart cache 用量 统计 消耗 缓存" },
   { id: "external-access", label: "External Access", group: "External Access", page: "external-access", icon: "external-access", isPage: true, keywords: "external access mcp remote token grant member thread 对外访问 外部访问 成员 令牌 授权 线程" }
 ];
 var DSH_GENERAL_ITEM_META = {
@@ -82567,7 +83146,7 @@ function buildQueryPlan(query) {
 }
 var matchesTokens = (haystack, tokens) => tokens.every((token) => haystack.includes(token));
 function matchSetting(entry, plan) {
-  const { norm: norm2, compact, tokens, core, chunks } = plan;
+  const { norm: norm2, compact: compact2, tokens, core, chunks } = plan;
   const titleTexts = [entry.title, entry.label].filter(Boolean).map(normalize);
   const titleCompacts = titleTexts.map((s) => s.replace(/\s+/g, ""));
   const metaTexts = [entry.meta, entry.group, entry.section].filter(Boolean).map(normalize);
@@ -82575,13 +83154,13 @@ function matchSetting(entry, plan) {
   const haystack = entry.haystack;
   const haystackCompact = entry.haystackCompact;
   let base = -1;
-  if (matchesTokens(haystack, tokens) || compact.length >= 2 && haystackCompact.includes(compact)) {
-    if (titleTexts.some((s) => s === norm2) || titleCompacts.some((s) => s === compact)) base = 100;
-    else if (titleTexts.some((s) => s.startsWith(norm2)) || titleCompacts.some((s) => s.startsWith(compact))) base = 86;
-    else if (titleTexts.some((s) => s.includes(norm2)) || titleCompacts.some((s) => s.includes(compact))) base = 76;
+  if (matchesTokens(haystack, tokens) || compact2.length >= 2 && haystackCompact.includes(compact2)) {
+    if (titleTexts.some((s) => s === norm2) || titleCompacts.some((s) => s === compact2)) base = 100;
+    else if (titleTexts.some((s) => s.startsWith(norm2)) || titleCompacts.some((s) => s.startsWith(compact2))) base = 86;
+    else if (titleTexts.some((s) => s.includes(norm2)) || titleCompacts.some((s) => s.includes(compact2))) base = 76;
     else if (titleTexts.some((s) => tokens.every((tok) => s.includes(tok)))) base = 68;
     else if (tokens.every((tok) => titleTexts.some((s) => s.includes(tok)) || metaTexts.some((s) => s.includes(tok)))) base = 52;
-    else if (entry.kwWords?.some((word) => word === norm2 || word === compact)) base = 46;
+    else if (entry.kwWords?.some((word) => word === norm2 || word === compact2)) base = 46;
     else if (tokens.some((tok) => titleTexts.some((s) => s.includes(tok)))) base = 42;
     else if (kwText.includes(norm2)) base = 36;
     else base = 28;
@@ -82613,12 +83192,12 @@ function settingMeta(entry) {
 function buildHaystack(entry, title, meta) {
   const kwNorm = normalize(entry.keywords ?? "");
   const kwWords = kwNorm ? kwNorm.split(" ").filter(Boolean) : [];
-  const full = normalize(`${entry.label ?? ""} ${title} ${entry.group ?? ""} ${entry.section ?? ""} ${meta} ${entry.keywords ?? ""}`);
+  const full2 = normalize(`${entry.label ?? ""} ${title} ${entry.group ?? ""} ${entry.section ?? ""} ${meta} ${entry.keywords ?? ""}`);
   return {
     kwNorm,
     kwWords,
-    haystack: full,
-    haystackCompact: full.replace(/\s+/g, "")
+    haystack: full2,
+    haystackCompact: full2.replace(/\s+/g, "")
   };
 }
 function dynamicDshItemEntries(dsh) {
@@ -82917,6 +83496,2948 @@ function SettingsPalette({ roster, dsh = null, icons, pageAvailable, hasSurface,
   );
 }
 var isMac = () => typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform ?? navigator.userAgent ?? "");
+
+// src/shared/agent-logos.js
+var AGENT_LOGOS = {
+  "claude-code": {
+    "kind": "path",
+    "d": "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z",
+    "hex": "D97757",
+    "title": "Claude"
+  },
+  "cursor-cli": {
+    "kind": "path",
+    "d": "M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23",
+    "hex": "000000",
+    "title": "Cursor"
+  },
+  "gemini-cli": {
+    "kind": "path",
+    "d": "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81",
+    "hex": "8E75B2",
+    "title": "Google Gemini"
+  },
+  "opencode": {
+    "kind": "path",
+    "d": "M22 24H2V0h20zM17 4.8H7v14.4h10z",
+    "hex": "000000",
+    "title": "OpenCode"
+  },
+  "cline": {
+    "kind": "path",
+    "d": "m23.365 13.556-1.442-2.895V8.994c0-2.764-2.218-5.002-4.954-5.002h-2.464c.178-.367.276-.779.276-1.213A2.77 2.77 0 0 0 12.018 0a2.77 2.77 0 0 0-2.763 2.779c0 .434.098.846.276 1.213H7.067c-2.736 0-4.954 2.238-4.954 5.002v1.667L.64 13.549c-.149.29-.149.636 0 .927l1.472 2.855v1.667C2.113 21.762 4.33 24 7.067 24h9.902c2.736 0 4.954-2.238 4.954-5.002V17.33l1.44-2.865c.143-.286.143-.622.002-.91m-12.854 2.36a2.27 2.27 0 0 1-2.261 2.273 2.27 2.27 0 0 1-2.261-2.273v-4.042A2.27 2.27 0 0 1 8.249 9.6a2.267 2.267 0 0 1 2.262 2.274zm7.285 0a2.27 2.27 0 0 1-2.26 2.273 2.27 2.27 0 0 1-2.262-2.273v-4.042A2.267 2.267 0 0 1 15.535 9.6a2.267 2.267 0 0 1 2.261 2.274z",
+    "hex": "18181B",
+    "title": "Cline"
+  },
+  "qwen-code": {
+    "kind": "path",
+    "d": "M23.919 14.545 20.817 9.17l1.47-2.544a.56.56 0 0 0 0-.566l-1.633-2.83a.57.57 0 0 0-.49-.283h-6.207L12.487.402a.57.57 0 0 0-.49-.284H8.732a.56.56 0 0 0-.49.284L5.139 5.775h-2.94a.56.56 0 0 0-.49.284L.077 8.887a.56.56 0 0 0 0 .567L3.18 14.83l-1.47 2.545a.56.56 0 0 0 0 .566l1.634 2.83a.57.57 0 0 0 .49.283h6.205l1.47 2.545a.57.57 0 0 0 .49.284h3.266a.57.57 0 0 0 .49-.284l3.104-5.375h2.94a.57.57 0 0 0 .49-.283l1.634-2.828a.55.55 0 0 0-.004-.568M8.733.686l1.634 2.828-1.634 2.828H21.8L20.164 9.17H7.425L5.63 6.06Zm1.306 19.801-6.205-.002 1.634-2.83h3.265L2.201 6.344h3.267q3.182 5.517 6.367 11.032zm10.124-5.66L18.53 12l-6.532 11.315-1.634-2.83c2.129-3.673 4.25-7.351 6.373-11.028h3.592l3.102 5.374z",
+    "hex": "6950EF",
+    "title": "QWen"
+  },
+  "copilot-cli": {
+    "kind": "path",
+    "d": "M23.922 16.997C23.061 18.492 18.063 22.02 12 22.02 5.937 22.02.939 18.492.078 16.997A.641.641 0 0 1 0 16.741v-2.869a.883.883 0 0 1 .053-.22c.372-.935 1.347-2.292 2.605-2.656.167-.429.414-1.055.644-1.517a10.098 10.098 0 0 1-.052-1.086c0-1.331.282-2.499 1.132-3.368.397-.406.89-.717 1.474-.952C7.255 2.937 9.248 1.98 11.978 1.98c2.731 0 4.767.957 6.166 2.093.584.235 1.077.546 1.474.952.85.869 1.132 2.037 1.132 3.368 0 .368-.014.733-.052 1.086.23.462.477 1.088.644 1.517 1.258.364 2.233 1.721 2.605 2.656a.841.841 0 0 1 .053.22v2.869a.641.641 0 0 1-.078.256Zm-11.75-5.992h-.344a4.359 4.359 0 0 1-.355.508c-.77.947-1.918 1.492-3.508 1.492-1.725 0-2.989-.359-3.782-1.259a2.137 2.137 0 0 1-.085-.104L4 11.746v6.585c1.435.779 4.514 2.179 8 2.179 3.486 0 6.565-1.4 8-2.179v-6.585l-.098-.104s-.033.045-.085.104c-.793.9-2.057 1.259-3.782 1.259-1.59 0-2.738-.545-3.508-1.492a4.359 4.359 0 0 1-.355-.508Zm2.328 3.25c.549 0 1 .451 1 1v2c0 .549-.451 1-1 1-.549 0-1-.451-1-1v-2c0-.549.451-1 1-1Zm-5 0c.549 0 1 .451 1 1v2c0 .549-.451 1-1 1-.549 0-1-.451-1-1v-2c0-.549.451-1 1-1Zm3.313-6.185c.136 1.057.403 1.913.878 2.497.442.544 1.134.938 2.344.938 1.573 0 2.292-.337 2.657-.751.384-.435.558-1.15.558-2.361 0-1.14-.243-1.847-.705-2.319-.477-.488-1.319-.862-2.824-1.025-1.487-.161-2.192.138-2.533.529-.269.307-.437.808-.438 1.578v.021c0 .265.021.562.063.893Zm-1.626 0c.042-.331.063-.628.063-.894v-.02c-.001-.77-.169-1.271-.438-1.578-.341-.391-1.046-.69-2.533-.529-1.505.163-2.347.537-2.824 1.025-.462.472-.705 1.179-.705 2.319 0 1.211.175 1.926.558 2.361.365.414 1.084.751 2.657.751 1.21 0 1.902-.394 2.344-.938.475-.584.742-1.44.878-2.497Z",
+    "hex": "000000",
+    "title": "GitHub Copilot"
+  },
+  "kimi-cli": {
+    "kind": "path",
+    "d": "M21.765.351C22.998.351 24 1.353 24 2.586S22.998 4.82 21.765 4.82h-1.974c-.15 0-.26-.12-.26-.26V2.586A2.237 2.237 0 0 1 21.765.35M9.41 13.388l8.447-8.377c.16-.16.07-.471-.14-.471h-4.55s-.1.02-.14.06l-9.099 9.029c-.14.14-.35.02-.35-.21V4.81c0-.15-.1-.27-.221-.27H.22c-.12 0-.22.12-.22.27v18.57c0 .15.1.27.22.27h3.137c.12 0 .22-.12.22-.27v-3.79c0-.08.03-.16.08-.21l2.826-2.796c.07-.07.16-.08.241-.03l7.546 5.551a8.9 8.9 0 0 0 4.018 1.493c.12.01.23-.11.23-.27V19.76c0-.14-.08-.25-.19-.26a5.8 5.8 0 0 1-2.355-.942l-6.533-4.73c-.14-.09-.15-.32-.03-.441",
+    "hex": "000000",
+    "title": "Kimi"
+  },
+  "minimax-code": {
+    "kind": "path",
+    "d": "M11.43 3.92a.86.86 0 1 0-1.718 0v14.236a1.999 1.999 0 0 1-3.997 0V9.022a.86.86 0 1 0-1.718 0v3.87a1.999 1.999 0 0 1-3.997 0V11.49a.57.57 0 0 1 1.139 0v1.404a.86.86 0 0 0 1.719 0V9.022a1.999 1.999 0 0 1 3.997 0v9.134a.86.86 0 0 0 1.719 0V3.92a1.998 1.998 0 1 1 3.996 0v11.788a.57.57 0 1 1-1.139 0zm10.572 3.105a2 2 0 0 0-1.999 1.997v7.63a.86.86 0 0 1-1.718 0V3.923a1.999 1.999 0 0 0-3.997 0v16.16a.86.86 0 0 1-1.719 0V18.08a.57.57 0 1 0-1.138 0v2a1.998 1.998 0 0 0 3.996 0V3.92a.86.86 0 0 1 1.719 0v12.73a1.999 1.999 0 0 0 3.996 0V9.023a.86.86 0 1 1 1.72 0v6.686a.57.57 0 0 0 1.138 0V9.022a2 2 0 0 0-1.998-1.997",
+    "hex": "E73562",
+    "title": "MiniMax"
+  },
+  "mistral-vibe": {
+    "kind": "path",
+    "d": "M17.143 3.429v3.428h-3.429v3.429h-3.428V6.857H6.857V3.43H3.43v13.714H0v3.428h10.286v-3.428H6.857v-3.429h3.429v3.429h3.429v-3.429h3.428v3.429h-3.428v3.428H24v-3.428h-3.43V3.429z",
+    "hex": "FA520F",
+    "title": "Mistral AI"
+  },
+  "devin-cli": {
+    "kind": "image",
+    "src": "data:image/png;base64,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",
+    "title": "Devin"
+  },
+  "codex-cli": {
+    "kind": "image",
+    "src": "data:image/png;base64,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",
+    "title": "OpenAI"
+  },
+  "antigravity": {
+    "kind": "image",
+    "src": "data:image/png;base64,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",
+    "title": "Antigravity"
+  }
+};
+
+// src/shared/provider-logo-data.js
+var MODEL_MATCHERS = [
+  ["deepseek", /(?<![a-z0-9])deepseek|deep[\s_-]?seek/i],
+  ["anthropic", /(?<![a-z0-9])(?:anthropic|claude|(?:sonnet|opus|haiku)[-_.\s]?\d)/i],
+  ["openai", /(?<![a-z0-9])(?:openai|chatgpt|codex)(?![a-z0-9])|(^|[/:\s_-])(gpt|o1|o3|o4)([-\d.\s/:]|$)/i],
+  ["google", /(?<![a-z0-9])(?:google|gemini|vertex|gemma)/i],
+  ["xai", /(?<![a-z0-9])(?:xai|x[.-]ai|grok(?:\d|(?![a-z]))|spacex[as]i)/i],
+  ["qwen", /(^|[/:\s_-])(?:qwen|qwq|qvq)|(?<![a-z0-9])(?:dashscope|alibaba|aliyun|bailian|tongyi)(?![a-z0-9])|阿里云|百炼|通义/i],
+  ["kimi", /(?<![a-z0-9])(?:moonshot(?:ai)?|kimi(?:\d|(?![a-z])))|月之暗面/i],
+  ["zhipu", /(?<![a-z0-9])(?:zhipu|bigmodel|chatglm|z\.ai|zai(?![a-z0-9]))|(^|[/:\s_-])glm([-\d.\s/:]|$)|智谱/i],
+  ["minimax", /(?<![a-z0-9])minimax|(^|[/:\s_-])abab\d/i],
+  ["mistral", /(?<![a-z0-9])(?:mistral|codestral|mixtral|pixtral|devstral|magistral|ministral)/i],
+  ["meta", /(?<![a-z0-9])(?:meta(?![a-z0-9])|llama(?:\d|(?![a-z])))/i],
+  ["doubao", /(?<![a-z0-9])doubao|豆包/i],
+  ["seed", /(?<![a-z0-9])bytedance|(?<![a-z])seed[-_\s]?\d/i],
+  ["xiaomi", /(?<![a-z0-9])(?:xiaomi|mimo(?:\d|(?![a-z])))|小米/i],
+  ["stepfun", /(?<![a-z0-9])stepfun|阶跃|(^|[/:\s_-])step-[\d.]/i],
+  ["hunyuan", /(?<![a-z0-9])hunyuan|混元/i],
+  ["yi", /(?<![a-z0-9])(?:01[\s_-]?ai|lingyi)|零一万物|(^|[/:_\s-])yi-(?:\d|(?:large|medium|spark|lightning|vision|coder|vl)\b)/i],
+  ["cohere", /(?<![a-z0-9])cohere(?![a-z0-9])|(?<![a-z0-9])command[-\s]?[ra](?:\d|(?![a-z]))/i],
+  ["devin", /(?<![a-z0-9])(?:devin|cognition)(?![a-z0-9])|(^|[/:\s_-])swe-[\d.]/i],
+  ["cursor", /(?<![a-z0-9])cursor(?![a-z0-9])|(^|[/:\s_-])composer-[\d.]/i]
+];
+var PLATFORM_MATCHERS = [
+  ["azure", /\bazure\b/i],
+  ["github", /\bgithub\b|\bcopilot\b/i],
+  ["volcengine", /\bvolcengine\b|\bvolcano\b|\bbyteplus\b|\bmodelark\b|\bark\b|火山|方舟/i],
+  ["tencent", /\btencent\b|腾讯云/i],
+  ["siliconflow", /\bsiliconflow\b|\bsiliconcloud\b|硅基流动/i],
+  ["openrouter", /\bopenrouter\b/i],
+  ["modelgo", /\bmodelgo\b|\bmodel-go\b/i],
+  ["ollama", /\bollama\b/i],
+  ["lmstudio", /\blm[\s_-]?studio\b/i],
+  ["groq", /\bgroq\b/i],
+  ["cerebras", /\bcerebras\b/i],
+  ["together", /\btogether\b/i],
+  ["huggingface", /\bhugging[\s_-]?face\b/i],
+  ["cloudflare", /\bcloudflare\b/i],
+  ["vercel", /\bvercel\b/i],
+  ["antigravity", /\bantigravity\b/i],
+  ["opencode", /\bopencode\b/i],
+  ["cline", /\bcline\b/i],
+  ["windsurf", /\bwindsurf\b/i]
+];
+function matchText(text, lists) {
+  if (text === "") return null;
+  for (const list of lists) {
+    for (const [id, pattern] of list) {
+      if (pattern.test(text)) return id;
+    }
+  }
+  return null;
+}
+function matchProviderId({ provider, providerName: providerName2, model: model2, name, prefer = "provider" } = {}) {
+  const providerText = [provider, providerName2].filter(Boolean).join(" ");
+  const modelText = [model2, name].filter(Boolean).join(" ");
+  if (prefer === "model") {
+    return matchText(modelText, [MODEL_MATCHERS, PLATFORM_MATCHERS]) ?? matchText(providerText, [PLATFORM_MATCHERS, MODEL_MATCHERS]);
+  }
+  return matchText(providerText, [PLATFORM_MATCHERS, MODEL_MATCHERS]) ?? matchText(modelText, [MODEL_MATCHERS, PLATFORM_MATCHERS]);
+}
+var RAW_MARKS = {
+  "deepseek": {
+    "kind": "svg",
+    "viewBox": "-0.5 -3.56 24.16 24.16",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M22.9168 1.43018C22.6713 1.31018 22.5658 1.53918 22.4223 1.65519C22.3733 1.69269 22.3318 1.74169 22.2903 1.78669C21.9317 2.1697 21.5127 2.42121 20.9657 2.39121C20.1657 2.34621 19.4827 2.59771 18.8787 3.20973C18.7502 2.45521 18.3236 2.0047 17.6746 1.71569C17.3351 1.56568 16.9916 1.41518 16.7536 1.08867C16.5876 0.856163 16.5421 0.597155 16.4591 0.341647C16.4061 0.187643 16.3536 0.0301382 16.1761 0.00363739C15.9836 -0.0263635 15.9081 0.135141 15.8326 0.270145C15.5306 0.822162 15.4136 1.43018 15.4251 2.0462C15.4516 3.43174 16.0366 4.53527 17.1991 5.3203C17.3311 5.4103 17.3651 5.5003 17.3236 5.63181C17.2441 5.90231 17.1501 6.16482 17.0671 6.43533C17.0141 6.60784 16.9351 6.64584 16.7501 6.57033C16.1121 6.30383 15.5611 5.90931 15.074 5.4328C14.2475 4.63328 13.5 3.75075 12.568 3.05973C12.349 2.89822 12.13 2.74822 11.9034 2.60522C10.9524 1.68169 12.028 0.923165 12.277 0.833162C12.5375 0.739159 12.3675 0.41615 11.5259 0.42015C10.6844 0.42365 9.91439 0.705658 8.93286 1.08117C8.78935 1.13767 8.63835 1.17867 8.48384 1.21267C7.59332 1.04367 6.66829 1.00617 5.70226 1.11517C3.88321 1.31768 2.43016 2.1777 1.36213 3.64575C0.0790928 5.4103 -0.222916 7.41536 0.146595 9.50642C0.535106 11.7105 1.66014 13.535 3.38869 14.9616C5.18125 16.4406 7.24581 17.1657 9.60138 17.0266C11.0319 16.9441 12.6245 16.7526 14.421 15.2321C14.874 15.4576 15.3496 15.5476 16.1381 15.6151C16.7456 15.6716 17.3306 15.5851 17.7836 15.4911C18.4931 15.3411 18.4441 14.6841 18.1876 14.5636C16.1081 13.595 16.5646 13.9891 16.1496 13.67C17.2061 12.42 18.8202 10.1979 19.3182 7.17235C19.3672 6.83834 19.4297 6.36783 19.4222 6.09732C19.4182 5.93231 19.4562 5.86831 19.6447 5.84931C20.1657 5.78931 20.6712 5.64681 21.1357 5.3913C22.4833 4.65528 23.0268 3.44624 23.1548 1.9972C23.1738 1.77569 23.1508 1.54668 22.9168 1.43018ZM11.1749 14.4736C9.15936 12.889 8.18184 12.3675 7.77832 12.39C7.40081 12.4125 7.46881 12.8445 7.55182 13.126C7.63882 13.404 7.75182 13.5955 7.91033 13.8396C8.01983 14.0011 8.09533 14.2411 7.80083 14.4216C7.15181 14.8231 6.02327 14.2866 5.97027 14.2601C4.65673 13.4865 3.5587 12.4655 2.78467 11.069C2.03715 9.72493 1.60314 8.28289 1.53164 6.74384C1.51264 6.37233 1.62214 6.24082 1.99215 6.17332C2.47916 6.08332 2.98118 6.06432 3.46769 6.13582C5.52476 6.43633 7.27581 7.35586 8.74385 8.8129C9.58188 9.64243 10.2159 10.634 10.8689 11.6025C11.5634 12.631 12.3105 13.611 13.262 14.4146C13.598 14.6961 13.866 14.9101 14.1225 15.0681C13.349 15.1546 12.058 15.1731 11.1749 14.4746L11.1749 14.4736ZM12.141 8.25988C12.141 8.09488 12.273 7.96338 12.439 7.96338C12.4765 7.96338 12.5105 7.97088 12.541 7.98188C12.5825 7.99688 12.6205 8.01938 12.6505 8.05338C12.7035 8.10588 12.7335 8.18088 12.7335 8.25988C12.7335 8.42489 12.6015 8.55639 12.4355 8.55639C12.2695 8.55639 12.141 8.42489 12.141 8.25988ZM15.1415 9.79893C14.949 9.87793 14.7565 9.94544 14.5715 9.95294C14.2845 9.96794 13.9715 9.85143 13.8015 9.70893C13.5375 9.48742 13.3485 9.36342 13.2695 8.97691C13.2355 8.8119 13.2545 8.55639 13.2845 8.40989C13.3525 8.09438 13.277 7.89187 13.0545 7.70787C12.8735 7.55786 12.643 7.51636 12.39 7.51636C12.2955 7.51636 12.209 7.47486 12.1445 7.44136C12.039 7.38886 11.9519 7.25735 12.035 7.09585C12.0615 7.04335 12.19 6.91584 12.22 6.89334C12.5635 6.69784 12.9595 6.76184 13.326 6.90834C13.6655 7.04735 13.9225 7.30236 14.292 7.66287C14.6695 8.09838 14.7375 8.21838 14.9525 8.54539C15.1225 8.8009 15.277 9.06341 15.3831 9.36392C15.4471 9.55142 15.3641 9.70493 15.1415 9.79893Z",
+          "fill": "#4D6BFE"
+        }
+      ]
+    ]
+  },
+  "openai": {
+    "kind": "svg",
+    "viewBox": "146.6436 146.6436 422.3548 422.3548",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M508.749 317.399C516.777 287.314 508.991 253.884 485.389 230.282C461.788 206.681 428.36 198.895 398.273 206.923C376.231 184.928 343.39 174.956 311.148 183.596C278.906 192.234 255.45 217.292 247.36 247.361C217.291 255.451 192.233 278.91 183.595 311.149C174.957 343.391 184.927 376.232 206.924 398.274C198.896 428.359 206.683 461.789 230.284 485.391C253.885 508.992 287.313 516.779 317.401 508.75C339.442 530.745 372.286 540.717 404.525 532.079C436.767 523.441 460.223 498.384 468.313 468.315C498.383 460.224 523.44 436.766 532.078 404.526C540.716 372.285 530.747 339.443 508.749 317.402V317.399ZM470.899 244.776C486.892 260.77 493.488 282.601 490.687 303.412L415.577 260.046C412.411 258.218 408.509 258.218 405.345 260.046L317.401 310.82V277.526C317.401 275.191 318.652 273.005 320.676 271.837L387.644 233.174C414.178 218.353 448.346 222.223 470.901 244.776H470.899ZM357.837 311.144L398.275 334.491V381.185L357.837 404.532L317.398 381.185V334.491L357.837 311.144ZM264.776 269.693C265.207 239.305 285.644 211.649 316.453 203.393C338.3 197.54 360.505 202.744 377.127 215.573L302.014 258.937C298.848 260.764 296.898 264.144 296.898 267.798V369.346L268.065 352.699C266.043 351.531 264.776 349.353 264.776 347.017V269.691V269.693ZM203.391 316.454C209.244 294.608 224.854 277.978 244.276 269.999V356.73C244.276 360.384 246.226 363.763 249.392 365.591L337.337 416.365L308.503 433.013C306.481 434.181 303.961 434.188 301.939 433.02L234.971 394.357C208.868 378.789 195.138 347.261 203.391 316.454ZM244.775 470.9C228.781 454.906 222.186 433.075 224.986 412.264L300.096 455.63C303.263 457.457 307.164 457.457 310.328 455.63L398.273 404.856V438.149C398.273 440.485 397.022 442.671 394.997 443.839L328.029 482.502C301.495 497.322 267.327 493.452 244.772 470.9H244.775ZM450.897 445.982C450.466 476.371 430.029 504.027 399.22 512.283C377.373 518.136 355.168 512.932 338.547 500.102L413.659 456.738C416.826 454.911 418.775 451.532 418.775 447.877V346.329L447.609 362.977C449.631 364.145 450.897 366.323 450.897 368.659V445.985V445.982ZM512.282 399.221C506.429 421.068 490.819 437.697 471.397 445.676V358.946C471.397 355.292 469.448 351.912 466.281 350.085L378.336 299.311L407.17 282.663C409.192 281.495 411.712 281.487 413.734 282.655L480.702 321.318C506.805 336.887 520.536 368.415 512.282 399.221Z",
+          "fill": "currentColor"
+        }
+      ]
+    ]
+  },
+  "anthropic": {
+    "kind": "agent-path",
+    "agent": "claude-code",
+    "fill": "#D97757"
+  },
+  "google": {
+    "kind": "image",
+    "src": "data:image/png;base64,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"
+  },
+  "xai": {
+    "kind": "svg",
+    "viewBox": "-97.5238 -115.6998 1219.0476 1219.0476",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M395.479 633.828L735.91 381.105C752.599 368.715 776.454 373.548 784.406 392.792C826.26 494.285 807.561 616.253 724.288 699.996C641.016 783.739 525.151 802.104 419.247 760.277L303.556 814.143C469.49 928.202 670.987 899.995 796.901 773.282C896.776 672.843 927.708 535.937 898.785 412.476L899.047 412.739C857.105 231.37 909.358 158.874 1016.4 10.6326C1018.93 7.11771 1021.47 3.60279 1024 0L883.144 141.651V141.212L395.392 633.916",
+          "fill": "currentColor"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M325.226 695.251C206.128 580.84 226.662 403.776 328.285 301.668C403.431 226.097 526.549 195.254 634.026 240.596L749.454 186.994C728.657 171.88 702.007 155.623 671.424 144.2C533.19 86.9942 367.693 115.465 255.323 228.382C147.234 337.081 113.244 504.215 171.613 646.833C215.216 753.423 143.739 828.818 71.7385 904.916C46.2237 931.893 20.6216 958.87 0 987.429L325.139 695.339",
+          "fill": "currentColor"
+        }
+      ]
+    ]
+  },
+  "qwen": {
+    "kind": "svg",
+    "viewBox": "-1.5 -1.5 23 23",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M16.4317 2.35157H11.5088C11.5088 2.14167 11.453 1.93176 11.3448 1.74482L10.6855 0.60346C10.4691 0.229567 10.0689 -0.0032959 9.63601 -0.0032959H8.31755C7.88462 -0.0032959 7.48449 0.226288 7.26803 0.60346L5.25097 4.09641C5.03451 4.4703 5.03451 4.93275 5.25097 5.30664L5.9102 6.448C6.12667 6.82189 6.5268 7.05476 6.95973 7.05476H16.4284C16.8613 7.05476 17.2615 6.82517 17.4779 6.448L18.1372 5.30664C18.3536 4.93275 18.3536 4.4703 18.1372 4.09641L17.4779 2.95505C17.2615 2.58116 16.8613 2.34829 16.4284 2.34829L16.4317 2.35157Z",
+          "fill": "#082DFF"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M0.164057 8.25187L2.62388 12.5156C2.44349 12.6205 2.28934 12.7714 2.18111 12.9583L1.52188 14.0997C1.30542 14.4736 1.30542 14.936 1.52188 15.3099L2.18111 16.4513C2.39758 16.8252 2.79771 17.058 3.23064 17.058H7.26475C7.69767 17.058 8.09781 16.8284 8.31427 16.4513L8.9735 15.3099C9.18997 14.936 9.18997 14.4736 8.9735 14.0997L4.2408 5.90027C4.02434 5.52638 3.62421 5.29352 3.19128 5.29352H1.87281C1.43989 5.29352 1.03975 5.5231 0.82329 5.90027L0.164057 7.04163C-0.0524071 7.41553 -0.0524071 7.87797 0.164057 8.25187Z",
+          "fill": "#082DFF"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M13.4077 19.3932L15.8675 15.1295C16.0479 15.2345 16.2578 15.2935 16.4743 15.2935H17.7927C18.2257 15.2935 18.6258 15.0639 18.8423 14.6868L19.5015 13.5454C19.718 13.1715 19.718 12.7091 19.5015 12.3352L17.4844 8.84223C17.268 8.46834 16.8678 8.23547 16.4349 8.23547H15.1164C14.6835 8.23547 14.2834 8.46506 14.0669 8.84223L9.33422 17.0416C9.11776 17.4155 9.11776 17.878 9.33422 18.2519L9.99346 19.3932C10.2099 19.7671 10.6101 20 11.043 20H12.3614C12.7944 20 13.1945 19.7704 13.411 19.3932H13.4077Z",
+          "fill": "#082DFF"
+        }
+      ]
+    ]
+  },
+  "kimi": {
+    "kind": "svg",
+    "viewBox": "28 28 126 126",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M139.13 36.5137C144.237 36.5137 148.377 40.6535 148.377 45.7602C148.377 50.867 144.237 55.0068 139.13 55.0068L130.972 55.0068C130.371 55.0068 129.884 54.5198 129.884 53.919L129.884 45.7602C129.884 40.6535 134.024 36.5137 139.13 36.5137Z",
+          "fill": "#1783FF"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M87.2905 90.3594L122.186 55.739C122.842 55.0865 122.473 53.7744 121.625 53.7744H102.848C102.644 53.7744 102.447 53.8577 102.288 54.0174L64.6898 91.3104C64.1035 91.8866 63.2366 91.3729 63.2366 90.4496V54.8782C63.2366 54.2673 62.8351 53.7744 62.3443 53.7744H49.406C48.9152 53.7744 48.5137 54.2673 48.5137 54.8782V131.575C48.5137 132.186 48.9152 132.679 49.406 132.679H62.3443C62.8351 132.679 63.2366 132.186 63.2366 131.575V115.948C63.2366 115.615 63.3577 115.295 63.5681 115.087L75.2254 103.522C75.5058 103.244 75.8946 103.202 76.2069 103.411L107.386 126.354C112.492 129.791 118.196 131.901 123.99 132.526C124.506 132.581 124.952 132.068 124.952 131.422V116.705C124.952 116.142 124.614 115.684 124.162 115.615C120.752 115.08 117.425 113.761 114.417 111.734L87.4244 92.1921C86.8635 91.8172 86.7934 90.8523 87.2905 90.3594Z",
+          "fill": "currentColor"
+        }
+      ]
+    ]
+  },
+  "zhipu": {
+    "kind": "svg",
+    "viewBox": "3.5 3.5 23 23",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M15.47,7.1l-1.3,1.85c-0.2,0.29-0.54,0.47-0.9,0.47h-7.1V7.09C6.16,7.1,15.47,7.1,15.47,7.1z",
+          "fill": "currentColor"
+        }
+      ],
+      [
+        "polygon",
+        {
+          "points": "24.3,7.1 13.14,22.91 5.7,22.91 16.86,7.1",
+          "fill": "currentColor"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M14.53,22.91l1.31-1.86c0.2-0.29,0.54-0.47,0.9-0.47h7.09v2.33H14.53z",
+          "fill": "currentColor"
+        }
+      ]
+    ]
+  },
+  "minimax": {
+    "kind": "svg",
+    "viewBox": "13.3286 -0.1339 165.2679 165.2679",
+    "nodes": [
+      [
+        "defs",
+        null,
+        [
+          "linearGradient",
+          {
+            "id": "g",
+            "gradientUnits": "userSpaceOnUse",
+            "x1": "26",
+            "y1": "0",
+            "x2": "166",
+            "y2": "0"
+          },
+          [
+            "stop",
+            {
+              "stopColor": "#E21680"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": "1",
+              "stopColor": "#FF633A"
+            }
+          ]
+        ]
+      ],
+      [
+        "path",
+        {
+          "transform": "matrix(1,0,0,-1,0,165)",
+          "d": "M109.13 129.161V35.839C109.13 33.101 106.902 30.879 104.17 30.879 101.436 30.879 99.21 33.106 99.21 35.839V47.393C99.21 49.21 97.737 50.682 95.92 50.682 94.103 50.682 92.631 49.21 92.631 47.393V35.839C92.631 29.477 97.808 24.3 104.17 24.3 110.532 24.3 115.709 29.477 115.709 35.839V129.161C115.709 131.9 117.935 134.121 120.668 134.121 123.401 134.121 125.627 131.894 125.627 129.161V55.642C125.627 49.28 130.804 44.103 137.166 44.103 143.528 44.103 148.705 49.28 148.705 55.642V99.697C148.705 102.434 150.933 104.657 153.664 104.657 156.398 104.657 158.624 102.43 158.624 99.697V61.093C158.624 59.276 160.097 57.803 161.915 57.803 163.732 57.803 165.203 59.276 165.203 61.093V99.697C165.203 106.059 160.026 111.236 153.664 111.236 147.303 111.236 142.126 106.059 142.126 99.697V55.642C142.126 52.904 139.9 50.682 137.166 50.682 134.433 50.682 132.206 52.909 132.206 55.642V129.161C132.206 135.523 127.03 140.7 120.668 140.7 114.306 140.7 109.13 135.523 109.13 129.161M76.118 129.161V79.211 46.963C76.118 44.23 73.89 42.003 71.158 42.003 68.424 42.003 66.198 44.225 66.198 46.963V99.702C66.198 106.063 61.021 111.241 54.659 111.241 48.298 111.241 43.12 106.063 43.12 99.702V77.348C43.12 74.615 40.893 72.389 38.161 72.389 35.428 72.389 33.201 74.61 33.201 77.348V85.451C33.201 87.268 31.729 88.74 29.911 88.74 28.094 88.74 26.622 87.268 26.622 85.451V77.348C26.622 70.981 31.81 65.804 38.171 65.804 44.532 65.804 49.71 70.981 49.71 77.343V99.697C49.71 102.43 51.936 104.657 54.67 104.657 57.402 104.657 59.629 102.434 59.629 99.697V46.958C59.629 40.596 64.806 35.419 71.168 35.419 77.529 35.419 82.706 40.596 82.706 46.958V129.161C82.706 131.894 84.933 134.121 87.666 134.121 90.399 134.121 92.625 131.9 92.625 129.161H92.615V61.093C92.615 59.276 94.089 57.803 95.905 57.803 97.722 57.803 99.194 59.276 99.194 61.093V129.161C99.194 135.523 94.018 140.7 87.656 140.7 81.294 140.7 76.118 135.523 76.118 129.161",
+          "fill": "url(#g)"
+        }
+      ]
+    ]
+  },
+  "mistral": {
+    "kind": "svg",
+    "viewBox": "-2.4107 -2.4107 166.8214 166.8214",
+    "nodes": [
+      [
+        "rect",
+        {
+          "x": "31",
+          "y": "31",
+          "width": "20",
+          "height": "20",
+          "fill": "#FFAF01"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "111",
+          "y": "31",
+          "width": "20",
+          "height": "20",
+          "fill": "#FFAF01"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "71",
+          "y": "91",
+          "width": "20",
+          "height": "20",
+          "fill": "#E61300"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "31",
+          "y": "91",
+          "width": "20",
+          "height": "20",
+          "fill": "#E61300"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "111",
+          "y": "91",
+          "width": "20",
+          "height": "20",
+          "fill": "#E61300"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "31",
+          "y": "51",
+          "width": "40",
+          "height": "20",
+          "fill": "#FF8204"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "11",
+          "y": "111",
+          "width": "60",
+          "height": "20",
+          "fill": "#C4001D"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "91",
+          "y": "111",
+          "width": "60",
+          "height": "20",
+          "fill": "#C4001D"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "31",
+          "y": "71",
+          "width": "100",
+          "height": "20",
+          "fill": "#FA500F"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "91",
+          "y": "51",
+          "width": "40",
+          "height": "20",
+          "fill": "#FF8204"
+        }
+      ]
+    ]
+  },
+  "meta": {
+    "kind": "svg",
+    "viewBox": "960 708 1585 1585",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M2080,1000c-123.3911,0-219.8478,92.936-307.164,210.9931C1652.8473,1058.2153,1552.5,1000,1432.4138,1000,1187.5862,1000,1000,1318.6207,1000,1655.8621,1000,1866.8965,1102.0956,2000,1273.1035,2000c123.0805,0,211.6-58.0259,368.9655-333.1034,0,0,65.5973-115.8413,110.7249-195.6386q23.72,38.2978,49.9647,82.5351l73.7931,124.1379C2020.2989,1918.4789,2100.39,2000,2245.5172,2000c166.5959,0,259.31-134.9233,259.31-350.3448C2504.8276,1296.5517,2313.0118,1000,2080,1000ZM1522.069,1592.4138c-127.5862,200-171.7242,244.8276-242.7587,244.8276-73.1034,0-116.5517-64.1784-116.5517-178.6207,0-244.8276,122.069-495.1724,267.5862-495.1724,78.8013,0,144.6539,45.51,245.5224,189.9131C1580.088,1500.2723,1522.069,1592.4138,1522.069,1592.4138Zm481.5283-25.178-88.23-147.1481q-35.8152-58.2482-68.8384-107.23c79.52-122.7353,145.1135-183.8919,223.1261-183.8919,162.0691,0,291.7243,238.6207,291.7243,531.7241,0,111.7242-36.5935,176.5518-112.4139,176.5518C2176.2949,1837.2414,2141.5787,1789.2474,2003.5973,1567.2358Z",
+          "fill": "#0081FB"
+        }
+      ]
+    ]
+  },
+  "openrouter": {
+    "kind": "svg",
+    "viewBox": "-40 -187 1104 1104",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M795.893 0C915.776 0 1012.95 97.9963 1012.95 218.88C1012.95 339.764 915.776 437.76 795.893 437.76L1011.2 654.869C1038.55 682.447 1019.18 729.6 980.504 729.6H361.77C161.97 729.6 0 566.273 0 364.8C0 163.327 161.97 0 361.77 0L795.893 0ZM361.77 145.92C241.89 145.92 144.708 243.916 144.708 364.8C144.708 485.684 241.89 583.68 361.77 583.68C481.649 583.68 578.831 485.684 578.831 364.8C578.831 243.916 481.649 145.92 361.77 145.92Z",
+          "fill": "currentColor"
+        }
+      ]
+    ]
+  },
+  "modelgo": {
+    "kind": "svg",
+    "viewBox": "-3.75 -9.2 60 60",
+    "nodes": [
+      [
+        "defs",
+        null,
+        [
+          "linearGradient",
+          {
+            "id": "mg_p0",
+            "x1": "21.7998",
+            "y1": "5.7482",
+            "x2": "2.47965",
+            "y2": "34.308",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          ["stop", { "stopColor": "#385AFF" }],
+          ["stop", { "offset": "0.2", "stopColor": "#577BFF" }],
+          ["stop", { "offset": "0.6", "stopColor": "#0410FF" }]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "mg_p1",
+            "x1": "25.5047",
+            "y1": "13.3531",
+            "x2": "43.8717",
+            "y2": "36.9938",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          ["stop", { "offset": "0.025898", "stopColor": "#004ACB" }],
+          ["stop", { "offset": "0.331731", "stopColor": "#21C497" }],
+          ["stop", { "offset": "1", "stopColor": "#7322A5" }]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "mg_p2",
+            "x1": "39.8159",
+            "y1": "16.7124",
+            "x2": "45.936",
+            "y2": "36.9926",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          ["stop", { "stopColor": "#24D880" }],
+          ["stop", { "offset": "0.286647", "stopColor": "#24D681" }],
+          ["stop", { "offset": "0.758498", "stopColor": "#0EC969" }],
+          ["stop", { "offset": "1", "stopColor": "#0CC265" }]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "mg_p3",
+            "x1": "38.7833",
+            "y1": "20.6591",
+            "x2": "19.9351",
+            "y2": "36.1293",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          ["stop", { "stopColor": "#24D97E" }],
+          ["stop", { "offset": "0.757282", "stopColor": "#188DDA" }],
+          ["stop", { "offset": "1", "stopColor": "#247DC6" }]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "mg_p4",
+            "x1": "28.1043",
+            "y1": "6.51327",
+            "x2": "44.1096",
+            "y2": "36.7542",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          ["stop", { "offset": "0.025898", "stopColor": "#13DA74" }],
+          ["stop", { "offset": "0.612591", "stopColor": "#13DA74" }],
+          ["stop", { "offset": "1", "stopColor": "#0BC264" }]
+        ]
+      ],
+      [
+        "path",
+        {
+          "d": "M10.7927 8.61695C13.5902 4.60534 19.1102 3.62125 23.1218 6.41871C27.1331 9.21619 28.1173 14.7353 25.3201 18.7468L16.1199 31.9412C13.3224 35.9525 7.8023 36.9367 3.79078 34.1394C-0.220836 31.342 -1.20492 25.8219 1.59254 21.8103L10.7927 8.61695ZM22.238 12.4587C20.6573 9.15782 16.0948 8.80762 14.0291 11.8289L4.77906 25.3582C3.624 27.0479 4.04641 29.3534 5.72535 30.5242L6.00464 30.7185C7.68324 31.889 9.99186 31.4893 11.1785 29.822L22.5789 13.8015C22.6902 13.6451 22.7076 13.4405 22.6248 13.2673L22.238 12.4587Z",
+          "fill": "url(#mg_p0)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M40.6717 8.62475C37.8742 4.61318 32.3542 3.62906 28.3426 6.42651C24.3312 9.22404 23.347 14.7441 26.1443 18.7556L36.2254 33.2107C39.0228 37.2222 44.5419 38.2063 48.5535 35.4089C52.565 32.6116 53.5498 27.0924 50.7527 23.0808L40.6717 8.62475ZM29.4656 12.948C31.0463 9.64691 35.6089 9.29679 37.6746 12.3181L46.9246 25.8474C48.0796 27.537 47.6579 29.8416 45.9793 31.0124L45.7 31.2078C44.0214 32.3784 41.7128 31.9777 40.5262 30.3103L29.1248 14.2898C29.0137 14.1334 28.996 13.9287 29.0789 13.7556L29.4656 12.948Z",
+          "fill": "url(#mg_p1)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M36.0445 17.4938C40.0713 14.6642 45.63 15.635 48.4596 19.6617L50.7838 22.9703C53.6131 26.9971 52.6425 32.5549 48.6158 35.3844C44.5891 38.2138 39.0313 37.2431 36.2018 33.2164L33.8766 29.9088C31.0471 25.8821 32.0178 20.3233 36.0445 17.4938ZM44.567 23.6334C43.2026 21.6918 40.5224 21.2234 38.5807 22.5875L36.8658 23.7926C36.5405 24.0212 36.4616 24.4702 36.69 24.7955L40.6021 30.3619C41.7314 31.969 43.9492 32.3564 45.5562 31.2272C47.1633 30.0979 47.5506 27.8801 46.4215 26.2731L44.567 23.6334Z",
+          "fill": "url(#mg_p2)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M26.3091 8.38397C29.1212 4.38259 34.6447 3.41857 38.6461 6.23058C40.5996 7.60355 41.8284 9.62267 42.248 11.7955L33.8996 10.3774L33.8367 10.7463C32.3558 10.6871 30.8415 11.3282 29.8734 12.73L20.54 26.2479C19.4499 27.8269 19.8364 29.9895 21.4062 31.0928C22.9759 32.1959 25.1422 31.8279 26.2588 30.2677L33.3746 20.4674C34.0033 19.3825 34.8684 18.4161 35.9503 17.6515L38.9749 20.2866L39.3116 20.3434L39.2095 20.4915L39.264 20.5386L38.5242 21.4929L30.6669 32.9859C27.8549 36.9872 22.3313 37.9512 18.3299 35.1393C14.3286 32.3273 13.3645 26.8037 16.1765 22.8023L26.3091 8.38397Z",
+          "fill": "url(#mg_p3)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M26.736 19.5942L25.9199 18.4422L28.9681 14.0742L29.7361 15.1542L26.736 19.5942Z",
+          "fill": "#016084"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M34.1038 30.1517L33.3838 29.0715L36.5038 24.5117L37.2238 25.4715L34.1038 30.1517Z",
+          "fill": "#0DAA5C"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M28.9443 5.94528C32.9198 3.45025 38.1963 4.49324 40.9102 8.38473L50.9902 22.8398C53.7131 26.7444 52.8523 32.0771 49.1055 34.9384L46.3418 30.9648C47.4995 29.7149 47.6832 27.7907 46.6826 26.3271L37.4326 12.7978C36.2298 11.0391 34.181 10.4245 32.3672 10.8681L28.9443 5.94528Z",
+          "fill": "url(#mg_p4)"
+        }
+      ]
+    ]
+  },
+  "ollama": {
+    "kind": "image",
+    "src": "data:image/png;base64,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",
+    "invertDark": true
+  },
+  "groq": {
+    "kind": "svg",
+    "viewBox": "0.54 0.39 32 32",
+    "nodes": [
+      [
+        "rect",
+        {
+          "x": "0.54",
+          "y": "0.39",
+          "width": "32",
+          "height": "32",
+          "rx": "7",
+          "fill": "#F43E01"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "m18.445 4.406-9.468 13.74 7.341.665-1.69 9.578 9.469-13.74-7.342-.664 1.69-9.579Z",
+          "fill": "#FFFFFF"
+        }
+      ]
+    ]
+  },
+  "volcengine": {
+    "kind": "svg",
+    "viewBox": "-2 -6.64 88.27 88.27",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M34.82,28.93l-14.97,46.07h32.16l-14.97-46.07c-.35-1.08-1.88-1.08-2.23,0Z",
+          "fill": "#00dcff"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M12.83,42.36c-.35-1.08-1.88-1.08-2.23,0L0,75h9.42l7.01-21.57-3.59-11.06Z",
+          "fill": "#00dcff"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M29.52,20c-.35-1.08-1.88-1.08-2.23,0l-17.87,55h10.43l13.77-42.37-4.1-12.63Z",
+          "fill": "#006aff"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M71.73,36.43c-.35-1.08-1.88-1.08-2.23,0l-3.55,10.94,8.98,27.63h9.34l-12.53-38.57Z",
+          "fill": "#00dcff"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M50.82.81c-.35-1.08-1.88-1.08-2.23,0l-10.34,31.82,13.77,42.37h22.9L50.82.81Z",
+          "fill": "#006aff"
+        }
+      ]
+    ]
+  },
+  "doubao": {
+    "kind": "svg",
+    "viewBox": "-2.1417 -2.2857 28.5714 28.5714",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M5.31 15.756c.172-3.75 1.883-5.999 2.549-6.739-3.26 2.058-5.425 5.658-6.358 8.308v1.12C1.501 21.513 4.226 24 7.59 24a6.59 6.59 0 002.2-.375c.353-.12.7-.248 1.039-.378.913-.899 1.65-1.91 2.243-2.992-4.877 2.431-7.974.072-7.763-4.5l.002.001z",
+          "fill": "#1E37FC"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M22.57 10.283c-1.212-.901-4.109-2.404-7.397-2.8.295 3.792.093 8.766-2.1 12.773a12.782 12.782 0 01-2.244 2.992c3.764-1.448 6.746-3.457 8.596-5.219 2.82-2.683 3.353-5.178 3.361-6.66a2.737 2.737 0 00-.216-1.084v-.002z",
+          "fill": "#37E1BE"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M14.303 1.867C12.955.7 11.248 0 9.39 0 7.532 0 5.883.677 4.545 1.807 2.791 3.29 1.627 5.557 1.5 8.125v9.201c.932-2.65 3.097-6.25 6.357-8.307.5-.318 1.025-.595 1.569-.829 1.883-.801 3.878-.932 5.746-.706-.222-2.83-.718-5.002-.87-5.617h.001z",
+          "fill": "#A569FF"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M17.305 4.961a199.47 199.47 0 01-1.08-1.094c-.202-.213-.398-.419-.586-.622l-1.333-1.378c.151.615.648 2.786.869 5.617 3.288.395 6.185 1.898 7.396 2.8-1.306-1.275-3.475-3.487-5.266-5.323z",
+          "fill": "#1E37FC"
+        }
+      ]
+    ]
+  },
+  "seed": {
+    "kind": "svg",
+    "viewBox": "-49.925 -83.5562 624.0625 624.0625",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M0 24L1.5 433L90 410L90 47Z",
+          "fill": "#3259B4"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M142 205L142 445L232 423L232 228Z",
+          "fill": "#3C8CFF"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M380 146L291 169L291 364L380 387Z",
+          "fill": "#00C8D2"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M435.5 0L435.5 457L524 434L524 23Z",
+          "fill": "#78E6DD"
+        }
+      ]
+    ]
+  },
+  "siliconflow": {
+    "kind": "svg",
+    "viewBox": "20 -20 151 151",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M161.05,22L99.21,22C95.79,22,93.03,24.77,93.03,28.18L93.03,46.730000000000004C93.03,50.15,90.26,52.91,86.85,52.91L31.18,52.91C27.759999999999998,52.91,25,55.68,25,59.09L25,83.83C25,87.25,27.77,90.01,31.18,90.01L93.02,90.01C96.44,90.01,99.2,87.24,99.2,83.83L99.2,65.28C99.2,61.86,101.97,59.1,105.38,59.1L161.04,59.1C164.46,59.1,167.22,56.33,167.22,52.92L167.22,28.18C167.22,24.759999999999998,164.45,22,161.04,22L161.05,22Z",
+          "fill": "#6E29F5"
+        }
+      ]
+    ]
+  },
+  "cohere": {
+    "kind": "svg",
+    "viewBox": "-30.4762 -30.4762 380.9524 380.9524",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M103.674 190.529C112.287 190.529 129.42 190.057 153.103 180.306C180.701 168.944 235.606 148.318 275.213 127.132C302.914 112.314 315.056 92.7152 315.056 66.3235C315.057 29.6942 285.364 1.22111e-08 248.733 1.22111e-08H95.2642C42.6517 -0.000833323 0 42.6509 0 95.2644C0 147.878 39.9342 190.529 103.674 190.529Z",
+          "fill": "#355146"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M129.628 256.164C129.628 230.373 145.154 207.12 168.974 197.233L217.306 177.175C266.191 156.886 320 192.813 320 245.742C320 286.752 286.751 319.992 245.742 319.981L193.414 319.966C158.183 319.957 129.628 291.394 129.628 256.163V256.164Z",
+          "fill": "#D18EE2"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M54.9175 203.053H54.9167C24.5867 203.053 0 227.641 0 257.971V265.084C0 295.413 24.5867 320 54.9167 320H54.9175C85.2467 320 109.834 295.413 109.834 265.084V257.971C109.834 227.641 85.2475 203.053 54.9175 203.053Z",
+          "fill": "#FF7759"
+        }
+      ]
+    ]
+  },
+  "together": {
+    "kind": "svg",
+    "viewBox": "-10 -26.25 505 505",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M468.72,60.67C435.25,2.69,361.11-17.18,303.12,16.3c-37.3,21.54-58.82,59.62-60.52,99.69l121.15.16v10.39h-121.15c.78,18.94,6.02,37.81,16.15,55.36,33.48,57.98,107.62,77.85,165.6,44.37,57.98-33.48,77.85-107.62,44.37-165.6Z",
+          "fill": "#EF2CC1"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M16.26,60.63C-17.21,118.61,2.65,192.76,60.63,226.23c37.3,21.54,81.04,21.13,116.59,2.57l-60.44-105,9-5.18,60.57,104.91c16.01-10.14,29.74-24.12,39.87-41.67,33.48-57.98,13.61-132.12-44.37-165.6C123.88-17.21,49.74,2.65,16.26,60.63Z",
+          "fill": "#CAAEF5"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M242.46,452.5c66.95,0,121.23-54.27,121.23-121.23,0-43.07-22.22-80.75-56.07-102.25l-60.71,104.84-8.99-5.21,60.57-104.91c-16.79-8.79-35.75-13.7-56.02-13.7-66.95,0-121.23,54.27-121.23,121.23,0,66.95,54.27,121.23,121.23,121.23Z",
+          "fill": "#FC4C02"
+        }
+      ]
+    ]
+  },
+  "huggingface": {
+    "kind": "svg",
+    "viewBox": "-4.9671 -8.7758 104.8393 104.8393",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M47.21 76.5a34.75 34.75 0 1 0 0-69.5 34.75 34.75 0 0 0 0 69.5Z",
+          "fill": "#FFD21E"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M81.96 41.75a34.75 34.75 0 1 0-69.5 0 34.75 34.75 0 0 0 69.5 0Zm-73.5 0a38.75 38.75 0 1 1 77.5 0 38.75 38.75 0 0 1-77.5 0Z",
+          "fill": "#FF9D0B"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M58.5 32.3c1.28.44 1.78 3.06 3.07 2.38a5 5 0 1 0-6.76-2.07c.61 1.15 2.55-.72 3.7-.32ZM34.95 32.3c-1.28.44-1.79 3.06-3.07 2.38a5 5 0 1 1 6.76-2.07c-.61 1.15-2.56-.72-3.7-.32Z",
+          "fill": "#3A3B45"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M46.96 56.29c9.83 0 13-8.76 13-13.26 0-2.34-1.57-1.6-4.09-.36-2.33 1.15-5.46 2.74-8.9 2.74-7.19 0-13-6.88-13-2.38s3.16 13.26 13 13.26Z",
+          "fill": "#FF323D"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M39.43 54a8.7 8.7 0 0 1 5.3-4.49c.4-.12.81.57 1.24 1.28.4.68.82 1.37 1.24 1.37.45 0 .9-.68 1.33-1.35.45-.7.89-1.38 1.32-1.25a8.61 8.61 0 0 1 5 4.17c3.73-2.94 5.1-7.74 5.1-10.7 0-2.34-1.57-1.6-4.09-.36l-.14.07c-2.31 1.15-5.39 2.67-8.77 2.67s-6.45-1.52-8.77-2.67c-2.6-1.29-4.23-2.1-4.23.29 0 3.05 1.46 8.06 5.47 10.97Z",
+          "fill": "#3A3B45",
+          "fillRule": "evenodd",
+          "clipRule": "evenodd"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M70.71 37a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM24.21 37a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM17.52 48c-1.62 0-3.06.66-4.07 1.87a5.97 5.97 0 0 0-1.33 3.76 7.1 7.1 0 0 0-1.94-.3c-1.55 0-2.95.59-3.94 1.66a5.8 5.8 0 0 0-.8 7 5.3 5.3 0 0 0-1.79 2.82c-.24.9-.48 2.8.8 4.74a5.22 5.22 0 0 0-.37 5.02c1.02 2.32 3.57 4.14 8.52 6.1 3.07 1.22 5.89 2 5.91 2.01a44.33 44.33 0 0 0 10.93 1.6c5.86 0 10.05-1.8 12.46-5.34 3.88-5.69 3.33-10.9-1.7-15.92-2.77-2.78-4.62-6.87-5-7.77-.78-2.66-2.84-5.62-6.25-5.62a5.7 5.7 0 0 0-4.6 2.46c-1-1.26-1.98-2.25-2.86-2.82A7.4 7.4 0 0 0 17.52 48Zm0 4c.51 0 1.14.22 1.82.65 2.14 1.36 6.25 8.43 7.76 11.18.5.92 1.37 1.31 2.14 1.31 1.55 0 2.75-1.53.15-3.48-3.92-2.93-2.55-7.72-.68-8.01.08-.02.17-.02.24-.02 1.7 0 2.45 2.93 2.45 2.93s2.2 5.52 5.98 9.3c3.77 3.77 3.97 6.8 1.22 10.83-1.88 2.75-5.47 3.58-9.16 3.58-3.81 0-7.73-.9-9.92-1.46-.11-.03-13.45-3.8-11.76-7 .28-.54.75-.76 1.34-.76 2.38 0 6.7 3.54 8.57 3.54.41 0 .7-.17.83-.6.79-2.85-12.06-4.05-10.98-8.17.2-.73.71-1.02 1.44-1.02 3.14 0 10.2 5.53 11.68 5.53.11 0 .2-.03.24-.1.74-1.2.33-2.04-4.9-5.2-5.21-3.16-8.88-5.06-6.8-7.33.24-.26.58-.38 1-.38 3.17 0 10.66 6.82 10.66 6.82s2.02 2.1 3.25 2.1c.28 0 .52-.1.68-.38.86-1.46-8.06-8.22-8.56-11.01-.34-1.9.24-2.85 1.31-2.85Z",
+          "fill": "#FF9D0B"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M38.6 76.69c2.75-4.04 2.55-7.07-1.22-10.84-3.78-3.77-5.98-9.3-5.98-9.3s-.82-3.2-2.69-2.9c-1.87.3-3.24 5.08.68 8.01 3.91 2.93-.78 4.92-2.29 2.17-1.5-2.75-5.62-9.82-7.76-11.18-2.13-1.35-3.63-.6-3.13 2.2.5 2.79 9.43 9.55 8.56 11-.87 1.47-3.93-1.71-3.93-1.71s-9.57-8.71-11.66-6.44c-2.08 2.27 1.59 4.17 6.8 7.33 5.23 3.16 5.64 4 4.9 5.2-.75 1.2-12.28-8.53-13.36-4.4-1.08 4.11 11.77 5.3 10.98 8.15-.8 2.85-9.06-5.38-10.74-2.18-1.7 3.21 11.65 6.98 11.76 7.01 4.3 1.12 15.25 3.49 19.08-2.12Z",
+          "fill": "#FFD21E"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M77.4 48c1.62 0 3.07.66 4.07 1.87a5.97 5.97 0 0 1 1.33 3.76 7.1 7.1 0 0 1 1.95-.3c1.55 0 2.95.59 3.94 1.66a5.8 5.8 0 0 1 .8 7 5.3 5.3 0 0 1 1.78 2.82c.24.9.48 2.8-.8 4.74a5.22 5.22 0 0 1 .37 5.02c-1.02 2.32-3.57 4.14-8.51 6.1-3.08 1.22-5.9 2-5.92 2.01a44.33 44.33 0 0 1-10.93 1.6c-5.86 0-10.05-1.8-12.46-5.34-3.88-5.69-3.33-10.9 1.7-15.92 2.78-2.78 4.63-6.87 5.01-7.77.78-2.66 2.83-5.62 6.24-5.62a5.7 5.7 0 0 1 4.6 2.46c1-1.26 1.98-2.25 2.87-2.82A7.4 7.4 0 0 1 77.4 48Zm0 4c-.51 0-1.13.22-1.82.65-2.13 1.36-6.25 8.43-7.76 11.18a2.43 2.43 0 0 1-2.14 1.31c-1.54 0-2.75-1.53-.14-3.48 3.91-2.93 2.54-7.72.67-8.01a1.54 1.54 0 0 0-.24-.02c-1.7 0-2.45 2.93-2.45 2.93s-2.2 5.52-5.97 9.3c-3.78 3.77-3.98 6.8-1.22 10.83 1.87 2.75 5.47 3.58 9.15 3.58 3.82 0 7.73-.9 9.93-1.46.1-.03 13.45-3.8 11.76-7-.29-.54-.75-.76-1.34-.76-2.38 0-6.71 3.54-8.57 3.54-.42 0-.71-.17-.83-.6-.8-2.85 12.05-4.05 10.97-8.17-.19-.73-.7-1.02-1.44-1.02-3.14 0-10.2 5.53-11.68 5.53-.1 0-.19-.03-.23-.1-.74-1.2-.34-2.04 4.88-5.2 5.23-3.16 8.9-5.06 6.8-7.33-.23-.26-.57-.38-.98-.38-3.18 0-10.67 6.82-10.67 6.82s-2.02 2.1-3.24 2.1a.74.74 0 0 1-.68-.38c-.87-1.46 8.05-8.22 8.55-11.01.34-1.9-.24-2.85-1.31-2.85Z",
+          "fill": "#FF9D0B"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M56.33 76.69c-2.75-4.04-2.56-7.07 1.22-10.84 3.77-3.77 5.97-9.3 5.97-9.3s.82-3.2 2.7-2.9c1.86.3 3.23 5.08-.68 8.01-3.92 2.93.78 4.92 2.28 2.17 1.51-2.75 5.63-9.82 7.76-11.18 2.13-1.35 3.64-.6 3.13 2.2-.5 2.79-9.42 9.55-8.55 11 .86 1.47 3.92-1.71 3.92-1.71s9.58-8.71 11.66-6.44c2.08 2.27-1.58 4.17-6.8 7.33-5.23 3.16-5.63 4-4.9 5.2.75 1.2 12.28-8.53 13.36-4.4 1.08 4.11-11.76 5.3-10.97 8.15.8 2.85 9.05-5.38 10.74-2.18 1.69 3.21-11.65 6.98-11.76 7.01-4.31 1.12-15.26 3.49-19.08-2.12Z",
+          "fill": "#FFD21E"
+        }
+      ]
+    ]
+  },
+  "xiaomi": {
+    "kind": "svg",
+    "viewBox": "13 13 486 486",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M499.00 256.00C499.00 268.35 498.88 283.10 498.64 293.05C498.40 302.99 498.04 308.72 497.56 315.67C497.09 322.61 496.49 328.72 495.77 334.73C495.05 340.73 494.22 346.28 493.26 351.67C492.30 357.06 491.23 362.15 490.03 367.09C488.84 372.03 487.52 376.73 486.09 381.29C484.65 385.85 483.10 390.21 481.43 394.44C479.75 398.67 477.96 402.73 476.05 406.66C474.14 410.59 472.11 414.37 469.96 418.02C467.81 421.67 465.54 425.18 463.14 428.56C460.75 431.95 458.24 435.20 455.61 438.33C452.97 441.46 450.22 444.46 447.34 447.34C444.46 450.22 441.46 452.97 438.33 455.61C435.20 458.24 431.95 460.75 428.56 463.14C425.18 465.54 421.67 467.81 418.02 469.96C414.37 472.11 410.59 474.14 406.66 476.05C402.73 477.96 398.67 479.75 394.44 481.43C390.21 483.10 385.85 484.65 381.29 486.09C376.73 487.52 372.03 488.84 367.09 490.03C362.15 491.23 357.06 492.30 351.67 493.26C346.28 494.22 340.73 495.05 334.73 495.77C328.72 496.49 322.61 497.09 315.67 497.56C308.72 498.04 302.99 498.40 293.05 498.64C283.10 498.88 268.35 499.00 256.00 499.00C243.65 499.00 228.90 498.88 218.95 498.64C209.01 498.40 203.28 498.04 196.33 497.56C189.39 497.09 183.28 496.49 177.27 495.77C171.27 495.05 165.72 494.22 160.33 493.26C154.94 492.30 149.85 491.23 144.91 490.03C139.97 488.84 135.27 487.52 130.71 486.09C126.15 484.65 121.79 483.10 117.56 481.43C113.33 479.75 109.27 477.96 105.34 476.05C101.41 474.14 97.63 472.11 93.98 469.96C90.33 467.81 86.82 465.54 83.44 463.14C80.05 460.75 76.80 458.24 73.67 455.61C70.54 452.97 67.54 450.22 64.66 447.34C61.78 444.46 59.03 441.46 56.39 438.33C53.76 435.20 51.25 431.95 48.86 428.56C46.46 425.18 44.19 421.67 42.04 418.02C39.89 414.37 37.86 410.59 35.95 406.66C34.04 402.73 32.25 398.67 30.57 394.44C28.90 390.21 27.35 385.85 25.91 381.29C24.48 376.73 23.16 372.03 21.97 367.09C20.77 362.15 19.70 357.06 18.74 351.67C17.78 346.28 16.95 340.73 16.23 334.73C15.51 328.72 14.91 322.61 14.44 315.67C13.96 308.72 13.60 302.99 13.36 293.05C13.12 283.10 13.00 268.35 13.00 256.00C13.00 243.65 13.12 228.90 13.36 218.95C13.60 209.01 13.96 203.28 14.44 196.33C14.91 189.39 15.51 183.28 16.23 177.27C16.95 171.27 17.78 165.72 18.74 160.33C19.70 154.94 20.77 149.85 21.97 144.91C23.16 139.97 24.48 135.27 25.91 130.71C27.35 126.15 28.90 121.79 30.57 117.56C32.25 113.33 34.04 109.27 35.95 105.34C37.86 101.41 39.89 97.63 42.04 93.98C44.19 90.33 46.46 86.82 48.86 83.44C51.25 80.05 53.76 76.80 56.39 73.67C59.03 70.54 61.78 67.54 64.66 64.66C67.54 61.78 70.54 59.03 73.67 56.39C76.80 53.76 80.05 51.25 83.44 48.86C86.82 46.46 90.33 44.19 93.98 42.04C97.63 39.89 101.41 37.86 105.34 35.95C109.27 34.04 113.33 32.25 117.56 30.57C121.79 28.90 126.15 27.35 130.71 25.91C135.27 24.48 139.97 23.16 144.91 21.97C149.85 20.77 154.94 19.70 160.33 18.74C165.72 17.78 171.27 16.95 177.27 16.23C183.28 15.51 189.39 14.91 196.33 14.44C203.28 13.96 209.01 13.60 218.95 13.36C228.90 13.12 243.65 13.00 256.00 13.00C268.35 13.00 283.10 13.12 293.05 13.36C302.99 13.60 308.72 13.96 315.67 14.44C322.61 14.91 328.72 15.51 334.73 16.23C340.73 16.95 346.28 17.78 351.67 18.74C357.06 19.70 362.15 20.77 367.09 21.97C372.03 23.16 376.73 24.48 381.29 25.91C385.85 27.35 390.21 28.90 394.44 30.57C398.67 32.25 402.73 34.04 406.66 35.95C410.59 37.86 414.37 39.89 418.02 42.04C421.67 44.19 425.18 46.46 428.56 48.86C431.95 51.25 435.20 53.76 438.33 56.39C441.46 59.03 444.46 61.78 447.34 64.66C450.22 67.54 452.97 70.54 455.61 73.67C458.24 76.80 460.75 80.05 463.14 83.44C465.54 86.82 467.81 90.33 469.96 93.98C472.11 97.63 474.14 101.41 476.05 105.34C477.96 109.27 479.75 113.33 481.43 117.56C483.10 121.79 484.65 126.15 486.09 130.71C487.52 135.27 488.84 139.97 490.03 144.91C491.23 149.85 492.30 154.94 493.26 160.33C494.22 165.72 495.05 171.27 495.77 177.27C496.49 183.28 497.09 189.39 497.56 196.33C498.04 203.28 498.40 209.01 498.64 218.95C498.88 228.90 499.00 243.65 499.00 256.00Z",
+          "fill": "#FF6900"
+        }
+      ],
+      [
+        "g",
+        {
+          "transform": "translate(255 256.5) scale(0.98) translate(-256 -256) scale(9.67553)"
+        },
+        [
+          "g",
+          {
+            "transform": "translate(-9.6659 -106.33)"
+          },
+          [
+            "g",
+            {
+              "transform": "matrix(.35278 0 0 -.35278 -186.45 261.78)"
+            },
+            [
+              "g",
+              {
+                "transform": "matrix(1.4354 0 0 1.4355 -242.08 -126.56)",
+                "fill": "#FFFFFF"
+              },
+              [
+                "path",
+                {
+                  "d": "m637.87 362.27h-8.221c-0.352 0-0.637-0.28-0.637-0.625v-37.509c0-0.342 0.285-0.622 0.637-0.622h8.221c0.349 0 0.638 0.28 0.638 0.622v37.509c0 0.345-0.289 0.625-0.638 0.625"
+                }
+              ],
+              [
+                "path",
+                {
+                  "d": "m609.8 362.27h-31.315c-0.352 0-0.635-0.28-0.635-0.625v-37.509c0-0.342 0.283-0.622 0.635-0.622h8.223c0.35 0 0.64 0.28 0.64 0.622v29.439c0 0.34 0.283 0.622 0.635 0.622h17.713c4.981 0 6.395-3.815 6.395-6.276v-23.785c0-0.342 0.286-0.622 0.638-0.622h8.218c0.35 0 0.637 0.28 0.637 0.622v26.609c0 2.195-0.264 5.351-3.096 8.129-2.963 2.9-5.666 3.396-8.688 3.396"
+                }
+              ],
+              [
+                "path",
+                {
+                  "d": "m604.04 347.33h-8.633c-0.352 0-0.641-0.28-0.641-0.623v-22.574c0-0.341 0.289-0.621 0.641-0.621h8.633c0.349 0 0.635 0.28 0.635 0.621v22.574c0 0.343-0.286 0.623-0.635 0.623"
+                }
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]
+  },
+  "stepfun": {
+    "kind": "svg",
+    "viewBox": "-8.0458 -8.0515 100.5729 100.5729",
+    "nodes": [
+      [
+        "defs",
+        null,
+        [
+          "radialGradient",
+          {
+            "id": "r",
+            "cx": "25.5",
+            "cy": "102.67",
+            "fx": "25.5",
+            "fy": "102.67",
+            "r": "51.59",
+            "gradientTransform": "translate(-112.31 94.12) rotate(-75.81) scale(1 1.32)",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          [
+            "stop",
+            {
+              "offset": ".4",
+              "stopColor": "#3AA0F8"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": ".52",
+              "stopColor": "#38A1F6",
+              "stopOpacity": ".68"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": ".69",
+              "stopColor": "#37A3F5",
+              "stopOpacity": ".3"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": "1",
+              "stopColor": "#36A5F4",
+              "stopOpacity": "0"
+            }
+          ]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "l",
+            "x1": "25.05",
+            "y1": "3.65",
+            "x2": "59.41",
+            "y2": "80.82",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          [
+            "stop",
+            {
+              "offset": "0",
+              "stopColor": "#B2FF8B"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": ".3",
+              "stopColor": "#B2FF8B",
+              "stopOpacity": "0"
+            }
+          ]
+        ]
+      ],
+      [
+        "path",
+        {
+          "d": "m42.23,0C18.91,0,0,18.91,0,42.23s18.91,42.23,42.23,42.23,42.23-18.91,42.23-42.23S65.56,0,42.23,0Zm-11.35,69.03h-15.44v-15.44h15.44v15.44Zm19.07,0h-15.44v-15.44h15.44v15.44Zm0-19.08h-15.44v-15.44h15.44v15.44Zm0-19.07h-15.44v-15.44h15.44v15.44Zm19.07,0h-15.44v-15.44h15.44v15.44Z",
+          "fill": "#00F5E6"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "m47.24.3C24.08-2.46,3.07,14.07.3,37.23c-2.76,23.16,13.77,44.17,36.92,46.94,23.16,2.76,44.17-13.77,46.94-36.92C86.93,24.08,70.4,3.07,47.24.3Zm-16.36,68.73h-15.44v-15.44h15.44v15.44Zm19.07,0h-15.44v-15.44h15.44v15.44Zm0-19.08h-15.44v-15.44h15.44v15.44Zm0-19.07h-15.44v-15.44h15.44v15.44Zm19.07,0h-15.44v-15.44h15.44v15.44Z",
+          "fill": "url(#r)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "m47.24.3C24.08-2.46,3.07,14.07.3,37.23c-2.76,23.16,13.77,44.17,36.92,46.94,23.16,2.76,44.17-13.77,46.94-36.92C86.93,24.08,70.4,3.07,47.24.3Zm-16.36,68.73h-15.44v-15.44h15.44v15.44Zm19.07,0h-15.44v-15.44h15.44v15.44Zm0-19.08h-15.44v-15.44h15.44v15.44Zm0-19.07h-15.44v-15.44h15.44v15.44Zm19.07,0h-15.44v-15.44h15.44v15.44Z",
+          "fill": "url(#l)"
+        }
+      ]
+    ]
+  },
+  "hunyuan": {
+    "kind": "svg",
+    "viewBox": "0.2288 0 30 30",
+    "nodes": [
+      [
+        "defs",
+        null,
+        [
+          "clipPath",
+          {
+            "id": "c"
+          },
+          [
+            "path",
+            {
+              "d": "M15.2326 30C23.4642 30 30.1372 23.2843 30.1372 15C30.1372 6.71573 23.4642 0 15.2326 0C7.00111 0 0.328125 6.71573 0.328125 15C0.328125 23.2843 7.00111 30 15.2326 30Z"
+            }
+          ]
+        ]
+      ],
+      [
+        "path",
+        {
+          "d": "M15.2287 30C23.4603 30 30.1333 23.2843 30.1333 15C30.1333 6.71573 23.4603 0 15.2287 0C6.9972 0 0.324219 6.71573 0.324219 15C0.324219 23.2843 6.9972 30 15.2287 30Z",
+          "fill": "#B3DDF2"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M15.2318 29.9966C19.3467 29.9966 22.6824 26.6395 22.6824 22.4983C22.6824 18.3571 19.3467 15 15.2318 15C11.117 15 7.78125 18.3571 7.78125 22.4983C7.78125 26.6395 11.117 29.9966 15.2318 29.9966Z",
+          "fill": "#0053E0"
+        }
+      ],
+      [
+        "g",
+        {
+          "clipPath": "url(#c)"
+        },
+        [
+          "path",
+          {
+            "d": "M15.2324 30L30.137 30L30.137 1.14441e-05L15.2324 1.14441e-05L15.2324 30Z",
+            "fill": "#0053E0"
+          }
+        ]
+      ],
+      [
+        "path",
+        {
+          "d": "M15.2318 14.9966C19.3467 14.9966 22.6824 11.6395 22.6824 7.49831C22.6824 3.35711 19.3467 0 15.2318 0C11.117 0 7.78125 3.35711 7.78125 7.49831C7.78125 11.6395 11.117 14.9966 15.2318 14.9966Z",
+          "fill": "#B3DDF2"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M15.3712 0.00674309C18.5069 0.0842886 21.0228 2.66015 21.0228 5.83277C21.0228 8.50977 19.2271 10.8328 16.6007 11.5037C16.6007 11.5037 16.6241 11.5003 16.6576 11.4936C14.4097 11.9757 12.7246 13.9852 12.7246 16.3924C12.7246 19.1605 14.9524 21.4026 17.7028 21.4026C18.4164 21.4026 19.3879 21.234 20.001 20.9609C23.9675 19.3493 26.47 15.4552 26.47 10.8867C26.47 4.87188 21.6258 0 15.6559 0C15.5588 0 15.465 0.00337154 15.3712 0.00674309ZM16.9491 11.443C16.9491 11.443 16.9591 11.443 16.9625 11.443C16.9591 11.443 16.9524 11.443 16.9491 11.443Z",
+          "fill": "#2AB9FF"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M4.20222 18.9028C4.20222 15.8718 5.4116 13.124 7.36805 11.1213V11.1145C7.87726 10.5549 8.19217 9.81313 8.19217 8.99384C8.19217 7.2575 6.79518 5.85156 5.06989 5.85156C3.87056 5.85156 2.82868 6.53599 2.30607 7.53733C1.04979 9.73558 0.326172 12.2811 0.326172 15.0019C0.326172 23.0936 6.69468 29.685 14.6645 29.9884C8.83873 29.6917 4.20222 24.8435 4.20222 18.9028ZM2.16537 7.84752C2.15532 7.87112 2.14862 7.89135 2.14192 7.91495C2.14862 7.89135 2.15867 7.87112 2.16537 7.84752Z",
+          "fill": "#0053E0"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M14.668 29.9844C14.8556 29.9945 15.0465 29.9979 15.2341 29.9979C15.0432 29.9979 14.8556 29.9911 14.668 29.9844Z",
+          "fill": "#0053E0"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M15.3756 0.0078125C18.5113 0.085358 21.0272 2.66122 21.0272 5.83384C21.0272 8.51084 19.2014 10.8372 16.6051 11.5048C14.6285 11.9667 13.1679 13.5344 12.8262 15.4023C12.8262 15.4023 13.8948 15.0044 15.2148 15.0044C15.2148 15.0044 15.2081 15.0044 15.2047 15.0044C15.2148 15.0044 15.2215 15.0044 15.2315 15.0044C19.3488 15.0044 22.6821 11.6464 22.6821 7.50612C22.6821 3.36587 19.4225 0.085358 15.3756 0.0078125Z",
+          "fill": "#ECECEE"
+        }
+      ]
+    ]
+  },
+  "tencent": {
+    "kind": "image",
+    "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAACxIAAAsSAdLdfvwAAALRSURBVFhHxdbPS1RRFAfwJ/RDWykRogxC5DYRjEJqFS0l3RQFLooWWSNvU9Re7Z8omha3zF01i4iCKIfg1SIXtsh8NVL20xEKYUqZ8fQ9vnP1zps7vZlRXl/4bO4959zrzHuqQ0T/lXUxTtbFOFkX41RbXGqCc3APvkABivANHgDv7ZLqLY5Lg/AVKMIPOCtdWxCXtkNKhof9gXxoTbsJ22TKJuLSLWMoew8XISEVXJOAJHwAszYlFXXGpdOhgTegUXbLw3vlFx6U3Rrj0g7gB00Pui47/45LDWBegh/QnbJbQ4KHTg/5CE2yE53gbcnCW3gGh2Wnhrh0F/QFLstq9eFPoq54fheMOuPfX8IbJ5V77Tz8dA1r7VIRHUXtcAXuw3NIwyh0SYUlnt8CE0AVrMAIVH61FF5ZRSOwAlTBBLRIh8Tz22AGbAeHPYXd0rkRhd+Aih7JIVFmoC1o9PwGyMhwtgq3oQ+64RRMgnmJWdgXDEAU7YFXMlybhJPQDX2gYBX0fgbwnHj+gDG4AP0ydiPBJS9BEXTt1NpecPi0DNWuQvlDqKgfClLDBnh42hg6JqX28OU8Pw/z0IkBCZg1BhbhjFTbo2jMqE/z0EXQF+iQssrx/B7gw/eCbwzjB++EVFWOog6jZ5EH6sOXpSQ6ivgC88YgPvy47EZH0fJ6Lw5eMi7RLCWVo2g/fF4foPDXUNEx2Y2Oomajd4kvYL4BQ1JmT3D4QskARUdlt7ooGjL6M3yBYeMCOeiU0tIoOgQ/jeZfa2u1JPjqctLPhvkCjTAnF2ALkIRWaePGI8AH6kb+FA7KbnQUtUJS+vSMOZA/7Z7fC/x66UtoeedFdtq5U+TvWTcyfoj406hGuJfxWm9wuI7nH4CscTjh8HfOeOF3qHmzstAjp4YSfB3n4QkOn7L85PXij/4xXIDSf05s/6vHyboYJ+tinKyLcbIuxoecv7DBAQ5CFeaJAAAAAElFTkSuQmCC"
+  },
+  "yi": {
+    "kind": "svg",
+    "viewBox": "88 96 424 424",
+    "nodes": [
+      [
+        "rect",
+        {
+          "x": "409.733",
+          "y": "340.032",
+          "width": "42.3862",
+          "height": "151.648",
+          "rx": "21.1931",
+          "fill": "currentColor"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M422.005 133.354C413.089 125.771 399.714 126.851 392.131 135.768L273.699 275.021C270.643 278.614 268.994 282.932 268.698 287.302C268.532 288.371 268.446 289.466 268.446 290.581V468.603C268.446 480.308 277.934 489.796 289.639 489.796C301.344 489.796 310.832 480.308 310.832 468.603V296.784L424.419 163.228C432.002 154.312 430.921 140.937 422.005 133.354Z",
+          "fillRule": "evenodd",
+          "clipRule": "evenodd",
+          "fill": "currentColor"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "113.972",
+          "y": "134.25",
+          "width": "42.3862",
+          "height": "174.745",
+          "rx": "21.1931",
+          "transform": "rotate(-39.3441 113.972 134.25)",
+          "fill": "currentColor"
+        }
+      ],
+      [
+        "circle",
+        {
+          "cx": "460.126",
+          "cy": "279.278",
+          "r": "25.9027",
+          "fill": "#00DD20"
+        }
+      ]
+    ]
+  },
+  "cerebras": {
+    "kind": "image",
+    "src": "data:image/png;base64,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",
+    "darkSrc": "data:image/png;base64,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"
+  },
+  "lmstudio": {
+    "kind": "svg",
+    "viewBox": "0 0 512 512",
+    "nodes": [
+      [
+        "defs",
+        null,
+        [
+          "linearGradient",
+          {
+            "id": "g",
+            "x1": "-219.792",
+            "y1": "229.426",
+            "x2": "239.06",
+            "y2": "702.601",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          [
+            "stop",
+            {
+              "stopColor": "#6E7EF3"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": "1",
+              "stopColor": "#4F13BE"
+            }
+          ]
+        ]
+      ],
+      [
+        "path",
+        {
+          "d": "M0 179.2C0 116.474 0 85.1112 12.2073 61.1531C22.9451 40.0789 40.0789 22.9451 61.1531 12.2073C85.1112 0 116.474 0 179.2 0H332.8C395.526 0 426.889 0 450.847 12.2073C471.921 22.9451 489.055 40.0789 499.793 61.1531C512 85.1112 512 116.474 512 179.2V332.8C512 395.526 512 426.889 499.793 450.847C489.055 471.921 471.921 489.055 450.847 499.793C426.889 512 395.526 512 332.8 512H179.2C116.474 512 85.1112 512 61.1531 499.793C40.0789 489.055 22.9451 471.921 12.2073 450.847C0 426.889 0 395.526 0 332.8V179.2Z",
+          "fill": "url(#g)"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "128",
+          "y": "84",
+          "width": "224",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF",
+          "opacity": "0.25"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "64",
+          "y": "84",
+          "width": "224",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "224",
+          "y": "144",
+          "width": "224",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF",
+          "opacity": "0.25"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "160",
+          "y": "144",
+          "width": "224",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "168",
+          "y": "204",
+          "width": "224",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF",
+          "opacity": "0.25"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "104",
+          "y": "204",
+          "width": "224",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "112",
+          "y": "264",
+          "width": "224",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF",
+          "opacity": "0.25"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "48",
+          "y": "264",
+          "width": "224",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "176",
+          "y": "324",
+          "width": "224",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF",
+          "opacity": "0.25"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "112",
+          "y": "324",
+          "width": "224",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "304",
+          "y": "384",
+          "width": "152",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF",
+          "opacity": "0.25"
+        }
+      ],
+      [
+        "rect",
+        {
+          "x": "240",
+          "y": "384",
+          "width": "152",
+          "height": "44",
+          "rx": "22",
+          "fill": "#FFFFFF"
+        }
+      ]
+    ]
+  },
+  "azure": {
+    "kind": "svg",
+    "viewBox": "0 0 18 18",
+    "nodes": [
+      [
+        "defs",
+        null,
+        [
+          "linearGradient",
+          {
+            "id": "g1",
+            "x1": "10.91",
+            "y1": "13.66",
+            "x2": "13.62",
+            "y2": "13.66",
+            "gradientTransform": "translate(0 20) scale(1 -1)",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          [
+            "stop",
+            {
+              "offset": "0",
+              "stopColor": "#302EC9"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": ".25",
+              "stopColor": "#0A0B7E"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": ".61",
+              "stopColor": "#282AC4"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": ".85",
+              "stopColor": "#A7A6F7"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": "1",
+              "stopColor": "#FFFFFF"
+            }
+          ]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "g2",
+            "x1": "12.26",
+            "y1": "8.32",
+            "x2": "12.26",
+            "y2": "18.23",
+            "gradientTransform": "translate(0 20) scale(1 -1)",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          [
+            "stop",
+            {
+              "offset": ".02",
+              "stopColor": "#201BA6"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": ".64",
+              "stopColor": "#2D29C7"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": "1",
+              "stopColor": "#201BA6"
+            }
+          ]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "g3",
+            "x1": "14.19",
+            "y1": "8.27",
+            "x2": "14.19",
+            "y2": "14.47",
+            "gradientTransform": "translate(0 20) scale(1 -1)",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          [
+            "stop",
+            {
+              "offset": "0",
+              "stopColor": "#3530C3"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": ".5",
+              "stopColor": "#6D71D1"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": "1",
+              "stopColor": "#E3E4FF"
+            }
+          ]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "g4",
+            "x1": "6.51",
+            "y1": "3",
+            "x2": "6.51",
+            "y2": "19.15",
+            "gradientTransform": "translate(0 20) scale(1 -1)",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          [
+            "stop",
+            {
+              "offset": "0",
+              "stopColor": "#302EC9"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": ".45",
+              "stopColor": "#302EC9"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": ".95",
+              "stopColor": "#CACAFB"
+            }
+          ],
+          [
+            "stop",
+            {
+              "offset": "1",
+              "stopColor": "#7F7EAF"
+            }
+          ]
+        ]
+      ],
+      [
+        "path",
+        {
+          "d": "M11.96,11.68s.07-.1.07-.24v-3.87c0-.85.66-1.76,1.59-2.03-.06-.19-.64-2.11-.81-2.65-.17-.56-.67-1.9-1.29-1.9,0,0,0,0-.01,0h0s-.09.05-.13.13c-.32.58-.46,3.02-.46,4.84v2.26c.27.97.91,3.22.96,3.35,0,0,.05.1.09.1h0Z",
+          "fill": "url(#g1)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M11.96,11.68s.07-.1.07-.24v-3.87c0-.85.66-1.76,1.59-2.03-.06-.19-.64-2.11-.81-2.65-.17-.56-.67-1.9-1.29-1.9,0,0,0,0-.01,0h0s-.09.05-.13.13c-.32.58-.46,3.02-.46,4.84v2.26c.27.97.91,3.22.96,3.35,0,0,.05.1.09.1h0Z",
+          "fill": "url(#g2)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M16.01,5.46h-1.81c-1.21,0-2.17,1.09-2.17,2.11v3.87c0,.14-.04.24-.07.24s-.09-.1-.09-.1c0,0,.07.21.17.21h1.98c.62,0,2.48-.61,2.48-2.52v-3.25c0-.41-.24-.55-.49-.55Z",
+          "fill": "url(#g3)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M2.34,17h5.38c2.35,0,3.2-2.03,3.2-3.81v-7.23c0-2.08.19-4.97.61-4.97h-3.23c-.77,0-1.43.82-2.18,2.48-.75,1.66-4.36,11.87-4.52,12.36-.26.79-.02,1.16.74,1.16Z",
+          "fill": "url(#g4)"
+        }
+      ]
+    ]
+  },
+  "github": {
+    "kind": "agent-path",
+    "agent": "copilot-cli",
+    "fill": "currentColor"
+  },
+  "cloudflare": {
+    "kind": "svg",
+    "viewBox": "0 0 24 24",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268z",
+          "fill": "#F38020"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M19.2656 11.2813c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727",
+          "fill": "#FAAE40"
+        }
+      ]
+    ]
+  },
+  "vercel": {
+    "kind": "svg",
+    "viewBox": "0 0 24 24",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "m12 1.608 12 20.784H0Z",
+          "fill": "currentColor"
+        }
+      ]
+    ]
+  },
+  "devin": {
+    "kind": "svg",
+    "viewBox": "-19.4123 -10.9524 136.9048 136.9048",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M0 38.6518V14.8349C7.06768e-06 13.7882 0.545676 12.821 1.43146 12.2977L21.5811 0.392519C22.4669 -0.13084 23.5583 -0.13084 24.444 0.392519L44.5937 12.2977C45.4795 12.821 46.0252 13.7882 46.0252 14.835V26.9983C46.1136 31.0401 48.201 34.9385 51.8723 37.1076C55.5435 39.2767 59.8863 39.1775 63.3509 37.2349L73.6442 31.1533C74.53 30.6299 75.6213 30.6299 76.5071 31.1533L96.6568 43.0584C97.5426 43.5818 98.0882 44.549 98.0882 45.5957V69.406C98.0882 70.4527 97.5426 71.4199 96.6568 71.9433L76.5071 83.8485C75.6213 84.3718 74.53 84.3718 73.6442 83.8485L63.4342 77.816C59.9562 75.8284 55.5738 75.7095 51.8732 77.8959C48.202 80.065 46.1146 83.9633 46.0262 88.005V100.165C46.0262 101.212 45.4805 102.179 44.5947 102.702L24.445 114.607C23.5592 115.131 22.4679 115.131 21.5821 114.607L1.43243 102.702C0.546645 102.179 0.000975341 101.212 0.000975341 100.165V76.3547C0.000982408 75.308 0.546652 74.3408 1.43244 73.8175L21.5821 61.9123C22.4679 61.3889 23.5592 61.3889 24.445 61.9123L34.7616 68.0077C38.2221 69.9367 42.5526 70.0305 46.215 67.8666C49.9155 65.6802 52.0061 61.7367 52.063 57.6605C51.9747 53.6187 49.8872 49.3025 46.216 47.1334C42.5447 44.9643 38.202 45.0635 34.7374 47.0061L24.3967 53.1502C23.5071 53.6788 22.4087 53.6783 21.5196 53.1489L1.42323 41.1841C0.542079 40.6595 -7.06754e-06 39.695 0 38.6518Z",
+          "fill": "currentColor"
+        }
+      ]
+    ]
+  },
+  "cursor": {
+    "kind": "agent-path",
+    "agent": "cursor-cli",
+    "fill": "currentColor"
+  },
+  "antigravity": {
+    "kind": "agent-image",
+    "agent": "antigravity",
+    "rounded": true
+  },
+  "opencode": {
+    "kind": "agent-path",
+    "agent": "opencode",
+    "fill": "currentColor"
+  },
+  "cline": {
+    "kind": "agent-path",
+    "agent": "cline",
+    "fill": "currentColor"
+  },
+  "windsurf": {
+    "kind": "svg",
+    "viewBox": "50.6636 47.8476 928.3048 928.3048",
+    "nodes": [
+      [
+        "path",
+        {
+          "d": "M897.246 286.869H889.819C850.735 286.808 819.017 318.46 819.017 357.539V515.589C819.017 547.15 792.93 572.716 761.882 572.716C743.436 572.716 725.02 563.433 714.093 547.85L552.673 317.304C539.28 298.16 517.486 286.747 493.895 286.747C457.094 286.747 423.976 318.034 423.976 356.657V515.619C423.976 547.181 398.103 572.746 366.842 572.746C348.335 572.746 329.949 563.463 319.021 547.881L138.395 289.882C134.316 284.038 125.154 286.93 125.154 294.052V431.892C125.154 438.862 127.285 445.619 131.272 451.34L309.037 705.2C319.539 720.204 335.033 731.344 352.9 735.392C397.616 745.557 438.77 711.135 438.77 667.278V508.406C438.77 476.845 464.339 451.279 495.904 451.279H495.995C515.02 451.279 532.857 460.562 543.785 476.145L705.235 706.661C718.659 725.835 739.327 737.218 763.983 737.218C801.606 737.218 833.841 705.9 833.841 667.308V508.376C833.841 476.815 859.41 451.249 890.975 451.249H897.276C901.233 451.249 904.43 448.053 904.43 444.097V294.021C904.43 290.065 901.233 286.869 897.276 286.869H897.246Z",
+          "fill": "currentColor"
+        }
+      ]
+    ]
+  }
+};
+var PROVIDER_LOGO_IDS = Object.freeze(Object.keys(RAW_MARKS));
+function providerLogoSpec(id) {
+  if (typeof id !== "string" || !Object.hasOwn(RAW_MARKS, id)) return null;
+  const entry = RAW_MARKS[id];
+  if (entry.kind === "agent-path") {
+    const d = AGENT_LOGOS[entry.agent]?.d;
+    if (!d) return null;
+    return { kind: "svg", viewBox: "0 0 24 24", nodes: [["path", { d, fill: entry.fill }]] };
+  }
+  if (entry.kind === "agent-image") {
+    const src = AGENT_LOGOS[entry.agent]?.src;
+    if (!src) return null;
+    return { kind: "image", src, invertDark: false, rounded: entry.rounded === true };
+  }
+  return (
+    /** @type {ProviderLogoSpec} */
+    entry
+  );
+}
+var XML_ATTR = {
+  fillRule: "fill-rule",
+  clipRule: "clip-rule",
+  clipPath: "clip-path",
+  stopColor: "stop-color",
+  stopOpacity: "stop-opacity",
+  strokeWidth: "stroke-width",
+  strokeMiterlimit: "stroke-miterlimit"
+};
+var escapeXml = (value) => String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function nodeToXml(node, ink, prefix) {
+  const [tag, attrs, ...kids] = node;
+  let attrStr = "";
+  if (attrs) {
+    for (const [key, raw] of Object.entries(attrs)) {
+      if (raw === void 0 || raw === null) continue;
+      let value = String(raw);
+      if (key === "id" && prefix) value = prefix + value;
+      else if (prefix && value.startsWith("url(#") && value.endsWith(")")) value = `url(#${prefix}${value.slice(5)}`;
+      if (value === "currentColor") value = ink;
+      attrStr += ` ${XML_ATTR[key] ?? key}="${escapeXml(value)}"`;
+    }
+  }
+  if (kids.length === 0) return `<${tag}${attrStr}/>`;
+  return `<${tag}${attrStr}>${kids.map((child) => nodeToXml(child, ink, prefix)).join("")}</${tag}>`;
+}
+function providerSvgXml(id, { ink = "#141414", prefix = "" } = {}) {
+  const spec = providerLogoSpec(id);
+  if (!spec || spec.kind !== "svg") return null;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${escapeXml(spec.viewBox)}" fill="none">${spec.nodes.map((node) => nodeToXml(node, ink, prefix)).join("")}</svg>`;
+}
+
+// src/client/provider-logos.js
+var import_react92 = require("react");
+var defSeq = 0;
+function renderNode(node, prefix, key) {
+  const [tag, rawAttrs, ...kids] = node;
+  const props = { key };
+  if (rawAttrs) {
+    for (const [attr, raw] of Object.entries(rawAttrs)) {
+      if (raw === void 0 || raw === null) continue;
+      let value = raw;
+      if (attr === "id" && prefix) value = `${prefix}${raw}`;
+      else if (prefix && typeof raw === "string" && raw.startsWith("url(#") && raw.endsWith(")")) {
+        value = `url(#${prefix}${raw.slice(5)}`;
+      }
+      props[attr] = value;
+    }
+  }
+  if (kids.length === 0) return (0, import_react92.createElement)(tag, props);
+  return (0, import_react92.createElement)(tag, props, ...kids.map((child, index) => renderNode(child, prefix, index)));
+}
+function hasDefs(nodes) {
+  return nodes.some((node) => node[0] === "defs");
+}
+function renderMark(id, size) {
+  const spec = providerLogoSpec(id);
+  if (!spec) return null;
+  if (spec.kind === "image") {
+    const roundedClass = spec.rounded ? " bt-pv-logo-rounded" : "";
+    if (spec.darkSrc) {
+      return (0, import_react92.createElement)(
+        "span",
+        { className: "bt-pv-logo-dual", style: { width: size, height: size }, "aria-hidden": true },
+        (0, import_react92.createElement)("img", { src: spec.src, width: size, height: size, alt: "", className: `bt-pv-logo-img bt-pv-only-light${roundedClass}` }),
+        (0, import_react92.createElement)("img", { src: spec.darkSrc, width: size, height: size, alt: "", className: `bt-pv-logo-img bt-pv-only-dark${roundedClass}` })
+      );
+    }
+    const className = `bt-pv-logo-img${spec.invertDark ? " bt-pv-invert-dark" : ""}${roundedClass}`;
+    return (0, import_react92.createElement)("img", {
+      src: spec.src,
+      width: size,
+      height: size,
+      alt: "",
+      className,
+      "aria-hidden": true
+    });
+  }
+  const prefix = hasDefs(spec.nodes) ? `bt-pl-${++defSeq}-` : "";
+  return (0, import_react92.createElement)(
+    "svg",
+    { width: size, height: size, viewBox: spec.viewBox, fill: "none", "aria-hidden": true },
+    ...spec.nodes.map((node, index) => renderNode(node, prefix, index))
+  );
+}
+function ProviderLogo({ provider, providerName: providerName2, model: model2, name, prefer = "provider", size = 18 }) {
+  const id = matchProviderId({ provider, providerName: providerName2, model: model2, name, prefer });
+  if (id === null) return null;
+  return renderMark(id, size);
+}
+var PROVIDER_LOGO_CSS = `
+.bt-pv-logo-img{display:block;object-fit:contain;flex:none}
+.bt-pv-logo-rounded{border-radius:4px}
+.bt-pv-logo-dual{display:inline-flex;align-items:center;justify-content:center;flex:none}
+.bt-pv-only-dark{display:none}
+body[data-ds-dark-theme] .bt-pv-only-light{display:none}
+body[data-ds-dark-theme] .bt-pv-only-dark{display:block}
+body[data-ds-dark-theme] .bt-pv-invert-dark{filter:invert(1)}
+`;
+
+// src/client/delayed-loading.js
+var import_react93 = require("react");
+function DelayedLoading({ children }) {
+  const [ready, setReady] = (0, import_react93.useState)(false);
+  (0, import_react93.useEffect)(() => {
+    const timer3 = setTimeout(() => setReady(true), 150);
+    return () => clearTimeout(timer3);
+  }, []);
+  return ready ? children : null;
+}
+
+// src/client/usage-page.js
+var import_react94 = require("react");
+init_i18n();
+var HEAT_WEEKS = 53;
+var TOP_SERIES = 7;
+var RING_R = 42;
+var RING = 2 * Math.PI * RING_R;
+var rangeLabel = (id) => ({ "24h": t("24 hours"), "7d": t("7 days"), "30d": t("30 days"), "12w": t("12 weeks"), "12m": t("12 months") })[id];
+var unitLabel = (unit) => ({ hour: t("Per hour"), day: t("Per day"), week: t("Per week"), month: t("Per month") })[unit];
+var MODEL_INKS = ["deepseek", "tangerine", "green", "violet", "sky", "rose", "yellow", "cyan", "magenta", "brown"];
+var PARTS = [["output", 1], ["input", 0.6], ["cacheRead", 0.32]];
+var partLabel = (part) => ({ output: t("Output"), input: t("Input"), cacheRead: t("Cache hit") })[part];
+var soften = (paint, strength = 1) => {
+  const mix = (color) => `color-mix(in srgb, ${color} ${Math.round(88 * strength)}%, var(--bt-card))`;
+  return paint.startsWith("linear-gradient(") ? paint.replace(/#[0-9a-f]{6}/gi, mix) : mix(paint);
+};
+var numberCache = /* @__PURE__ */ new Map();
+var full = (count) => {
+  const locale = dateLocale();
+  let fmt2 = numberCache.get(locale);
+  if (!fmt2) {
+    fmt2 = new Intl.NumberFormat(locale);
+    numberCache.set(locale, fmt2);
+  }
+  return fmt2.format(Math.round(count));
+};
+var hitRate = (sum) => percent2(sum.cacheRead, sum.input + sum.cacheRead);
+var dateCache = /* @__PURE__ */ new Map();
+var dates = (options) => {
+  const locale = dateLocale();
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let fmt2 = dateCache.get(key);
+  if (!fmt2) {
+    fmt2 = new Intl.DateTimeFormat(locale, { timeZone: "UTC", ...options });
+    dateCache.set(key, fmt2);
+  }
+  return fmt2;
+};
+var hourText = (ms) => `${String(new Date(ms).getUTCHours()).padStart(2, "0")}:00`;
+var yearOf = (ms) => new Date(ms).getUTCFullYear();
+function spanText(from, to) {
+  const start = hourMs(from);
+  const end = hourMs(to);
+  const year = (/* @__PURE__ */ new Date()).getFullYear();
+  const format = dates(yearOf(start) !== year || yearOf(end) !== year ? { year: "numeric", month: "short", day: "numeric" } : { month: "short", day: "numeric" });
+  return from === to ? format.format(start) : `${format.format(start)} – ${format.format(end)}`;
+}
+var daysText = (count) => count === 1 ? t("1 day") : t("{count} days", { count });
+var lastText = (range) => range.from ? spanText(range.from, range.to) : t("Last {range}", { range: rangeLabel(range.id) });
+function compareText(range) {
+  if (!range.from) return t("Compared with the {range} before", { range: rangeLabel(range.id) });
+  return range.days === 1 ? t("Compared with the day before") : t("Compared with the {count} days before", { count: range.days });
+}
+function tickOf(range, bucket) {
+  if (range.unit === "hour") {
+    return range.days > 1 && new Date(bucket.start).getUTCHours() === 0 ? dates({ month: "numeric", day: "numeric" }).format(bucket.start) : hourText(bucket.start);
+  }
+  if (range.unit === "month") return dates({ month: "short" }).format(bucket.start);
+  return dates({ month: "numeric", day: "numeric" }).format(bucket.start);
+}
+function titleOf2(range, bucket) {
+  if (range.unit === "hour") return `${dates({ month: "short", day: "numeric" }).format(bucket.start)} ${hourText(bucket.start)}–${hourText(bucket.start + HOUR_MS)}`;
+  if (range.unit === "day") return dates({ month: "long", day: "numeric", weekday: "short" }).format(bucket.start);
+  if (range.unit === "week") return spanText(dayKey(bucket.start), dayKey((bucket.end ?? bucket.start + 7 * DAY_MS) - DAY_MS));
+  if (bucket.end && (new Date(bucket.start).getUTCDate() !== 1 || new Date(bucket.end).getUTCDate() !== 1)) return spanText(dayKey(bucket.start), dayKey(bucket.end - DAY_MS));
+  return dates({ year: "numeric", month: "long" }).format(bucket.start);
+}
+function useTween(value, rangeKey) {
+  const instant = reducedMotion() || typeof requestAnimationFrame !== "function";
+  const [shown, setShown] = (0, import_react94.useState)(() => instant ? value : 0);
+  const from = (0, import_react94.useRef)(instant ? value : 0);
+  const key = (0, import_react94.useRef)(rangeKey);
+  (0, import_react94.useLayoutEffect)(() => {
+    if (key.current !== rangeKey || reducedMotion() || typeof requestAnimationFrame !== "function" || from.current === value) {
+      key.current = rangeKey;
+      from.current = value;
+      setShown(value);
+      return void 0;
+    }
+    const begin = from.current;
+    const started = performance.now();
+    let active = true;
+    let frame3;
+    const step = (now3) => {
+      if (!active) return;
+      const progress = Math.min(1, Math.max(0, (now3 - started) / 650));
+      from.current = begin + (value - begin) * (1 - (1 - progress) ** 3);
+      setShown(from.current);
+      if (progress < 1) frame3 = requestAnimationFrame(step);
+    };
+    frame3 = requestAnimationFrame(step);
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame3);
+    };
+  }, [value, rangeKey]);
+  return shown;
+}
+var glyphBox = (size, icon2) => (0, import_react94.createElement)("span", { className: "bt-us-glyph", style: { width: size, height: size } }, (0, import_react94.createElement)(icon2));
+function ModelGlyph({ name, model: model2, provider, providerName: providerName2, paint, size }) {
+  const providerId = matchProviderId({ provider, providerName: providerName2, model: model2, name, prefer: "model" });
+  const logo = providerId ? (0, import_react94.createElement)(ProviderLogo, { provider, providerName: providerName2, model: model2, name, prefer: "model", size: Math.round(size * 0.62) }) : null;
+  const style = logo ? { width: size, height: size, background: "var(--bt-hover)", color: "var(--bt-ink)", boxShadow: "inset 0 0 0 .5px var(--bt-line-2)" } : { width: size, height: size, fontSize: Math.round(size * 0.42), background: `color-mix(in srgb, ${paint} 20%, var(--bt-card))`, color: `color-mix(in srgb, ${paint} 72%, var(--bt-ink))` };
+  return (0, import_react94.createElement)("span", {
+    className: "bt-us-model",
+    "data-provider": providerId ?? void 0,
+    "aria-hidden": true,
+    style
+  }, logo ?? (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase());
+}
+function ownerFace(owner, roster) {
+  if (owner.kind === "bot") {
+    const bot = roster.byId[owner.id] ?? { id: owner.id, name: owner.name };
+    const name = bot.name || owner.name || t("Deleted Bot");
+    const role = bot.role?.trim() ?? "";
+    return {
+      kind: "bot",
+      name,
+      sub: owner.deleted ? t("Deleted") : role.toLowerCase() === name.toLowerCase() ? "" : role,
+      paint: paintCss(colorOf(bot)),
+      stops: GRADIENTS[colorOf(bot)],
+      glyph: (size) => (0, import_react94.createElement)(BotAvatar, { bot, size, badge: false, live: false })
+    };
+  }
+  if (owner.kind === "room") {
+    const room2 = roster.roomsById[owner.id];
+    return {
+      kind: "room",
+      name: owner.name || t("Deleted group chat"),
+      sub: owner.deleted ? t("Deleted") : t("Group chat"),
+      paint: "var(--bt-us-rest)",
+      glyph: (size) => room2 ? (0, import_react94.createElement)(RoomAvatar, { room: room2, roster, size }) : glyphBox(size, ChatsIcon)
+    };
+  }
+  if (owner.kind === "agent") {
+    return {
+      kind: "agent",
+      name: owner.name || "DSH Agent",
+      sub: owner.deleted ? t("Deleted") : "",
+      paint: "var(--bt-us-rest)",
+      glyph: (size) => (0, import_react94.createElement)("span", { className: "bt-us-glyph bt-us-agent", style: { width: size, height: size } }, (0, import_react94.createElement)(import_dsh_client_ui_primitives.FishLogo, { size: Math.round(size * 0.56) }))
+    };
+  }
+  return { kind: "other", name: t("Other"), sub: "", paint: "var(--bt-us-rest)", glyph: (size) => glyphBox(size, ChatsIcon) };
+}
+function kindLabel(kind, botFocus) {
+  const labels2 = { chat: botFocus ? t("Own chat") : t("Conversations"), group: t("Group chats"), compaction: t("Compaction and handoff"), image: t("Image reading"), memory: t("Memory"), "session-title": t("Titles"), btw: t("Side chat"), side: t("Side chat"), other: t("Other") };
+  return labels2[kind] ?? kind;
+}
+function Tabs({ label, value, options, onChange, boxRef }) {
+  const names = options.map(([, text]) => text).join("\n");
+  const glide2 = useGlide(`${value}
+${names}`, { box: boxRef });
+  return (0, import_react94.createElement)(
+    "div",
+    { ref: glide2.box, className: "bt-us-tabs", role: "group", "aria-label": label },
+    (0, import_react94.createElement)("span", { ref: glide2.thumb, className: "bt-thumb", "aria-hidden": true }),
+    options.map(([id, text, icon2]) => (0, import_react94.createElement)("button", { key: id, type: "button", "aria-pressed": value === id, onClick: () => onChange(id) }, icon2 ? (0, import_react94.createElement)(icon2) : null, text))
+  );
+}
+function Stats({ range, total, previous }) {
+  const rangeKey = `${range.id}:${range.from ?? ""}:${range.to ?? ""}`;
+  const shown = useTween(total.total, rangeKey);
+  const change = previous > 0 ? Math.round((total.total - previous) / previous * 100) : null;
+  const cell = (label, value) => (0, import_react94.createElement)("div", { className: "bt-us-stat" }, (0, import_react94.createElement)("span", { className: "bt-us-stat-label" }, label), (0, import_react94.createElement)("span", { className: "bt-us-stat-value" }, value));
+  return (0, import_react94.createElement)(
+    "section",
+    { className: "bt-us-stats", style: { "--i": 0 } },
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-stat bt-us-stat-main" },
+      (0, import_react94.createElement)(
+        "div",
+        { className: "bt-us-stat-head" },
+        (0, import_react94.createElement)("span", { className: "bt-us-stat-label" }, lastText(range)),
+        change === null ? null : (0, import_react94.createElement)(
+          "span",
+          { className: "bt-us-delta", title: compareText(range) },
+          `${change >= 0 ? "↑" : "↓"} ${Math.abs(change)}%`
+        )
+      ),
+      (0, import_react94.createElement)("span", { className: "bt-us-stat-value" }, compact(shown), (0, import_react94.createElement)("small", null, t("tokens")))
+    ),
+    cell(t("Cache hit rate"), `${hitRate(total)}%`),
+    cell(t("Output"), compact(total.output)),
+    cell(t("Calls"), full(total.calls))
+  );
+}
+function niceTop(max) {
+  if (!(max > 0)) return 1;
+  const step = 10 ** Math.floor(Math.log10(max));
+  return [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((scale) => scale * step).find((value) => value >= max);
+}
+function Chart({ range, columns: columns2, series, tipSeries, by, onBy, onPick }) {
+  const [hover, setHover] = (0, import_react94.useState)(null);
+  const [hoverKey, setHoverKey] = (0, import_react94.useState)(null);
+  const top = niceTop(Math.max(0, ...columns2.map((column) => column.total)));
+  const count = columns2.length;
+  const narrowStride = range.stride * Math.ceil(count / range.stride / 5);
+  const fillOf = new Map(series.map((entry) => [entry.key, entry.fill]));
+  const tipOf = new Map(tipSeries.map((entry) => [entry.key, entry]));
+  const activeSeries = hoverKey && series.some((entry) => entry.key === hoverKey) ? hoverKey : null;
+  const tip = hover === null ? null : columns2[hover];
+  const tipRows = tip ? tip.tip.filter(([, value]) => value > 0).sort((a, b2) => b2[1] - a[1]) : [];
+  const showShare = tipRows.length > 1 && (tip?.total ?? 0) > 0;
+  const tipSide = hover !== null && hover >= count / 2 ? { right: `calc(${(count - hover) / count * 100}% + 8px)` } : { left: `calc(${(hover + 1) / count * 100}% + 8px)` };
+  return (0, import_react94.createElement)(
+    "section",
+    { className: "bt-us-card bt-us-chart", style: { "--i": 1 } },
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-card-head" },
+      (0, import_react94.createElement)("h3", null, t("Tokens over time"), (0, import_react94.createElement)("span", null, unitLabel(range.unit))),
+      onBy ? (0, import_react94.createElement)(Tabs, { label: t("Group usage by"), value: by, onChange: onBy, options: [["bot", t("By Bot")], ["model", t("By model")]] }) : null
+    ),
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-chart-body" },
+      (0, import_react94.createElement)(
+        "div",
+        {
+          className: "bt-us-plot",
+          "data-hover": hover === null ? void 0 : "",
+          "data-series-hover": activeSeries ? "" : void 0,
+          onMouseLeave: () => setHover(null)
+        },
+        [1, 0.5].map((level) => (0, import_react94.createElement)("div", { key: level, className: "bt-us-grid", style: { bottom: `${level * 100}%` } }, (0, import_react94.createElement)("span", null, compact(top * level)))),
+        (0, import_react94.createElement)("div", { className: "bt-us-grid bt-us-base", style: { bottom: 0 } }, (0, import_react94.createElement)("span", null, "0")),
+        (0, import_react94.createElement)(
+          "div",
+          { className: "bt-us-cols" },
+          columns2.map((column, at3) => (0, import_react94.createElement)("div", {
+            key: `${range.from ? `${range.from}~${range.to}` : range.id}:${column.key}`,
+            className: "bt-us-col",
+            "data-on": hover === at3 ? "" : void 0,
+            onMouseEnter: () => setHover(at3)
+          }, column.total > 0 ? (0, import_react94.createElement)(
+            "div",
+            { className: "bt-us-stack", style: { height: `${column.total / top * 100}%`, "--i": at3 } },
+            column.parts.map(([key, value]) => value > 0 ? (0, import_react94.createElement)("i", {
+              key,
+              "data-series": key,
+              "data-match": activeSeries === key ? "" : void 0,
+              style: { flexGrow: value, background: fillOf.get(key) }
+            }) : null)
+          ) : (0, import_react94.createElement)("div", { className: "bt-us-stub" })))
+        ),
+        tip ? (0, import_react94.createElement)(
+          "div",
+          { className: "bt-us-tip", style: tipSide },
+          (0, import_react94.createElement)("div", { className: "bt-us-tip-title" }, tip.title),
+          (0, import_react94.createElement)("div", { className: "bt-us-tip-total" }, t("{count} tokens", { count: full(tip.total) })),
+          tipRows.map(([key, value]) => (0, import_react94.createElement)(
+            "div",
+            { key, className: "bt-us-tip-row" },
+            (0, import_react94.createElement)("i", { className: "bt-us-dot", style: { background: tipOf.get(key)?.fill } }),
+            (0, import_react94.createElement)("span", null, tipOf.get(key)?.name),
+            (0, import_react94.createElement)("b", null, compact(value)),
+            showShare ? (0, import_react94.createElement)("small", { className: "bt-us-tip-share" }, `${percent2(value, tip.total)}%`) : null
+          ))
+        ) : null
+      ),
+      (0, import_react94.createElement)(
+        "div",
+        { className: "bt-us-ticks", "aria-hidden": true },
+        // A preset counts its labels back from now; a picked span forward from its first day.
+        columns2.map((column, at3) => {
+          const offset = range.from ? at3 : count - 1 - at3;
+          return (0, import_react94.createElement)("span", {
+            key: column.key,
+            "data-now": at3 === count - 1 && range.ends !== false ? "" : void 0,
+            "data-skip-narrow": offset % narrowStride ? "" : void 0
+          }, offset % range.stride === 0 ? column.tick : "");
+        })
+      )
+    ),
+    series.length > 1 || series[0]?.pick ? (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-legend", onMouseLeave: () => setHoverKey(null) },
+      series.map((entry) => (0, import_react94.createElement)(entry.pick ? "button" : "span", {
+        key: entry.key,
+        className: "bt-us-key",
+        "data-series": entry.key,
+        "data-on": activeSeries === entry.key ? "" : void 0,
+        "data-dim": activeSeries && activeSeries !== entry.key ? "" : void 0,
+        onMouseEnter: () => setHoverKey(entry.key),
+        onMouseLeave: () => setHoverKey((prev) => prev === entry.key ? null : prev),
+        ...entry.pick ? {
+          type: "button",
+          onClick: () => onPick(entry.pick),
+          onFocus: () => setHoverKey(entry.key),
+          onBlur: () => setHoverKey((prev) => prev === entry.key ? null : prev)
+        } : {}
+      }, (0, import_react94.createElement)("i", { className: "bt-us-dot", style: { background: entry.fill } }), entry.name))
+    ) : null
+  );
+}
+var capitalize2 = (name) => name.slice(0, 1).toUpperCase() + name.slice(1);
+function ModelColorSwatches({ value, defaultInk, onPick }) {
+  const customHex = isHex(value) ? value : null;
+  const pickerHex = customHex ?? (INKS[value]?.[0] ?? INKS[defaultInk]?.[0] ?? INKS.deepseek[0]);
+  return (0, import_react94.createElement)(
+    "div",
+    { className: "bt-us-swatches", role: "group", "aria-label": t("Model colors") },
+    (0, import_react94.createElement)("button", {
+      type: "button",
+      className: "bt-swatch bt-swatch-default bt-us-swatch",
+      title: t("Default"),
+      "aria-label": t("Default"),
+      "aria-pressed": !value,
+      onClick: () => onPick(null)
+    }),
+    MODEL_INKS.map((ink) => (0, import_react94.createElement)("button", {
+      key: ink,
+      type: "button",
+      className: "bt-swatch bt-us-swatch",
+      title: t(capitalize2(ink)),
+      "aria-label": t(capitalize2(ink)),
+      "aria-pressed": value === ink,
+      style: { background: `var(--bt-ink-${ink})` },
+      onClick: () => onPick(ink)
+    })),
+    (0, import_react94.createElement)(
+      "label",
+      { className: "bt-swatch bt-swatch-custom bt-us-swatch", title: t("Custom color"), "data-on": Boolean(customHex) },
+      (0, import_react94.createElement)("input", {
+        type: "color",
+        value: pickerHex,
+        "aria-label": t("Custom color"),
+        onChange: (event) => onPick(event.target.value, { debounce: true })
+      })
+    )
+  );
+}
+function Row2({ kind, glyph, name, sub: sub2, sum, whole: whole2, fill: fill2, index, onClick, extra }) {
+  const width = whole2 > 0 ? Math.max(sum.total > 0 ? 2 : 0, sum.total / whole2 * 100) : 0;
+  return (0, import_react94.createElement)(
+    onClick ? "button" : "div",
+    {
+      className: extra ? "bt-us-row bt-us-row-edit" : "bt-us-row",
+      "data-kind": kind,
+      style: { "--i": index },
+      title: extra ? void 0 : t("{tokens} tokens · {calls} calls", { tokens: full(sum.total), calls: full(sum.calls) }),
+      ...onClick ? { type: "button", onClick } : {}
+    },
+    glyph ? (0, import_react94.createElement)("span", { className: "bt-us-row-glyph" }, glyph) : null,
+    (0, import_react94.createElement)(
+      "span",
+      { className: "bt-us-row-body" },
+      (0, import_react94.createElement)(
+        "span",
+        { className: "bt-us-row-line" },
+        (0, import_react94.createElement)("span", { className: "bt-us-row-name" }, name),
+        sub2 ? (0, import_react94.createElement)("span", { className: "bt-us-row-sub" }, sub2) : null
+      ),
+      (0, import_react94.createElement)("span", { className: "bt-us-track" }, (0, import_react94.createElement)("span", { style: { width: `${width}%`, background: fill2 } })),
+      extra ?? null
+    ),
+    (0, import_react94.createElement)("span", { className: "bt-us-row-num" }, (0, import_react94.createElement)("b", null, compact(sum.total)), (0, import_react94.createElement)("small", null, `${percent2(sum.total, whole2)}%`))
+  );
+}
+function ListCard({ title, count, aside, index, children }) {
+  return (0, import_react94.createElement)(
+    "section",
+    { className: "bt-us-card", style: { "--i": index } },
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-card-head" },
+      (0, import_react94.createElement)("h3", null, title, count === void 0 ? null : (0, import_react94.createElement)("span", null, count)),
+      aside ?? null
+    ),
+    (0, import_react94.createElement)("div", { className: "bt-us-rows" }, children)
+  );
+}
+function Profile({ face, share, range }) {
+  const arc = Math.max(0, Math.min(1, share)) * RING;
+  return (0, import_react94.createElement)(
+    "section",
+    { className: "bt-us-profile" },
+    (0, import_react94.createElement)(
+      "span",
+      { className: "bt-us-ring" },
+      (0, import_react94.createElement)(
+        "svg",
+        { viewBox: "0 0 96 96", "aria-hidden": true },
+        face.stops ? (0, import_react94.createElement)("defs", null, (0, import_react94.createElement)(
+          "linearGradient",
+          { id: "bt-us-ring-paint", x1: 0, y1: 1, x2: 1, y2: 0 },
+          face.stops.map(([offset, color]) => (0, import_react94.createElement)("stop", { key: offset, offset, stopColor: color }))
+        )) : null,
+        (0, import_react94.createElement)("circle", { className: "bt-us-ring-track", cx: 48, cy: 48, r: RING_R }),
+        arc > 0 ? (0, import_react94.createElement)("circle", { className: "bt-us-ring-arc", cx: 48, cy: 48, r: RING_R, style: { stroke: face.stops ? "url(#bt-us-ring-paint)" : face.paint, strokeDasharray: `${arc} ${RING}` } }) : null
+      ),
+      (0, import_react94.createElement)("span", { className: "bt-us-ring-face" }, face.glyph(64))
+    ),
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-profile-copy" },
+      (0, import_react94.createElement)("h3", null, face.name),
+      face.sub ? (0, import_react94.createElement)("span", { className: "bt-us-profile-sub" }, face.sub) : null,
+      (0, import_react94.createElement)("span", { className: "bt-us-profile-share" }, range.from ? t("{share}% of all usage from {span}", { share: percent2(share, 1), span: spanText(range.from, range.to) }) : t("{share}% of all usage in the last {range}", { share: percent2(share, 1), range: rangeLabel(range.id) }))
+    )
+  );
+}
+var monthOf = (ms) => Date.UTC(yearOf(ms), new Date(ms).getUTCMonth(), 1);
+var addMonths = (ms, count) => Date.UTC(yearOf(ms), new Date(ms).getUTCMonth() + count, 1);
+var YEAR_FIRST_LOCALES = /* @__PURE__ */ new Set(["zh", "zh-TW", "ja", "ko"]);
+function SpanPicker({ span, today, oldest, active, near, onPick, onClose }) {
+  const box = (0, import_react94.useRef)(null);
+  const todayMs = hourMs(today);
+  const thisMonth = monthOf(todayMs);
+  const thisYear = yearOf(todayMs);
+  const minYear = Math.min(yearOf(oldest), thisYear - 5);
+  const minMonth = Date.UTC(minYear, 0, 1);
+  const clampRight = (ms) => Math.min(thisMonth, Math.max(addMonths(minMonth, 1), ms));
+  const [right, setRight] = (0, import_react94.useState)(() => clampRight(monthOf(hourMs(span?.to ?? today))));
+  const [anchor, setAnchor] = (0, import_react94.useState)(null);
+  const [hover, setHover] = (0, import_react94.useState)(null);
+  (0, import_react94.useEffect)(() => {
+    const onDown = (event) => {
+      const inside = [box.current, near.current, ...ownedPopups([box.current].filter(Boolean))];
+      if (!inside.some((node) => node?.contains(event.target))) onClose();
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+    };
+  }, []);
+  useEscape(onClose, true, { priority: ESCAPE_PRIORITY.MENU });
+  const [low, high] = anchor ? [anchor, hover ?? anchor].sort() : span ? [span.from, span.to] : [null, null];
+  const press = (key) => {
+    if (!anchor) {
+      setAnchor(key);
+      return;
+    }
+    const [from, to] = [anchor, key].sort();
+    onPick(from, to);
+  };
+  const weekdays = (0, import_react94.useMemo)(() => Array.from({ length: 7 }, (_, at3) => dates({ weekday: "narrow" }).format(Date.UTC(2024, 0, 1 + at3))), []);
+  const years = (0, import_react94.useMemo)(() => Array.from({ length: thisYear - minYear + 1 }, (_, i) => minYear + i), [minYear, thisYear]);
+  const monthNames = (0, import_react94.useMemo)(() => Array.from({ length: 12 }, (_, m) => dates({ month: "short" }).format(Date.UTC(2024, m, 1))), []);
+  const yearFirst = YEAR_FIRST_LOCALES.has(language());
+  const pickYearMonth = (year, monthIndex, side2) => {
+    const target = Date.UTC(year, monthIndex, 1);
+    setRight(clampRight(side2 === "left" ? addMonths(target, 1) : target));
+  };
+  const month = (start, side2) => {
+    const startYear = yearOf(start);
+    const startMonth = new Date(start).getUTCMonth();
+    const length = new Date(addMonths(start, 1) - DAY_MS).getUTCDate();
+    const lead = (new Date(start).getUTCDay() + 6) % 7;
+    const cells = Array.from({ length: lead }, (_, at3) => (0, import_react94.createElement)("span", { key: `b${at3}` }));
+    for (let day = 1; day <= length; day += 1) {
+      const ms = start + (day - 1) * DAY_MS;
+      const key = dayKey(ms);
+      const weekday = (lead + day - 1) % 7;
+      const flag = (on2) => on2 ? "" : void 0;
+      cells.push((0, import_react94.createElement)("button", {
+        key,
+        type: "button",
+        className: "bt-us-day",
+        disabled: ms > todayMs,
+        "aria-label": dates({ year: "numeric", month: "long", day: "numeric", weekday: "short" }).format(ms),
+        "aria-pressed": key === low || key === high,
+        "data-in": flag(low !== null && key >= low && key <= high),
+        "data-start": flag(key === low),
+        "data-end": flag(key === high),
+        "data-l": flag(weekday === 0 || day === 1),
+        "data-r": flag(weekday === 6 || day === length),
+        "data-today": flag(key === today),
+        "data-has": flag(active.has(key)),
+        onMouseEnter: () => setHover(key),
+        onClick: () => press(key)
+      }, (0, import_react94.createElement)("b", null, day)));
+    }
+    const maxForSide = side2 === "left" ? addMonths(thisMonth, -1) : thisMonth;
+    const minForSide = side2 === "left" ? minMonth : addMonths(minMonth, 1);
+    const nav = side2 === "left" ? (0, import_react94.createElement)("button", { type: "button", className: "bt-us-month-nav", "data-side": "left", "aria-label": t("Previous month"), disabled: start <= minMonth, onClick: () => setRight(clampRight(addMonths(right, -1))) }, (0, import_react94.createElement)(ChevronLeftIcon)) : (0, import_react94.createElement)("button", { type: "button", className: "bt-us-month-nav", "data-side": "right", "aria-label": t("Next month"), disabled: start >= thisMonth, onClick: () => setRight(clampRight(addMonths(right, 1))) }, (0, import_react94.createElement)(ChevronRightIcon));
+    const monthSelect = (0, import_react94.createElement)(SelectMenu, {
+      key: "m",
+      variant: "compact",
+      "aria-label": t("Month"),
+      value: startMonth,
+      options: monthNames.map((label, m) => {
+        const candidate = Date.UTC(startYear, m, 1);
+        return { value: m, label, disabled: candidate > maxForSide || candidate < minForSide };
+      }),
+      onChange: (m) => pickYearMonth(startYear, m, side2)
+    });
+    const yearSelect = (0, import_react94.createElement)(SelectMenu, {
+      key: "y",
+      variant: "compact",
+      "aria-label": t("Year"),
+      value: startYear,
+      options: years.map((y) => ({ value: y, label: dates({ year: "numeric" }).format(Date.UTC(y, 0, 15)) })),
+      onChange: (y) => pickYearMonth(y, startMonth, side2)
+    });
+    return (0, import_react94.createElement)(
+      "div",
+      { key: start, className: "bt-us-month" },
+      (0, import_react94.createElement)(
+        "div",
+        { className: "bt-us-month-head" },
+        nav,
+        (0, import_react94.createElement)("div", { className: "bt-us-ym" }, yearFirst ? [yearSelect, monthSelect] : [monthSelect, yearSelect])
+      ),
+      (0, import_react94.createElement)("div", { className: "bt-us-weekdays", "aria-hidden": true }, weekdays.map((name, at3) => (0, import_react94.createElement)("span", { key: at3 }, name))),
+      (0, import_react94.createElement)("div", { className: "bt-us-days", onMouseLeave: () => setHover(null) }, cells)
+    );
+  };
+  const shortcuts = [
+    ["month", t("This month"), dayKey(thisMonth), today],
+    ["last", t("Last month"), dayKey(addMonths(thisMonth, -1)), dayKey(thisMonth - DAY_MS)],
+    ["year", t("This year"), `${today.slice(0, 4)}-01-01`, today]
+  ];
+  const count = low === null ? 0 : Math.round((hourMs(high) - hourMs(low)) / DAY_MS) + 1;
+  return (0, import_react94.createElement)(
+    Dialog,
+    { variant: "anchored", local: true, dismiss: "none", dialogRef: box, label: t("Custom range"), className: "bt-us-pick" },
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-pick-quick" },
+      shortcuts.map(([id, label, from, to]) => (0, import_react94.createElement)("button", {
+        key: id,
+        type: "button",
+        "aria-pressed": span?.from === from && span?.to === to,
+        onClick: () => onPick(from, to)
+      }, label))
+    ),
+    (0, import_react94.createElement)("div", { className: "bt-us-pick-months" }, month(addMonths(right, -1), "left"), month(right, "right")),
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-pick-foot", role: "status" },
+      (0, import_react94.createElement)("span", null, anchor ? t("Pick the last day") : t("Pick the first day")),
+      low === null ? null : (0, import_react94.createElement)("span", null, (0, import_react94.createElement)("b", null, spanText(low, high)), ` · ${daysText(count)}`)
+    )
+  );
+}
+var HEAT_LEVELS = [0.3, 0.52, 0.76, 1];
+var Heat = memo(function Heat2({ view, ownerAt, modelAt, paint, index }) {
+  const [hover, setHover] = (0, import_react94.useState)(null);
+  const activeCell = (0, import_react94.useRef)(null);
+  const { today, daily, months, gridData, active } = (0, import_react94.useMemo)(() => {
+    const day = hourMs(`${view.now.slice(0, 10)} 00`);
+    const first = mondayOf(day) - (HEAT_WEEKS - 1) * 7 * DAY_MS;
+    const from = dayKey(first);
+    const map = /* @__PURE__ */ new Map();
+    for (const row of view.rows) {
+      if (ownerAt >= 0 ? row[OWNER] !== ownerAt : modelAt >= 0 && row[MODEL] !== modelAt) continue;
+      const k = row[HOUR].slice(0, 10);
+      if (k >= from) map.set(k, (map.get(k) ?? 0) + tokensOf(row));
+    }
+    const peak = Math.max(0, ...map.values());
+    const monthLabels = [];
+    const items = [];
+    for (let week = 0; week < HEAT_WEEKS; week += 1) {
+      const monday = first + week * 7 * DAY_MS;
+      if (week > 0 && new Date(monday).getUTCMonth() !== new Date(monday - 7 * DAY_MS).getUTCMonth()) {
+        monthLabels.push((0, import_react94.createElement)("span", { key: week, style: { gridColumn: week + 1 } }, dates({ month: "short" }).format(monday)));
+      }
+      for (let d = 0; d < 7; d += 1) {
+        const ms = monday + d * DAY_MS;
+        const value = map.get(dayKey(ms)) ?? 0;
+        const level = value > 0 ? Math.max(1, Math.ceil(4 * Math.sqrt(value / peak))) : 0;
+        items.push({ ms, week, day: d, level });
+      }
+    }
+    const count = [...map.values()].filter((value) => value > 0).length;
+    return { today: day, daily: map, months: monthLabels, gridData: items, active: count };
+  }, [view.now, view.rows, ownerAt, modelAt]);
+  (0, import_react94.useEffect)(() => {
+    if (activeCell.current) {
+      activeCell.current.removeAttribute("data-on");
+      activeCell.current = null;
+    }
+    setHover(null);
+  }, [gridData]);
+  const cells = (0, import_react94.useMemo)(() => gridData.map(({ ms, week, level }, cellIndex) => (0, import_react94.createElement)("span", {
+    key: ms,
+    className: "bt-us-cell",
+    style: { "--w": week },
+    "data-heat-i": ms > today ? void 0 : cellIndex,
+    "data-future": ms > today ? "" : void 0,
+    "data-today": ms === today ? "" : void 0
+  }, level > 0 ? (0, import_react94.createElement)("i", { style: { background: soften(paint, HEAT_LEVELS[level - 1]) } }) : null)), [gridData, today, paint]);
+  const setHoverCell = (node, item) => {
+    if (activeCell.current && activeCell.current !== node) activeCell.current.removeAttribute("data-on");
+    activeCell.current = node;
+    if (node) node.setAttribute("data-on", "");
+    setHover((prev) => prev?.ms === item?.ms ? prev : item);
+  };
+  const onGridOver = (event) => {
+    const cell = event.target?.closest?.("[data-heat-i]");
+    if (!cell) return;
+    const item = gridData[Number(cell.getAttribute("data-heat-i"))];
+    if (item) setHoverCell(cell, item);
+  };
+  const tipSide = hover ? {
+    ...hover.week >= HEAT_WEEKS / 2 ? { right: `calc(${(HEAT_WEEKS - hover.week) / HEAT_WEEKS * 100}% + 8px)` } : { left: `calc(${(hover.week + 1) / HEAT_WEEKS * 100}% + 8px)` },
+    ...hover.day < 4 ? { top: `calc(${hover.day / 7 * 100}% - 2px)` } : { top: "auto", bottom: `calc(${(6 - hover.day) / 7 * 100}% - 2px)` }
+  } : null;
+  const summary = active === 1 ? t("Active on 1 day in the last year") : t("Active on {count} days in the last year", { count: active });
+  return (0, import_react94.createElement)(
+    "section",
+    { className: "bt-us-card bt-us-heat", style: { "--i": index } },
+    (0, import_react94.createElement)("div", { className: "bt-us-card-head" }, (0, import_react94.createElement)("h3", null, t("Activity")), (0, import_react94.createElement)("span", { className: "bt-us-head-note" }, summary)),
+    (0, import_react94.createElement)("div", { className: "bt-us-heat-months", "aria-hidden": true }, months),
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-heat-plot", onMouseLeave: () => setHoverCell(null, null) },
+      (0, import_react94.createElement)("div", { className: "bt-us-heat-grid", role: "img", "aria-label": summary, onMouseOver: onGridOver }, cells),
+      hover ? (0, import_react94.createElement)(
+        "div",
+        { className: "bt-us-tip bt-us-heat-tip", style: tipSide },
+        (0, import_react94.createElement)("div", { className: "bt-us-tip-title" }, dates({ month: "long", day: "numeric", weekday: "short" }).format(hover.ms)),
+        (0, import_react94.createElement)("div", { className: "bt-us-tip-total" }, t("{count} tokens", { count: full(daily.get(dayKey(hover.ms)) ?? 0) }))
+      ) : null
+    ),
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-heat-scale", "aria-hidden": true },
+      t("Light"),
+      HEAT_LEVELS.map((level) => (0, import_react94.createElement)("span", { key: level, className: "bt-us-cell" }, (0, import_react94.createElement)("i", { style: { background: soften(paint, level) } }))),
+      t("Heavy")
+    )
+  );
+}, void 0, "Heat");
+function Skeleton2() {
+  return (0, import_react94.createElement)(
+    DelayedLoading,
+    null,
+    (0, import_react94.createElement)("div", { className: "bt-us-skel", style: { height: 32, width: 320, borderRadius: 999 } }),
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-sheet bt-us-skel-sheet" },
+      (0, import_react94.createElement)("div", { className: "bt-us-skel", style: { height: 94 } }),
+      (0, import_react94.createElement)("div", { className: "bt-us-skel", style: { height: 318 } }),
+      (0, import_react94.createElement)(
+        "div",
+        { className: "bt-us-pair" },
+        (0, import_react94.createElement)("div", { className: "bt-us-skel", style: { height: 200 } }),
+        (0, import_react94.createElement)("div", { className: "bt-us-skel", style: { height: 200 } })
+      )
+    )
+  );
+}
+var focusOf = (id) => typeof id !== "string" ? null : id.startsWith("model:") ? { kind: "model", key: id.slice("model:".length) } : id.startsWith("owner:") ? { kind: "owner", key: id.slice("owner:".length) } : null;
+function UsagePage({ roster, actions, focusId }) {
+  const [view, setView] = (0, import_react94.useState)(null);
+  const [error, setError] = (0, import_react94.useState)("");
+  const [rangeId, setRangeId] = (0, import_react94.useState)("7d");
+  const [span, setSpan] = (0, import_react94.useState)(null);
+  const [picking, setPicking] = (0, import_react94.useState)(false);
+  const [by, setBy] = (0, import_react94.useState)("bot");
+  const [editingColors, setEditingColors] = (0, import_react94.useState)(false);
+  const [colorRev, setColorRev] = (0, import_react94.useState)(0);
+  const colorPending = (0, import_react94.useRef)({ reset: false, patch: /* @__PURE__ */ new Map() });
+  const colorInFlight = (0, import_react94.useRef)(null);
+  const colorConfirmed = (0, import_react94.useRef)(null);
+  const colorTimer = (0, import_react94.useRef)(null);
+  const unmounted = (0, import_react94.useRef)(false);
+  const actionsRef = (0, import_react94.useRef)(actions);
+  actionsRef.current = actions;
+  const tabs = (0, import_react94.useRef)(null);
+  const focus = focusOf(focusId);
+  const readOnly = Boolean(roster?.readOnly);
+  const canEditColors = !readOnly && typeof actions?.setPrefs === "function";
+  const showColorEditor = editingColors && canEditColors;
+  useEscape(() => setEditingColors(false), showColorEditor, { priority: ESCAPE_PRIORITY.MENU });
+  (0, import_react94.useEffect)(() => {
+    setEditingColors(false);
+  }, [focusId]);
+  const savedModelColors = roster?.prefs?.usageModelColors;
+  const prevSavedColors = (0, import_react94.useRef)(savedModelColors);
+  if (prevSavedColors.current !== savedModelColors) {
+    prevSavedColors.current = savedModelColors;
+    colorConfirmed.current = null;
+  }
+  const hasPendingColors = () => colorPending.current.reset || colorPending.current.patch.size > 0;
+  const flushModelColors = () => {
+    if (colorTimer.current) {
+      clearTimeout(colorTimer.current);
+      colorTimer.current = null;
+    }
+    if (colorInFlight.current || !hasPendingColors()) return;
+    const setPrefsFn = actionsRef.current?.setPrefs;
+    if (typeof setPrefsFn !== "function") return;
+    const job = { reset: colorPending.current.reset, patch: new Map(colorPending.current.patch) };
+    colorPending.current = { reset: false, patch: /* @__PURE__ */ new Map() };
+    colorInFlight.current = job;
+    const run2 = async () => {
+      if (job.reset) await setPrefsFn({ usageModelColors: null });
+      if (job.patch.size > 0) await setPrefsFn({ usageModelColors: Object.fromEntries(job.patch) });
+    };
+    void run2().then(() => {
+      const prev = colorConfirmed.current ?? { reset: false, patch: /* @__PURE__ */ new Map() };
+      const next = job.reset ? { reset: true, patch: /* @__PURE__ */ new Map() } : { reset: prev.reset, patch: new Map(prev.patch) };
+      for (const [k, v] of job.patch) next.patch.set(k, v);
+      colorConfirmed.current = next;
+    }, (failure) => {
+      if (!unmounted.current) setError(failure?.message ?? String(failure));
+    }).finally(() => {
+      colorInFlight.current = null;
+      if (!unmounted.current) setColorRev((n) => n + 1);
+      if (!colorTimer.current && hasPendingColors()) flushModelColors();
+    });
+  };
+  (0, import_react94.useEffect)(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      if (colorTimer.current || hasPendingColors()) flushModelColors();
+    };
+  }, []);
+  const modelColors = (0, import_react94.useMemo)(() => {
+    const out = /* @__PURE__ */ Object.create(null);
+    if (savedModelColors && typeof savedModelColors === "object" && !Array.isArray(savedModelColors)) {
+      for (const [k, v] of Object.entries(savedModelColors)) out[k] = v;
+    }
+    const apply2 = (overlay) => {
+      if (!overlay) return;
+      if (overlay.reset) {
+        for (const k of Object.keys(out)) delete out[k];
+      }
+      for (const [k, v] of overlay.patch) {
+        if (v === null) delete out[k];
+        else out[k] = v;
+      }
+    };
+    apply2(colorConfirmed.current);
+    apply2(colorInFlight.current);
+    apply2(colorPending.current);
+    return out;
+  }, [savedModelColors, colorRev]);
+  const setModelColor = (modelKey, color, { debounce = false } = {}) => {
+    if (!canEditColors) return;
+    const next = color || null;
+    colorPending.current.patch.set(modelKey, next);
+    setColorRev((n) => n + 1);
+    if (colorTimer.current) {
+      clearTimeout(colorTimer.current);
+      colorTimer.current = null;
+    }
+    if (debounce) colorTimer.current = setTimeout(flushModelColors, 160);
+    else flushModelColors();
+  };
+  const resetModelColors = () => {
+    if (!canEditColors) return;
+    if (colorTimer.current) {
+      clearTimeout(colorTimer.current);
+      colorTimer.current = null;
+    }
+    colorPending.current = { reset: true, patch: /* @__PURE__ */ new Map() };
+    setColorRev((n) => n + 1);
+    flushModelColors();
+  };
+  (0, import_react94.useEffect)(() => {
+    let stopped = false;
+    let timer3;
+    const schedule = (ms) => {
+      clearTimeout(timer3);
+      if (stopped || typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      timer3 = setTimeout(load, ms);
+    };
+    const load = async () => {
+      try {
+        const value = await actions.usage();
+        if (stopped) return;
+        (0, import_react94.startTransition)(() => setView(value));
+        setError("");
+        schedule(value.scanning ? 3e3 : 2e4);
+      } catch (failure) {
+        if (stopped) return;
+        setError(failure?.message ?? String(failure));
+        schedule(1e4);
+      }
+    };
+    const onVisibility2 = () => {
+      if (document.visibilityState === "hidden") clearTimeout(timer3);
+      else if (!stopped) void load();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility2);
+    void load();
+    return () => {
+      stopped = true;
+      clearTimeout(timer3);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility2);
+    };
+  }, []);
+  const today = view?.now.slice(0, 10);
+  const range = rangeId === "custom" && span ? { ...spanRange(span.from, span.to), ends: span.to >= today } : RANGES.find((item) => item.id === rangeId);
+  const shaped = (0, import_react94.useMemo)(() => {
+    if (!view) return null;
+    const faces2 = view.owners.map((owner) => ownerFace(owner, roster));
+    const lifetime = /* @__PURE__ */ new Map();
+    for (const row of view.rows) lifetime.set(row[MODEL], (lifetime.get(row[MODEL]) ?? 0) + tokensOf(row));
+    const autoInk = new Map([...lifetime].sort((a, b2) => b2[1] - a[1]).map(([model2], rank) => [model2, MODEL_INKS[rank % MODEL_INKS.length]]));
+    const models3 = view.models.map((model2, at3) => {
+      const name = model2.name || model2.model || t("Unknown model");
+      const defaultInk = autoInk.get(at3) ?? MODEL_INKS[at3 % MODEL_INKS.length];
+      const custom = modelColors[model2.key];
+      const paint = isHex(custom) ? custom : custom && Object.hasOwn(INKS, custom) ? `var(--bt-ink-${custom})` : autoInk.has(at3) ? `var(--bt-ink-${defaultInk})` : "var(--bt-us-rest)";
+      return {
+        kind: "model",
+        key: model2.key,
+        name,
+        sub: model2.providerName ?? model2.provider,
+        defaultInk,
+        custom: custom && (isHex(custom) || Object.hasOwn(INKS, custom)) ? custom : null,
+        paint,
+        glyph: (size) => (0, import_react94.createElement)(ModelGlyph, { name, model: model2.model, provider: model2.provider, providerName: model2.providerName, paint, size })
+      };
+    });
+    const ownerAt2 = focus?.kind === "owner" ? view.owners.findIndex((owner) => owner.key === focus.key) : -1;
+    const modelAt2 = focus?.kind === "model" ? view.models.findIndex((model2) => model2.key === focus.key) : -1;
+    const isBot2 = (at3) => ["bot", "agent"].includes(view.owners[at3]?.kind);
+    const all2 = summarize(view, range, void 0, (row) => by === "bot" ? isBot2(row[OWNER]) ? `o${row[OWNER]}` : "rest" : `m${row[MODEL]}`);
+    const keep = ownerAt2 >= 0 ? (row) => row[OWNER] === ownerAt2 : modelAt2 >= 0 ? (row) => row[MODEL] === modelAt2 : () => true;
+    const face2 = ownerAt2 >= 0 ? faces2[ownerAt2] : modelAt2 >= 0 ? models3[modelAt2] : null;
+    const part2 = face2 ? summarize(view, range, keep) : all2;
+    const activeDays2 = /* @__PURE__ */ new Set();
+    let first = view.now;
+    for (const row of view.rows) {
+      if (row[HOUR] < first) first = row[HOUR];
+      if (keep(row) && tokensOf(row) > 0) activeDays2.add(row[HOUR].slice(0, 10));
+    }
+    const oldest2 = Math.min(monthOf(hourMs(first)), addMonths(monthOf(hourMs(view.now)), -12));
+    const ranked2 = (map) => [...map].filter(([, sum]) => sum.total > 0).sort((a, b2) => b2[1].total - a[1].total);
+    let series2;
+    if (face2) {
+      series2 = [{ key: "all", name: face2.name, fill: soften(face2.paint) }];
+    } else {
+      if (by === "bot") {
+        const bots = ranked2(all2.owners).filter(([at3]) => isBot2(at3));
+        series2 = bots.slice(0, TOP_SERIES).map(([at3]) => ({ key: `o${at3}`, name: faces2[at3].name, paint: faces2[at3].paint, pick: { kind: "owner", key: view.owners[at3].key } }));
+        if (bots.length > TOP_SERIES) series2.push({ key: "more", name: t("More Bots"), paint: "var(--bt-us-more)" });
+        if (ranked2(all2.owners).some(([at3]) => !isBot2(at3))) series2.push({ key: "rest", name: t("Other"), paint: "var(--bt-us-rest)" });
+      } else {
+        const used = ranked2(all2.models);
+        series2 = used.slice(0, TOP_SERIES).map(([at3]) => ({ key: `m${at3}`, name: models3[at3].name, paint: models3[at3].paint, pick: { kind: "model", key: view.models[at3].key } }));
+        if (used.length > TOP_SERIES) series2.push({ key: "more", name: t("More models"), paint: "var(--bt-us-more)" });
+      }
+      const repeats = /* @__PURE__ */ new Map();
+      for (const entry of series2) {
+        const seen = repeats.get(entry.paint) ?? 0;
+        repeats.set(entry.paint, seen + 1);
+        entry.fill = soften(entry.paint, [1, 0.6, 0.36][seen % 3]);
+      }
+    }
+    const tipSeries2 = face2 ? PARTS.map(([key, strength]) => ({ key, name: partLabel(key), fill: soften(face2.paint, strength) })) : series2;
+    const fillOf2 = new Map(series2.map((entry) => [entry.key, entry.fill]));
+    const shownKeys = new Set(series2.map((entry) => entry.key));
+    const columns3 = part2.buckets.map((bucket) => {
+      const parts = face2 ? [["all", bucket.sum.total]] : series2.map((entry) => [entry.key, entry.key === "more" ? [...bucket.stacks].filter(([key]) => key !== "rest" && !shownKeys.has(key)).reduce((sum, [, value]) => sum + value, 0) : bucket.stacks.get(entry.key) ?? 0]);
+      const tip = face2 ? PARTS.map(([key]) => [key, bucket.sum[key]]) : parts;
+      return { key: bucket.key, tick: tickOf(range, bucket), title: titleOf2(range, bucket), total: bucket.sum.total, parts, tip };
+    });
+    return { faces: faces2, models: models3, ownerAt: ownerAt2, modelAt: modelAt2, face: face2, keep, all: all2, part: part2, series: series2, tipSeries: tipSeries2, fillOf: fillOf2, columns: columns3, ranked: ranked2, isBot: isBot2, activeDays: activeDays2, oldest: oldest2 };
+  }, [view, rangeId, span, by, focusId, roster, modelColors]);
+  const root = (0, import_react94.useRef)(null);
+  (0, import_react94.useEffect)(() => {
+    root.current?.closest(".bt-settings-scroll")?.scrollTo?.({ top: 0 });
+  }, [focusId]);
+  if (!view) {
+    return error ? (0, import_react94.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, error) : (0, import_react94.createElement)("div", { className: "bt-us", "aria-busy": true }, (0, import_react94.createElement)(Skeleton2));
+  }
+  const warning = view.incomplete ? (0, import_react94.createElement)(
+    "span",
+    { className: "bt-us-warning", role: "status" },
+    t("Usage data may be incomplete."),
+    view.failedSessions > 0 ? " " + t("Sessions not read: {count}", { count: view.failedSessions }) : null
+  ) : null;
+  if (view.rows.length === 0) {
+    if (error) return (0, import_react94.createElement)("div", { className: "bt-error", role: "alert" }, error);
+    if (warning) return (0, import_react94.createElement)("div", { className: "bt-us-empty" }, warning);
+    return (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us", "data-tour": "usage-tabs" },
+      (0, import_react94.createElement)(
+        "div",
+        { className: "bt-us-empty" },
+        (0, import_react94.createElement)(BotMark, { look: MAIN_LOOK, size: 56, live: true }),
+        (0, import_react94.createElement)("b", null, view.scanning ? t("Reading your chats…") : t("No usage yet.")),
+        (0, import_react94.createElement)("span", null, t("Token usage shows up here after a model is called."))
+      )
+    );
+  }
+  const { faces, models: models2, ownerAt, modelAt, face, all, part, series, tipSeries, fillOf, columns: columns2, ranked, isBot, activeDays, oldest } = shaped;
+  const pick2 = (next) => actions.openSettings("usage", `${next.kind}:${next.key}`);
+  const chooseRange = (id) => {
+    if (id !== "custom") {
+      setRangeId(id);
+      setPicking(false);
+      return;
+    }
+    if (span) setRangeId("custom");
+    setPicking((open) => !open);
+  };
+  const pickSpan = (from, to) => {
+    setSpan({ from, to });
+    setRangeId("custom");
+    setPicking(false);
+  };
+  const rangeOptions = [
+    ...RANGES.map((item) => [item.id, rangeLabel(item.id)]),
+    ["custom", rangeId === "custom" && span ? spanText(span.from, span.to) : t("Custom"), CalendarIcon]
+  ];
+  const whole2 = part.total.total;
+  const ownerRow = ([at3, sum], index, total = whole2) => (0, import_react94.createElement)(Row2, {
+    key: `o${at3}`,
+    kind: faces[at3].kind,
+    glyph: faces[at3].glyph(32),
+    name: faces[at3].name,
+    sub: faces[at3].sub,
+    sum,
+    whole: total,
+    index,
+    fill: face ? soften(face.paint, 0.8) : fillOf.get(`o${at3}`) ?? soften(faces[at3].paint),
+    onClick: () => pick2({ kind: "owner", key: view.owners[at3].key })
+  });
+  const modelRow = ([at3, sum], index) => (0, import_react94.createElement)(Row2, {
+    key: `m${at3}`,
+    kind: "model",
+    glyph: models2[at3].glyph(32),
+    name: models2[at3].name,
+    sub: models2[at3].sub,
+    sum,
+    whole: whole2,
+    index,
+    fill: face ? soften(face.paint, 0.8) : fillOf.get(`m${at3}`) ?? soften(models2[at3].paint),
+    onClick: showColorEditor ? void 0 : () => pick2({ kind: "model", key: view.models[at3].key }),
+    extra: showColorEditor ? (0, import_react94.createElement)(ModelColorSwatches, {
+      value: models2[at3].custom,
+      defaultInk: models2[at3].defaultInk,
+      onPick: (color, opts) => setModelColor(view.models[at3].key, color, opts)
+    }) : null
+  });
+  const hasCustomModelColors = Object.keys(modelColors).length > 0;
+  const modelCardAside = (count) => canEditColors && count > 0 ? (0, import_react94.createElement)(
+    "div",
+    { className: "bt-us-card-tools" },
+    showColorEditor && hasCustomModelColors ? (0, import_react94.createElement)("button", { type: "button", className: "bt-us-card-reset", onClick: resetModelColors }, t("Reset")) : null,
+    (0, import_react94.createElement)("button", {
+      type: "button",
+      className: "bt-us-card-btn",
+      title: t("Model colors"),
+      "aria-label": t("Model colors"),
+      "aria-pressed": showColorEditor,
+      onClick: () => setEditingColors((open) => !open)
+    }, (0, import_react94.createElement)(PaletteIcon))
+  ) : null;
+  const nothing = (0, import_react94.createElement)("div", { className: "bt-us-none" }, t("Nothing in this range."));
+  let body;
+  if (face) {
+    const kinds = ranked(part.kinds);
+    const usedModels = ranked(part.models);
+    const owners2 = ranked(part.owners);
+    body = [
+      (0, import_react94.createElement)(Profile, { key: "profile", face, range, share: all.total.total > 0 ? whole2 / all.total.total : 0 }),
+      (0, import_react94.createElement)(
+        "div",
+        { key: "sheet", className: "bt-us-sheet" },
+        (0, import_react94.createElement)(Stats, { key: "stats", range, total: part.total, previous: part.previous }),
+        (0, import_react94.createElement)(Chart, { key: "chart", range, columns: columns2, series, tipSeries, onPick: pick2 }),
+        (0, import_react94.createElement)(
+          "div",
+          { key: "pair", className: "bt-us-pair" },
+          ownerAt >= 0 ? (0, import_react94.createElement)(ListCard, { title: t("Models"), count: usedModels.length, index: 2 }, usedModels.length > 0 ? usedModels.map(modelRow) : nothing) : (0, import_react94.createElement)(ListCard, { title: t("Who used it"), count: owners2.length, index: 2 }, owners2.length > 0 ? owners2.map((entry, index) => ownerRow(entry, index)) : nothing),
+          (0, import_react94.createElement)(
+            ListCard,
+            { title: t("What for"), index: 3 },
+            kinds.length > 0 ? kinds.map(([at3, sum], index) => (0, import_react94.createElement)(Row2, { key: at3, name: kindLabel(view.kinds[at3], ownerAt >= 0 && isBot(ownerAt)), sum, whole: whole2, index, fill: soften(face.paint, 0.8) })) : nothing
+          )
+        ),
+        (0, import_react94.createElement)(Heat, { key: "heat", view, ownerAt, modelAt, paint: face.paint, index: 4 })
+      )
+    ];
+  } else {
+    const owners2 = ranked(all.owners);
+    const bots = owners2.filter(([at3]) => isBot(at3));
+    const rest = owners2.filter(([at3]) => !isBot(at3));
+    const usedModels = ranked(all.models);
+    body = [
+      (0, import_react94.createElement)(
+        "div",
+        { key: "sheet", className: "bt-us-sheet" },
+        (0, import_react94.createElement)(Stats, { key: "stats", range, total: all.total, previous: all.previous }),
+        (0, import_react94.createElement)(Chart, { key: "chart", range, columns: columns2, series, tipSeries, by, onBy: setBy, onPick: pick2 }),
+        (0, import_react94.createElement)(
+          "div",
+          { key: "pair", className: "bt-us-pair" },
+          (0, import_react94.createElement)(
+            ListCard,
+            { title: t("Bots"), count: bots.length, index: 2 },
+            owners2.length > 0 ? null : nothing,
+            bots.map((entry, index) => ownerRow(entry, index)),
+            bots.length > 0 && rest.length > 0 ? (0, import_react94.createElement)("div", { className: "bt-us-split" }) : null,
+            rest.map((entry, index) => ownerRow(entry, bots.length + index))
+          ),
+          (0, import_react94.createElement)(ListCard, { title: t("Models"), count: usedModels.length, aside: modelCardAside(usedModels.length), index: 3 }, usedModels.length > 0 ? usedModels.map(modelRow) : nothing)
+        ),
+        (0, import_react94.createElement)(Heat, { key: "heat", view, ownerAt: -1, modelAt: -1, paint: "var(--bt-accent)", index: 4 })
+      )
+    ];
+  }
+  return (0, import_react94.createElement)(
+    "div",
+    { ref: root, className: "bt-us", key: focusId ?? "all" },
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-us-top", "data-tour": "usage-tabs" },
+      (0, import_react94.createElement)(Tabs, { label: t("Time range"), value: rangeId, onChange: chooseRange, options: rangeOptions, boxRef: tabs }),
+      warning,
+      view.scanning ? (0, import_react94.createElement)("span", { className: "bt-us-note", role: "status" }, t("Still reading older chats; totals may grow.")) : null,
+      picking ? (0, import_react94.createElement)(SpanPicker, { span, today, oldest, active: activeDays, near: tabs, onPick: pickSpan, onClose: () => setPicking(false) }) : null
+    ),
+    error ? (0, import_react94.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, error) : null,
+    body
+  );
+}
+var USAGE_CSS = `${PROVIDER_LOGO_CSS}
+.bt-us{--bt-us-ease:cubic-bezier(.22,1,.36,1);--bt-us-rest:color-mix(in srgb,var(--bt-ink) 30%,var(--bt-card));--bt-us-more:color-mix(in srgb,var(--bt-ink) 16%,var(--bt-card));display:flex;flex-direction:column;gap:14px;padding-bottom:4px}
+.bt-us-top{position:relative;z-index:4;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+/* Scrolls instead of running past the page when the column is narrower than the tabs. */
+.bt-us-tabs{position:relative;display:inline-flex;flex:none;max-width:100%;overflow-x:auto;scrollbar-width:none;padding:3px;border-radius:999px;background:var(--bt-hover)}
+.bt-us-tabs::-webkit-scrollbar{display:none}
+.bt-us-tabs button:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
+.bt-us-tabs button{position:relative;z-index:1;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 12px;border:0;border-radius:999px;background:none;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:26px;white-space:nowrap;cursor:pointer;transition:color .15s ease}
+.bt-us-tabs button svg{flex:none;width:13px;height:13px;margin-left:-2px}
+.bt-us-pick{position:absolute;top:calc(100% + 8px);left:0;max-width:100%;max-height:min(520px,calc(100vh - 150px));max-height:min(520px,calc(100dvh - 150px));overflow-y:auto;box-sizing:border-box;padding:14px 16px 12px;border-radius:18px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:0 22px 50px -18px rgba(0,0,0,.32),0 2px 8px rgba(0,0,0,.05);transform-origin:24px 0;animation:bt-us-drop .2s var(--bt-us-ease)}
+.bt-us-pick-quick{display:flex;gap:6px;margin-bottom:12px}
+.bt-us-pick-quick button{height:26px;padding:0 11px;border:0;border-radius:999px;background:var(--bt-hover);color:var(--bt-ink-2);font:inherit;font-size:12px;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-us-pick-quick button:hover{background:var(--bt-active);color:var(--bt-ink)}
+.bt-us-pick-quick button[aria-pressed=true]{background:color-mix(in srgb,var(--bt-accent) 14%,transparent);color:var(--bt-accent)}
+.bt-us-pick-months{display:flex;flex-wrap:wrap;gap:8px 28px}
+.bt-us-month{width:252px;animation:bt-us-fade .22s ease}
+.bt-us-month-head{position:relative;display:flex;align-items:center;justify-content:center;height:28px;margin-bottom:4px;font-size:13px;line-height:18px;font-weight:600}
+.bt-us-ym{display:inline-flex;align-items:center;gap:2px}
+.bt-us-month-nav{position:absolute;top:0;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:none;color:var(--bt-ink-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s ease}
+.bt-us-month-nav[data-side=left]{left:0}
+.bt-us-month-nav[data-side=right]{right:0}
+.bt-us-month-nav:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-us-month-nav:disabled{opacity:.3;cursor:default}
+.bt-us-weekdays,.bt-us-days{display:grid;grid-template-columns:repeat(7,36px)}
+.bt-us-weekdays span{height:24px;font-size:12px;line-height:24px;text-align:center;color:var(--bt-ink-3)}
+.bt-us-day{position:relative;height:36px;padding:0;border:0;background:none;color:var(--bt-ink);font:inherit;font-size:12px;font-variant-numeric:tabular-nums;cursor:pointer}
+.bt-us-day::before{content:'';position:absolute;top:4px;bottom:4px;left:0;right:0;transition:background-color .12s ease}
+.bt-us-day>b{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;corner-shape:round;font-weight:400;transition:background-color .12s ease,color .12s ease}
+.bt-us-day:hover:not(:disabled)>b{background:var(--bt-hover)}
+.bt-us-day[data-today]>b{color:var(--bt-accent);font-weight:600}
+.bt-us-day[data-has]::after{content:'';position:absolute;z-index:2;left:50%;bottom:6px;width:3px;height:3px;margin-left:-1.5px;border-radius:50%;corner-shape:round;background:var(--bt-ink-3)}
+.bt-us-day[data-in]::before{background:color-mix(in srgb,var(--bt-accent) 13%,transparent)}
+.bt-us-day[data-in][data-l]::before{left:4px;border-radius:14px 0 0 14px}
+.bt-us-day[data-in][data-r]::before{right:4px;border-radius:0 14px 14px 0}
+.bt-us-day[data-in][data-l][data-r]::before{border-radius:14px}
+.bt-us-day[data-in][data-start]::before{left:50%;border-radius:0}
+.bt-us-day[data-in][data-end]::before{right:50%;border-radius:0}
+.bt-us-day[data-in][data-start][data-r]::before,.bt-us-day[data-in][data-end][data-l]::before,.bt-us-day[data-in][data-start][data-end]::before{display:none}
+.bt-us-day[data-start]>b,.bt-us-day[data-end]>b,.bt-us-day[data-start]:hover>b,.bt-us-day[data-end]:hover>b{background:var(--bt-accent);color:var(--bt-accent-ink,#fff);font-weight:600}
+.bt-us-day[data-start][data-has]::after,.bt-us-day[data-end][data-has]::after{background:color-mix(in srgb,var(--bt-accent-ink,#fff) 75%,transparent)}
+.bt-us-day:disabled{color:var(--bt-ink-3);opacity:.45;cursor:default}
+.bt-us-pick-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:18px;font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap}
+.bt-us-pick-foot b{color:var(--bt-ink);font-weight:500}
+.bt-us-tabs button:hover,.bt-us-tabs button[aria-pressed=true]{color:var(--bt-ink)}
+.bt-us-tabs:not([data-glide]) button[aria-pressed=true]{background:var(--bt-card)}
+.bt-us-tabs>.bt-thumb{top:3px;bottom:3px;border-radius:999px;background:var(--bt-card);box-shadow:0 1px 3px rgba(0,0,0,.08),0 0 0 .5px var(--bt-line-2)}
+.bt-us-warning{font-size:13px;line-height:1.7;color:var(--bt-warn)}
+.bt-us-note{display:inline-flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--bt-ink-3)}
+.bt-us-note::before{content:'';width:6px;height:6px;border-radius:50%;corner-shape:round;background:var(--bt-accent);animation:bt-us-pulse 1.4s ease-in-out infinite}
+.bt-us-sheet{display:flex;flex-direction:column;gap:4px}
+.bt-us-sheet>.bt-us-stats,.bt-us-sheet>.bt-us-card,.bt-us-sheet>.bt-us-pair>.bt-us-card{border-radius:0}
+.bt-us-sheet>:first-child{border-radius:16px 16px 0 0}
+.bt-us-sheet>:last-child{border-radius:0 0 16px 16px}
+.bt-us-stats{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;border-radius:16px;border:1px solid var(--bt-line);background:var(--bt-card);animation:bt-us-in .45s var(--bt-us-ease) backwards}
+.bt-us-stat{display:flex;flex-direction:column;justify-content:flex-end;gap:6px;min-width:0;padding:16px 18px}
+.bt-us-stat+.bt-us-stat{border-left:1px solid var(--bt-line)}
+.bt-us-stat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;min-height:20px}
+.bt-us-stat-label{min-width:0;overflow:hidden;font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap;text-overflow:ellipsis}
+.bt-us-stat-value{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bt-us-stat-main .bt-us-stat-value{font-size:34px;line-height:40px;letter-spacing:-.025em}
+.bt-us-stat-value small{font-size:13px;font-weight:400;letter-spacing:0;color:var(--bt-ink-3)}
+.bt-us-delta{flex:none;max-width:60%;overflow:hidden;padding:0 8px;border-radius:999px;background:var(--bt-tag-bg);color:var(--bt-ink-2);font-size:12px;line-height:20px;font-weight:500;letter-spacing:0;font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis}
+.bt-us-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 18px 16px;border-radius:16px;border:1px solid var(--bt-line);background:var(--bt-card);animation:bt-us-in .45s var(--bt-us-ease) backwards;animation-delay:calc(var(--i,0) * 45ms)}
+.bt-us-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:32px}
+.bt-us-card-head h3{display:flex;align-items:baseline;gap:8px;min-width:0;margin:0;font-size:13px;line-height:18px;font-weight:600}
+.bt-us-card-head h3 span,.bt-us-head-note{font-size:12px;font-weight:400;color:var(--bt-ink-3)}
+.bt-us-card-tools{display:inline-flex;align-items:center;gap:4px;flex:none}
+.bt-us-card-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:none;color:var(--bt-ink-3);cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-us-card-btn:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-us-card-btn[aria-pressed=true]{background:color-mix(in srgb,var(--bt-accent) 14%,transparent);color:var(--bt-accent)}
+.bt-us-card-btn[data-spinning] svg{animation:bt-la-spin .8s linear infinite}
+.bt-us-card-btn:focus-visible,.bt-us-card-reset:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
+.bt-us-card-reset{height:24px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--bt-ink-3);font:inherit;font-size:12px;line-height:24px;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-us-card-reset:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-us-row-edit{align-items:flex-start}
+.bt-us-row-edit .bt-us-row-glyph,.bt-us-row-edit .bt-us-row-num{margin-top:2px}
+.bt-us-swatches{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:4px;animation:bt-us-fade .18s ease}
+.bt-us-swatch{width:18px;height:18px}
+.bt-us-chart-body{display:flex;flex-direction:column;gap:8px;padding-top:6px}
+.bt-us-plot{position:relative;height:200px;margin-left:40px}
+.bt-us-grid{position:absolute;left:0;right:0;border-top:1px dashed var(--bt-line-2);pointer-events:none}
+.bt-us-grid.bt-us-base{border-top:1px solid var(--bt-line-2)}
+.bt-us-grid span{position:absolute;right:calc(100% + 8px);top:-8px;font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bt-us-cols{position:absolute;inset:0;display:flex;align-items:flex-end}
+.bt-us-col{position:relative;flex:1 1 0;min-width:0;height:100%;display:flex;align-items:flex-end;justify-content:center}
+.bt-us-stack{display:flex;flex-direction:column-reverse;gap:1px;width:60%;min-width:5px;max-width:28px;border-radius:6px;overflow:hidden;transform-origin:50% 100%;animation:bt-us-grow .6s var(--bt-us-ease) backwards;animation-delay:calc(var(--i,0) * 14ms);transition:height .45s var(--bt-us-ease),opacity .18s ease}
+.bt-us-stack>i{flex:1 1 0;min-height:2px;border-radius:0;transition:flex-grow .45s var(--bt-us-ease),opacity .16s ease}
+.bt-us-plot[data-hover] .bt-us-col:not([data-on]) .bt-us-stack{opacity:.3}
+.bt-us-plot[data-series-hover] .bt-us-stack>i:not([data-match]){opacity:.2}
+.bt-us-stub{width:4px;height:4px;margin-bottom:-2px;border-radius:50%;corner-shape:round;background:var(--bt-line-2)}
+.bt-us-ticks{display:flex;margin-left:40px;font-size:12px;line-height:14px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
+.bt-us-ticks span{flex:1 1 0;min-width:0;text-align:center;white-space:nowrap}
+.bt-us-ticks span[data-now]{color:var(--bt-ink);font-weight:500}
+.bt-us-tip{position:absolute;top:6px;z-index:3;min-width:176px;max-width:276px;padding:10px 12px;border-radius:12px;border:.5px solid var(--bt-line-2);background:color-mix(in srgb,var(--bt-card) 90%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 14px 34px -12px rgba(0,0,0,.28);font-size:12px;line-height:16px;pointer-events:none;animation:bt-us-pop .16s var(--bt-us-ease)}
+.bt-us-tip-title{color:var(--bt-ink-3)}
+.bt-us-tip-total{margin:2px 0 8px;font-size:15px;line-height:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.bt-us-tip-total:last-child{margin-bottom:0}
+.bt-us-tip-row{display:flex;align-items:center;gap:8px;color:var(--bt-ink-2)}
+.bt-us-tip-row+.bt-us-tip-row{margin-top:5px}
+.bt-us-tip-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-us-tip-row b{flex:none;font-weight:500;color:var(--bt-ink);font-variant-numeric:tabular-nums}
+.bt-us-tip-share{flex:none;min-width:28px;text-align:right;font-size:12px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
+.bt-us-legend{display:flex;flex-wrap:wrap;gap:6px}
+.bt-us-key{display:inline-flex;align-items:center;gap:6px;min-width:28px;height:28px;padding:0 10px 0 8px;border:0;border-radius:999px;background:var(--bt-hover);color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:28px;transition:background-color .14s ease,color .14s ease,box-shadow .14s ease,opacity .16s ease}
+button.bt-us-key{cursor:pointer}
+button.bt-us-key:hover,.bt-us-key[data-on]{background:var(--bt-active);color:var(--bt-ink);box-shadow:inset 0 0 0 1px var(--bt-line-2)}
+.bt-us-key[data-dim]{opacity:.52}
+.bt-us-dot{flex:none;width:8px;height:8px;border-radius:50%;corner-shape:round}
+.bt-us-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:4px}
+.bt-us-rows{display:flex;flex-direction:column;margin:0 -8px}
+.bt-us-row{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;padding:8px;border:0;border-radius:12px;background:none;color:var(--bt-ink);font:inherit;text-align:left;animation:bt-us-in .4s var(--bt-us-ease) backwards;animation-delay:calc(var(--i,0) * 35ms + 90ms)}
+button.bt-us-row{cursor:pointer;transition:background-color .12s ease}
+button.bt-us-row:hover{background:var(--bt-hover)}
+.bt-us-row-glyph{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px}
+.bt-us-row-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.bt-us-row-line{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:13px;line-height:18px}
+.bt-us-row-name{flex:0 1 auto;min-width:0;overflow:hidden;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+.bt-us-row-sub{flex:0 1 auto;min-width:0;overflow:hidden;font-size:12px;color:var(--bt-ink-3);text-overflow:ellipsis;white-space:nowrap}
+.bt-us-track{display:block;height:4px;border-radius:999px;background:var(--bt-hover);overflow:hidden}
+.bt-us-track>span{display:block;height:100%;border-radius:inherit;transform-origin:0 50%;animation:bt-us-fill .7s var(--bt-us-ease) backwards;animation-delay:calc(var(--i,0) * 35ms + 140ms);transition:width .45s var(--bt-us-ease)}
+.bt-us-row-num{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:1px;min-width:52px;font-variant-numeric:tabular-nums}
+.bt-us-row-num b{font-size:13px;line-height:18px;font-weight:600}
+.bt-us-row-num small{font-size:12px;line-height:14px;color:var(--bt-ink-3)}
+.bt-us-split{height:12px}
+.bt-us-none{padding:18px 8px;font-size:12px;color:var(--bt-ink-3);text-align:center}
+.bt-us-glyph{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;corner-shape:round;background:var(--bt-hover);color:var(--bt-ink-2)}
+.bt-us-glyph.bt-us-agent{color:var(--bt-ink)}
+.bt-us-model{display:inline-flex;align-items:center;justify-content:center;border-radius:30%;font-weight:600;line-height:1}
+.bt-us-profile{display:flex;align-items:center;gap:20px;padding:6px 4px 2px;animation:bt-us-in .45s var(--bt-us-ease) backwards}
+.bt-us-ring{position:relative;flex:none;width:96px;height:96px}
+.bt-us-ring>svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.bt-us-ring>svg circle{fill:none;stroke-width:4}
+.bt-us-ring-track{stroke:var(--bt-line)}
+.bt-us-ring-arc{stroke-linecap:round;transition:stroke-dasharray .6s var(--bt-us-ease);animation:bt-us-ring 1s var(--bt-us-ease) .1s backwards}
+.bt-us-ring-face{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.bt-us-profile-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+.bt-us-profile-copy h3{margin:0;overflow:hidden;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.01em;text-overflow:ellipsis;white-space:nowrap}
+.bt-us-profile-sub{font-size:13px;line-height:18px;color:var(--bt-ink-2)}
+.bt-us-profile-share{font-size:12px;line-height:16px;color:var(--bt-ink-3)}
+.bt-us-heat{gap:8px}
+.bt-us-heat-months,.bt-us-heat-grid{display:grid;grid-template-columns:repeat(${HEAT_WEEKS},1fr);gap:3px}
+.bt-us-heat-months{height:14px;font-size:12px;line-height:14px;color:var(--bt-ink-3)}
+.bt-us-heat-months span{white-space:nowrap}
+.bt-us-heat-plot{position:relative}
+.bt-us-heat-grid{grid-template-rows:repeat(7,auto);grid-auto-flow:column}
+.bt-us-heat-grid .bt-us-cell[data-on]{outline:1.5px solid var(--bt-ink-2);outline-offset:1px}
+.bt-us-heat-tip{min-width:0;white-space:nowrap}
+.bt-us-cell{position:relative;aspect-ratio:1;border-radius:3px;background:var(--bt-hover);overflow:hidden}
+.bt-us-heat-grid .bt-us-cell{animation:bt-us-cell .5s var(--bt-us-ease) backwards;animation-delay:calc(var(--w,0) * 7ms + 120ms)}
+.bt-us-cell>i{position:absolute;inset:0}
+.bt-us-cell[data-today]{outline:1.5px solid var(--bt-ink-3);outline-offset:1px}
+.bt-us-cell[data-future]{visibility:hidden}
+.bt-us-heat-scale{display:flex;align-items:center;justify-content:flex-end;gap:4px;font-size:12px;line-height:14px;color:var(--bt-ink-3)}
+.bt-us-heat-scale .bt-us-cell{width:10px}
+.bt-us-skel{position:relative;overflow:hidden;border-radius:16px;background:var(--bt-hover)}
+.bt-us-skel::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 0%,var(--bt-active) 50%,transparent 100%);transform:translateX(-100%);animation:bt-us-shine 1.4s ease-in-out infinite}
+.bt-us-skel-sheet>.bt-us-skel:first-child{border-radius:16px 16px 0 0}
+.bt-us-skel-sheet>.bt-us-skel:not(:first-child){border-radius:0}
+.bt-us-skel-sheet>.bt-us-pair>.bt-us-skel:first-child{border-radius:0 0 0 16px}
+.bt-us-skel-sheet>.bt-us-pair>.bt-us-skel:last-child{border-radius:0 0 16px 0}
+.bt-us-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:72px 16px;text-align:center;font-size:13px;line-height:18px;color:var(--bt-ink-3)}
+.bt-us-empty b{margin-top:6px;font-size:15px;font-weight:600;color:var(--bt-ink)}
+@keyframes bt-us-in{from{opacity:0;transform:translateY(6px)}}
+@keyframes bt-us-grow{from{transform:scaleY(0)}}
+@keyframes bt-us-fill{from{transform:scaleX(0)}}
+@keyframes bt-us-pop{from{opacity:0;transform:translateY(3px) scale(.97)}}
+@keyframes bt-us-drop{from{opacity:0;transform:translateY(-4px) scale(.96)}}
+@keyframes bt-us-fade{from{opacity:0}}
+@keyframes bt-us-cell{from{opacity:0;transform:scale(.5)}}
+@keyframes bt-us-ring{from{stroke-dasharray:0 ${Math.ceil(RING)}}}
+@keyframes bt-us-pulse{50%{opacity:.25}}
+@keyframes bt-us-shine{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){.bt-us *,.bt-us *::before,.bt-us *::after{animation:none!important;transition:none!important}}
+/* Narrow and mid-width viewports: stats take two columns, the calendar and heat map shrink or scroll. */
+@media (max-width:600px){
+  .bt-us-ticks span[data-skip-narrow]{visibility:hidden}
+}
+@media (max-width:780px){
+  .bt-us-stats{grid-template-columns:repeat(2,1fr)}
+  .bt-us-stat{padding:12px}
+  .bt-us-stat-value{font-size:19px;line-height:24px;white-space:normal;flex-wrap:wrap}
+  .bt-us-stat-main .bt-us-stat-value{font-size:26px;line-height:32px}
+  .bt-us-month{width:min(252px,100%)}
+  .bt-us-weekdays,.bt-us-days{grid-template-columns:repeat(7,minmax(0,1fr))}
+  .bt-us-pair{grid-template-columns:1fr}
+  .bt-us-heat{overflow-x:auto}
+  .bt-us-heat-months,.bt-us-heat-grid{grid-template-columns:repeat(${HEAT_WEEKS},minmax(8px,1fr))}
+}
+`;
 
 // src/shared/external-connect.js
 var DEFAULT_BASE_URL = "https://bot.example.com";
@@ -83229,7 +86750,7 @@ function buildConnectInfo({ publicBaseUrl, userId = null, lang = "en" } = {}) {
 }
 
 // src/client/external-access-page.js
-var import_react92 = require("react");
+var import_react95 = require("react");
 init_i18n();
 var CANCELLABLE_STATUSES = /* @__PURE__ */ new Set([
   "queued",
@@ -83387,7 +86908,7 @@ function downloadTextFile(filename, text) {
   return true;
 }
 function CopyButton2({ text, label = "Copy", className = "bt-soft bt-soft-sm" }) {
-  const [copied, setCopied] = (0, import_react92.useState)(false);
+  const [copied, setCopied] = (0, import_react95.useState)(false);
   const onCopy = () => {
     void copyText(text).then((ok) => {
       if (!ok) return;
@@ -83396,15 +86917,15 @@ function CopyButton2({ text, label = "Copy", className = "bt-soft bt-soft-sm" })
     }).catch(() => {
     });
   };
-  return (0, import_react92.createElement)(
+  return (0, import_react95.createElement)(
     "button",
     { type: "button", className, onClick: onCopy },
-    copied ? (0, import_react92.createElement)(CheckIcon) : null,
+    copied ? (0, import_react95.createElement)(CheckIcon) : null,
     copied ? t("Copied") : t(label)
   );
 }
 function DownloadButton({ filename, text, label = "Download SKILL.md", className = "bt-soft bt-soft-sm" }) {
-  const [saved, setSaved] = (0, import_react92.useState)(false);
+  const [saved, setSaved] = (0, import_react95.useState)(false);
   const onDownload = () => {
     try {
       if (!downloadTextFile(filename, text)) return;
@@ -83413,10 +86934,10 @@ function DownloadButton({ filename, text, label = "Download SKILL.md", className
     } catch {
     }
   };
-  return (0, import_react92.createElement)(
+  return (0, import_react95.createElement)(
     "button",
     { type: "button", className, onClick: onDownload },
-    saved ? (0, import_react92.createElement)(CheckIcon) : null,
+    saved ? (0, import_react95.createElement)(CheckIcon) : null,
     saved ? t("Downloaded") : t(label)
   );
 }
@@ -83433,7 +86954,7 @@ function OneTimeTokenModal({ tokenInfo, publicBaseUrl, lang, onClose }) {
     publicBaseUrl: effectiveBaseUrl,
     lang
   });
-  return (0, import_react92.createElement)(
+  return (0, import_react95.createElement)(
     Dialog,
     {
       variant: "modal",
@@ -83443,83 +86964,83 @@ function OneTimeTokenModal({ tokenInfo, publicBaseUrl, lang, onClose }) {
       className: "bt-ea-modal",
       onClose
     },
-    (0, import_react92.createElement)(
+    (0, import_react95.createElement)(
       "div",
       { className: "bt-ea-modal-body", "data-token-modal": "" },
-      (0, import_react92.createElement)("h3", { className: "bt-ea-modal-title" }, t("Access token created")),
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)("h3", { className: "bt-ea-modal-title" }, t("Access token created")),
+      (0, import_react95.createElement)(
         "p",
         { className: "bt-ea-modal-warn", role: "alert" },
         t("This token is shown only once and will never be displayed again. Copy and save it now.")
       ),
-      tokenInfo.label ? (0, import_react92.createElement)("p", { className: "bt-set-hint" }, `${tokenInfo.userId} · ${tokenInfo.label}`) : (0, import_react92.createElement)("p", { className: "bt-set-hint" }, tokenInfo.userId),
-      (0, import_react92.createElement)(
+      tokenInfo.label ? (0, import_react95.createElement)("p", { className: "bt-set-hint" }, `${tokenInfo.userId} · ${tokenInfo.label}`) : (0, import_react95.createElement)("p", { className: "bt-set-hint" }, tokenInfo.userId),
+      (0, import_react95.createElement)(
         "div",
         { className: "bt-ea-token-box" },
-        (0, import_react92.createElement)("code", { className: "bt-ea-token-val", "data-token-plaintext": "" }, tokenInfo.plaintext),
-        (0, import_react92.createElement)(CopyButton2, { text: tokenInfo.plaintext, label: "Copy token" })
+        (0, import_react95.createElement)("code", { className: "bt-ea-token-val", "data-token-plaintext": "" }, tokenInfo.plaintext),
+        (0, import_react95.createElement)(CopyButton2, { text: tokenInfo.plaintext, label: "Copy token" })
       ),
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         "div",
         { className: "bt-ea-handoff-box", "data-token-handoff": "" },
-        (0, import_react92.createElement)("span", { className: "bt-bs-label" }, t("Ready to hand off to an AI client")),
-        (0, import_react92.createElement)(
+        (0, import_react95.createElement)("span", { className: "bt-bs-label" }, t("Ready to hand off to an AI client")),
+        (0, import_react95.createElement)(
           "span",
           { className: "bt-set-hint" },
           t("The copied prompt includes this one-time token. Send it over a private channel; SKILL.md contains no credentials.")
         ),
-        !hasConfiguredUrl ? (0, import_react92.createElement)(
+        !hasConfiguredUrl ? (0, import_react95.createElement)(
           "span",
           { className: "bt-set-hint bt-danger" },
           t("Public HTTPS URL is not set yet; using https://bot.example.com as a placeholder.")
         ) : null,
-        (0, import_react92.createElement)(
+        (0, import_react95.createElement)(
           "div",
           { className: "bt-ea-handoff-actions" },
-          (0, import_react92.createElement)(CopyButton2, { text: onboardingPrompt, label: "Copy AI setup prompt", className: "bt-send bt-soft-sm" }),
-          (0, import_react92.createElement)(DownloadButton, { filename: "SKILL.md", text: skillMarkdown, label: "Download SKILL.md" })
+          (0, import_react95.createElement)(CopyButton2, { text: onboardingPrompt, label: "Copy AI setup prompt", className: "bt-send bt-soft-sm" }),
+          (0, import_react95.createElement)(DownloadButton, { filename: "SKILL.md", text: skillMarkdown, label: "Download SKILL.md" })
         )
       ),
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         "div",
         { className: "bt-ea-modal-foot" },
-        (0, import_react92.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: onClose }, t("Done"))
+        (0, import_react95.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: onClose }, t("Done"))
       )
     )
   );
 }
 function ExternalAccessPage({ roster, actions }) {
   const hostReadOnly = Boolean(roster?.readOnly);
-  const [status, setStatus] = (0, import_react92.useState)(null);
-  const [loading, setLoading] = (0, import_react92.useState)(true);
-  const [error, setError] = (0, import_react92.useState)("");
-  const [notice, setNotice] = (0, import_react92.useState)("");
-  const [publicBaseUrl, setPublicBaseUrl] = (0, import_react92.useState)("");
-  const [urlError, setUrlError] = (0, import_react92.useState)("");
-  const [savingUrl, setSavingUrl] = (0, import_react92.useState)(false);
-  const [accessPasscode, setAccessPasscode] = (0, import_react92.useState)("");
-  const [passcodeError, setPasscodeError] = (0, import_react92.useState)("");
-  const [savingPasscode, setSavingPasscode] = (0, import_react92.useState)(false);
-  const [accessRequests, setAccessRequests] = (0, import_react92.useState)([]);
-  const [requestBots, setRequestBots] = (0, import_react92.useState)({});
-  const [requestUsers, setRequestUsers] = (0, import_react92.useState)({});
-  const [requestBusy, setRequestBusy] = (0, import_react92.useState)("");
-  const [users, setUsers] = (0, import_react92.useState)([]);
-  const [selectedUserId, setSelectedUserId] = (0, import_react92.useState)("");
-  const [userForm, setUserForm] = (0, import_react92.useState)({ id: "", name: "", rateLimitPerMin: "30", dailyQuota: "200", maxConcurrentRuns: "4", editing: false });
-  const [savingUser, setSavingUser] = (0, import_react92.useState)(false);
-  const [tokens, setTokens] = (0, import_react92.useState)([]);
-  const [tokenLabel, setTokenLabel] = (0, import_react92.useState)("");
-  const [creatingToken, setCreatingToken] = (0, import_react92.useState)(false);
-  const [createdToken, setCreatedToken] = (0, import_react92.useState)(null);
-  const [grants, setGrants] = (0, import_react92.useState)([]);
-  const [grantBusy, setGrantBusy] = (0, import_react92.useState)("");
-  const [connectInfo, setConnectInfo] = (0, import_react92.useState)(null);
-  const [loadingConnect, setLoadingConnect] = (0, import_react92.useState)(false);
-  const [buildingShortcut, setBuildingShortcut] = (0, import_react92.useState)(false);
-  const [threads, setThreads] = (0, import_react92.useState)([]);
-  const [cancellingRun, setCancellingRun] = (0, import_react92.useState)("");
-  const [viewingThread, setViewingThread] = (0, import_react92.useState)(null);
+  const [status, setStatus] = (0, import_react95.useState)(null);
+  const [loading, setLoading] = (0, import_react95.useState)(true);
+  const [error, setError] = (0, import_react95.useState)("");
+  const [notice, setNotice] = (0, import_react95.useState)("");
+  const [publicBaseUrl, setPublicBaseUrl] = (0, import_react95.useState)("");
+  const [urlError, setUrlError] = (0, import_react95.useState)("");
+  const [savingUrl, setSavingUrl] = (0, import_react95.useState)(false);
+  const [accessPasscode, setAccessPasscode] = (0, import_react95.useState)("");
+  const [passcodeError, setPasscodeError] = (0, import_react95.useState)("");
+  const [savingPasscode, setSavingPasscode] = (0, import_react95.useState)(false);
+  const [accessRequests, setAccessRequests] = (0, import_react95.useState)([]);
+  const [requestBots, setRequestBots] = (0, import_react95.useState)({});
+  const [requestUsers, setRequestUsers] = (0, import_react95.useState)({});
+  const [requestBusy, setRequestBusy] = (0, import_react95.useState)("");
+  const [users, setUsers] = (0, import_react95.useState)([]);
+  const [selectedUserId, setSelectedUserId] = (0, import_react95.useState)("");
+  const [userForm, setUserForm] = (0, import_react95.useState)({ id: "", name: "", rateLimitPerMin: "30", dailyQuota: "200", maxConcurrentRuns: "4", editing: false });
+  const [savingUser, setSavingUser] = (0, import_react95.useState)(false);
+  const [tokens, setTokens] = (0, import_react95.useState)([]);
+  const [tokenLabel, setTokenLabel] = (0, import_react95.useState)("");
+  const [creatingToken, setCreatingToken] = (0, import_react95.useState)(false);
+  const [createdToken, setCreatedToken] = (0, import_react95.useState)(null);
+  const [grants, setGrants] = (0, import_react95.useState)([]);
+  const [grantBusy, setGrantBusy] = (0, import_react95.useState)("");
+  const [connectInfo, setConnectInfo] = (0, import_react95.useState)(null);
+  const [loadingConnect, setLoadingConnect] = (0, import_react95.useState)(false);
+  const [buildingShortcut, setBuildingShortcut] = (0, import_react95.useState)(false);
+  const [threads, setThreads] = (0, import_react95.useState)([]);
+  const [cancellingRun, setCancellingRun] = (0, import_react95.useState)("");
+  const [viewingThread, setViewingThread] = (0, import_react95.useState)(null);
   const uiLang = normalizeConnectLang(language());
   const eligibleBots = eligibleExternalBots(roster);
   const effectiveUrlCheck = validatePublicBaseUrl(publicBaseUrl);
@@ -83528,8 +87049,8 @@ function ExternalAccessPage({ roster, actions }) {
   const leaseAccess = status?.writeLease?.access ?? status?.lease?.access ?? (status?.writable === false ? "read-only" : available ? "locked" : "unavailable");
   const gatewayWritable2 = gatewayWritable(status);
   const writeDisabled = hostReadOnly || loading || !gatewayWritable2;
-  const generation = (0, import_react92.useRef)(0);
-  const reportFailure = (0, import_react92.useCallback)((failure) => {
+  const generation = (0, import_react95.useRef)(0);
+  const reportFailure = (0, import_react95.useCallback)((failure) => {
     setNotice("");
     const reason = gatewayReason(failure);
     if (!reason) {
@@ -83547,7 +87068,7 @@ function ExternalAccessPage({ roster, actions }) {
     }).catch(() => {
     });
   }, [actions]);
-  const loadData = (0, import_react92.useCallback)(async () => {
+  const loadData = (0, import_react95.useCallback)(async () => {
     const current = ++generation.current;
     if (typeof actions?.edgeAdminStatus !== "function") {
       setStatus({ available: false, reason: "no-controller" });
@@ -83589,10 +87110,10 @@ function ExternalAccessPage({ roster, actions }) {
       if (current === generation.current) setLoading(false);
     }
   }, [actions]);
-  (0, import_react92.useEffect)(() => {
+  (0, import_react95.useEffect)(() => {
     void loadData();
   }, [loadData]);
-  (0, import_react92.useEffect)(() => {
+  (0, import_react95.useEffect)(() => {
     if (loading || !available || typeof actions?.edgeAdminAccessRequestsList !== "function") return void 0;
     const current = generation.current;
     const timer3 = setInterval(() => {
@@ -83604,7 +87125,7 @@ function ExternalAccessPage({ roster, actions }) {
     }, 5e3);
     return () => clearInterval(timer3);
   }, [loading, available, actions, reportFailure]);
-  const loadConnectInfo = (0, import_react92.useCallback)(async (userId) => {
+  const loadConnectInfo = (0, import_react95.useCallback)(async (userId) => {
     if (!available || !userId || typeof actions?.edgeAdminConnectInfo !== "function") {
       setConnectInfo(null);
       return;
@@ -83625,7 +87146,7 @@ function ExternalAccessPage({ roster, actions }) {
       setLoadingConnect(false);
     }
   }, [available, actions, publicBaseUrl, uiLang, reportFailure]);
-  (0, import_react92.useEffect)(() => {
+  (0, import_react95.useEffect)(() => {
     if (available && selectedUserId) void loadConnectInfo(selectedUserId);
     else setConnectInfo(null);
   }, [available, selectedUserId, uiLang]);
@@ -83766,9 +87287,9 @@ function ExternalAccessPage({ roster, actions }) {
     setNotice("");
     setSavingUser(true);
     const parseQuota = (raw, fallback) => {
-      const trimmed = String(raw ?? "").trim();
-      if (trimmed === "") return fallback;
-      const n = Number.parseInt(trimmed, 10);
+      const trimmed2 = String(raw ?? "").trim();
+      if (trimmed2 === "") return fallback;
+      const n = Number.parseInt(trimmed2, 10);
       return Number.isFinite(n) && n >= 0 ? n : fallback;
     };
     try {
@@ -83868,51 +87389,51 @@ function ExternalAccessPage({ roster, actions }) {
   const visibleTokens = selectedUserId ? tokens.filter((token) => (token?.userId ?? token?.user_id) === selectedUserId) : tokens;
   const pendingRequests = accessRequests.filter((entry) => entry?.status === "pending");
   const templates = connectInfo ? formatConnectTemplates(connectInfo, { lang: uiLang }) : [];
-  const refreshBtn = (0, import_react92.createElement)("button", {
+  const refreshBtn = (0, import_react95.createElement)("button", {
     type: "button",
     className: "bt-soft bt-soft-sm bt-with-icon",
     disabled: loading,
     onClick: () => void loadData()
-  }, (0, import_react92.createElement)(RefreshIcon), t("Refresh"));
-  return (0, import_react92.createElement)(
+  }, (0, import_react95.createElement)(RefreshIcon), t("Refresh"));
+  return (0, import_react95.createElement)(
     "div",
     { className: "bt-ea-page" },
-    (0, import_react92.createElement)(StatusAlert, { error, notice }),
-    !loading && (!available || !gatewayWritable2) ? (0, import_react92.createElement)(
+    (0, import_react95.createElement)(StatusAlert, { error, notice }),
+    !loading && (!available || !gatewayWritable2) ? (0, import_react95.createElement)(
       "div",
       { className: "bt-ea-banner", role: "status", "data-external-unavailable": "" },
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         "span",
         { className: "bt-ea-banner-title" },
         available ? t("External access gateway is read-only") : t("External access gateway unavailable")
       ),
-      (0, import_react92.createElement)("span", { className: "bt-set-hint" }, unavailableReasonText(status?.reason ?? leaseAccess))
+      (0, import_react95.createElement)("span", { className: "bt-set-hint" }, unavailableReasonText(status?.reason ?? leaseAccess))
     ) : null,
-    (0, import_react92.createElement)(
+    (0, import_react95.createElement)(
       SettingSection,
       { title: t("Gateway & Public URL"), action: refreshBtn },
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         SettingRow,
         { label: t("Status") },
-        (0, import_react92.createElement)(
+        (0, import_react95.createElement)(
           "span",
           { className: "bt-ea-status" },
-          (0, import_react92.createElement)(
+          (0, import_react95.createElement)(
             "span",
             { className: "bt-tag", "data-tone": gatewayWritable2 ? "ok" : "warn" },
             loading ? t("Loading…") : gatewayWritable2 ? t("Ready") : available ? t("Read-only") : t("Unavailable")
           ),
-          status?.port ? (0, import_react92.createElement)("span", { className: "bt-set-hint" }, `127.0.0.1:${status.port}`) : null,
-          (0, import_react92.createElement)("span", { className: "bt-set-hint" }, t("Lease: {state}", { state: String(leaseAccess) }))
+          status?.port ? (0, import_react95.createElement)("span", { className: "bt-set-hint" }, `127.0.0.1:${status.port}`) : null,
+          (0, import_react95.createElement)("span", { className: "bt-set-hint" }, t("Lease: {state}", { state: String(leaseAccess) }))
         )
       ),
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         SettingRow,
         { label: t("Public HTTPS URL"), hint: t("Used to generate copyable Remote MCP client configs (for example, https://bot.example.com)."), stack: true },
-        (0, import_react92.createElement)(
+        (0, import_react95.createElement)(
           "div",
           { className: "bt-ea-inline-form" },
-          (0, import_react92.createElement)("input", {
+          (0, import_react95.createElement)("input", {
             type: "url",
             className: "bt-input",
             value: publicBaseUrl,
@@ -83924,32 +87445,32 @@ function ExternalAccessPage({ roster, actions }) {
               if (urlError) setUrlError("");
             }
           }),
-          (0, import_react92.createElement)("button", {
+          (0, import_react95.createElement)("button", {
             type: "button",
             className: "bt-send bt-soft-sm",
             disabled: writeDisabled || savingUrl,
             onClick: () => void savePublicUrl()
           }, savingUrl ? t("Saving…") : t("Save"))
         ),
-        urlError ? (0, import_react92.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert", "data-url-error": "" }, urlError) : null,
-        effectivePublicUrl ? (0, import_react92.createElement)(
+        urlError ? (0, import_react95.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert", "data-url-error": "" }, urlError) : null,
+        effectivePublicUrl ? (0, import_react95.createElement)(
           "div",
           { className: "bt-ea-mcp-row" },
-          (0, import_react92.createElement)("code", { className: "bt-ea-mono bt-set-hint" }, `${effectivePublicUrl}/mcp`),
-          (0, import_react92.createElement)(CopyButton2, { text: `${effectivePublicUrl}/mcp`, label: "Copy MCP URL" })
+          (0, import_react95.createElement)("code", { className: "bt-ea-mono bt-set-hint" }, `${effectivePublicUrl}/mcp`),
+          (0, import_react95.createElement)(CopyButton2, { text: `${effectivePublicUrl}/mcp`, label: "Copy MCP URL" })
         ) : null
       ),
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         SettingRow,
         {
           label: t("Access passcode (optional)"),
           hint: t("If set, customers enter this short passcode when requesting access via OAuth. Leave blank to accept requests directly for your approval."),
           stack: true
         },
-        (0, import_react92.createElement)(
+        (0, import_react95.createElement)(
           "div",
           { className: "bt-ea-inline-form", "data-access-passcode": "" },
-          (0, import_react92.createElement)("input", {
+          (0, import_react95.createElement)("input", {
             type: "text",
             className: "bt-input bt-ea-mono",
             value: accessPasscode,
@@ -83962,7 +87483,7 @@ function ExternalAccessPage({ roster, actions }) {
               if (passcodeError) setPasscodeError("");
             }
           }),
-          (0, import_react92.createElement)("button", {
+          (0, import_react95.createElement)("button", {
             type: "button",
             className: "bt-soft bt-soft-sm",
             disabled: writeDisabled || savingPasscode,
@@ -83971,32 +87492,32 @@ function ExternalAccessPage({ roster, actions }) {
               setPasscodeError("");
             }
           }, t("Generate")),
-          (0, import_react92.createElement)("button", {
+          (0, import_react95.createElement)("button", {
             type: "button",
             className: "bt-send bt-soft-sm",
             disabled: writeDisabled || savingPasscode,
             onClick: () => void savePasscode(accessPasscode)
           }, savingPasscode ? t("Saving…") : t("Save")),
-          accessPasscode ? (0, import_react92.createElement)("button", {
+          accessPasscode ? (0, import_react95.createElement)("button", {
             type: "button",
             className: "bt-soft bt-soft-sm",
             disabled: writeDisabled || savingPasscode,
             onClick: () => void savePasscode("")
           }, t("Clear")) : null
         ),
-        passcodeError ? (0, import_react92.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert", "data-passcode-error": "" }, passcodeError) : null
+        passcodeError ? (0, import_react95.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert", "data-passcode-error": "" }, passcodeError) : null
       )
     ),
-    available ? (0, import_react92.createElement)(
-      import_react92.Fragment,
+    available ? (0, import_react95.createElement)(
+      import_react95.Fragment,
       null,
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         SettingSection,
         { title: t("Pending access requests · {count}", { count: pendingRequests.length }) },
-        (0, import_react92.createElement)(
+        (0, import_react95.createElement)(
           "div",
           { "data-access-requests": "" },
-          pendingRequests.length === 0 ? (0, import_react92.createElement)(EmptyState, null, t("No pending access requests. Share only the MCP URL and approve visitors here.")) : pendingRequests.map((entry) => {
+          pendingRequests.length === 0 ? (0, import_react95.createElement)(EmptyState, null, t("No pending access requests. Share only the MCP URL and approve visitors here.")) : pendingRequests.map((entry) => {
             const reqId = entry.requestId ?? entry.request_id ?? "";
             const selectedBotIds = requestBotIdsOf(reqId);
             const pickedUserId = Object.prototype.hasOwnProperty.call(requestUsers, reqId) ? requestUsers[reqId] : defaultUserIdForRequest(entry, users);
@@ -84006,40 +87527,40 @@ function ExternalAccessPage({ roster, actions }) {
               entry.clientIp || "",
               entry.hasPendingPin ? t("PIN included") : ""
             ].filter(Boolean);
-            return (0, import_react92.createElement)(
+            return (0, import_react95.createElement)(
               "div",
               { key: reqId, className: "bt-set-row bt-bs-row bt-bs-stack bt-ea-req-row", "data-access-request": reqId },
-              (0, import_react92.createElement)(
+              (0, import_react95.createElement)(
                 "div",
                 { className: "bt-ea-tpl-head" },
-                (0, import_react92.createElement)(
+                (0, import_react95.createElement)(
                   "span",
                   { className: "bt-set-copy" },
-                  (0, import_react92.createElement)("span", { className: "bt-bs-label" }, entry.applicantName || reqId),
-                  (0, import_react92.createElement)("span", { className: "bt-set-hint" }, metaParts.join(" · "))
+                  (0, import_react95.createElement)("span", { className: "bt-bs-label" }, entry.applicantName || reqId),
+                  (0, import_react95.createElement)("span", { className: "bt-set-hint" }, metaParts.join(" · "))
                 ),
-                (0, import_react92.createElement)("span", { className: "bt-tag", "data-tone": "warn" }, t("Pending"))
+                (0, import_react95.createElement)("span", { className: "bt-tag", "data-tone": "warn" }, t("Pending"))
               ),
-              entry.note ? (0, import_react92.createElement)("span", { className: "bt-set-hint" }, entry.note) : null,
-              eligibleBots.length === 0 ? (0, import_react92.createElement)("span", { className: "bt-set-hint bt-danger" }, t("Enable external access on at least one non-Main Bot before approving.")) : (0, import_react92.createElement)(
+              entry.note ? (0, import_react95.createElement)("span", { className: "bt-set-hint" }, entry.note) : null,
+              eligibleBots.length === 0 ? (0, import_react95.createElement)("span", { className: "bt-set-hint bt-danger" }, t("Enable external access on at least one non-Main Bot before approving.")) : (0, import_react95.createElement)(
                 "div",
                 { className: "bt-ea-checks" },
-                eligibleBots.map((bot) => (0, import_react92.createElement)(
+                eligibleBots.map((bot) => (0, import_react95.createElement)(
                   "label",
                   { key: bot.id, className: "bt-ea-check" },
-                  (0, import_react92.createElement)("input", {
+                  (0, import_react95.createElement)("input", {
                     type: "checkbox",
                     checked: selectedBotIds.includes(bot.id),
                     disabled: writeDisabled || busy,
                     onChange: (event) => toggleRequestBot(reqId, bot.id, event.target.checked)
                   }),
-                  (0, import_react92.createElement)("span", null, bot.name)
+                  (0, import_react95.createElement)("span", null, bot.name)
                 ))
               ),
-              (0, import_react92.createElement)(
+              (0, import_react95.createElement)(
                 "div",
                 { className: "bt-ea-req-actions" },
-                (0, import_react92.createElement)(SelectMenu, {
+                (0, import_react95.createElement)(SelectMenu, {
                   className: "bt-sel",
                   "aria-label": t("Assign member"),
                   value: pickedUserId,
@@ -84050,16 +87571,16 @@ function ExternalAccessPage({ roster, actions }) {
                   ],
                   onChange: (val) => setRequestUsers((prev) => ({ ...prev, [reqId]: val }))
                 }),
-                (0, import_react92.createElement)(
+                (0, import_react95.createElement)(
                   "div",
                   { className: "bt-ea-row-actions" },
-                  (0, import_react92.createElement)("button", {
+                  (0, import_react95.createElement)("button", {
                     type: "button",
                     className: "bt-send bt-soft-sm",
                     disabled: writeDisabled || busy || eligibleBots.length === 0 || selectedBotIds.length === 0,
                     onClick: () => void approveAccessRequest(entry)
                   }, busy ? t("Approving…") : t("Approve")),
-                  (0, import_react92.createElement)("button", {
+                  (0, import_react95.createElement)("button", {
                     type: "button",
                     className: "bt-soft bt-soft-sm bt-danger",
                     disabled: writeDisabled || busy,
@@ -84071,16 +87592,16 @@ function ExternalAccessPage({ roster, actions }) {
           })
         )
       ),
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         SettingSection,
         { title: t("Members · {count}", { count: users.length }) },
-        (0, import_react92.createElement)(
+        (0, import_react95.createElement)(
           "div",
           { className: "bt-set-row bt-bs-row bt-bs-stack" },
-          (0, import_react92.createElement)(
+          (0, import_react95.createElement)(
             "div",
             { className: "bt-ea-user-form" },
-            (0, import_react92.createElement)("input", {
+            (0, import_react95.createElement)("input", {
               className: "bt-input",
               placeholder: t("Member ID (e.g. alice)"),
               "aria-label": t("Member ID"),
@@ -84088,7 +87609,7 @@ function ExternalAccessPage({ roster, actions }) {
               disabled: writeDisabled || userForm.editing || savingUser,
               onChange: (event) => setUserForm((prev) => ({ ...prev, id: event.target.value }))
             }),
-            (0, import_react92.createElement)("input", {
+            (0, import_react95.createElement)("input", {
               className: "bt-input",
               placeholder: t("Display name"),
               "aria-label": t("Display name"),
@@ -84096,7 +87617,7 @@ function ExternalAccessPage({ roster, actions }) {
               disabled: writeDisabled || savingUser,
               onChange: (event) => setUserForm((prev) => ({ ...prev, name: event.target.value }))
             }),
-            (0, import_react92.createElement)("input", {
+            (0, import_react95.createElement)("input", {
               type: "number",
               min: 0,
               className: "bt-input bt-ea-num",
@@ -84106,7 +87627,7 @@ function ExternalAccessPage({ roster, actions }) {
               disabled: writeDisabled || savingUser,
               onChange: (event) => setUserForm((prev) => ({ ...prev, rateLimitPerMin: event.target.value }))
             }),
-            (0, import_react92.createElement)("input", {
+            (0, import_react95.createElement)("input", {
               type: "number",
               min: 0,
               className: "bt-input bt-ea-num",
@@ -84116,7 +87637,7 @@ function ExternalAccessPage({ roster, actions }) {
               disabled: writeDisabled || savingUser,
               onChange: (event) => setUserForm((prev) => ({ ...prev, dailyQuota: event.target.value }))
             }),
-            (0, import_react92.createElement)("input", {
+            (0, import_react95.createElement)("input", {
               type: "number",
               min: 0,
               className: "bt-input bt-ea-num",
@@ -84126,46 +87647,46 @@ function ExternalAccessPage({ roster, actions }) {
               disabled: writeDisabled || savingUser,
               onChange: (event) => setUserForm((prev) => ({ ...prev, maxConcurrentRuns: event.target.value }))
             }),
-            (0, import_react92.createElement)("button", {
+            (0, import_react95.createElement)("button", {
               type: "button",
               className: "bt-send bt-soft-sm",
               disabled: writeDisabled || savingUser,
               onClick: () => void saveMember()
             }, userForm.editing ? t("Update member") : t("Add member")),
-            userForm.editing ? (0, import_react92.createElement)("button", {
+            userForm.editing ? (0, import_react95.createElement)("button", {
               type: "button",
               className: "bt-soft bt-soft-sm",
               onClick: () => setUserForm({ id: "", name: "", rateLimitPerMin: "30", dailyQuota: "200", maxConcurrentRuns: "4", editing: false })
             }, t("Cancel")) : null
           )
         ),
-        users.length === 0 ? (0, import_react92.createElement)(EmptyState, null, t("No external members yet.")) : users.map((user) => {
+        users.length === 0 ? (0, import_react95.createElement)(EmptyState, null, t("No external members yet.")) : users.map((user) => {
           const enabled = isUserEnabled(user);
           const selected = user.id === selectedUserId;
           const rate = user.rateLimitPerMin ?? user.rate_limit_per_min ?? 30;
           const daily = user.dailyQuota ?? user.daily_quota ?? 200;
           const conc = user.maxConcurrentRuns ?? user.max_concurrent_runs ?? 4;
-          return (0, import_react92.createElement)(
+          return (0, import_react95.createElement)(
             "div",
             {
               key: user.id,
               className: "bt-set-row bt-bs-row bt-ea-member-row",
               "data-selected": selected || void 0
             },
-            (0, import_react92.createElement)(
+            (0, import_react95.createElement)(
               "button",
               {
                 type: "button",
                 className: "bt-ea-member-pick",
                 onClick: () => setSelectedUserId(user.id)
               },
-              (0, import_react92.createElement)("span", { className: "bt-bs-label" }, user.name || user.id),
-              (0, import_react92.createElement)("span", { className: "bt-set-hint" }, `${user.id} · ${rate}/min · ${daily}/day · max ${conc}${user.hasPin ? ` · ${t("PIN set")}` : ""}`)
+              (0, import_react95.createElement)("span", { className: "bt-bs-label" }, user.name || user.id),
+              (0, import_react95.createElement)("span", { className: "bt-set-hint" }, `${user.id} · ${rate}/min · ${daily}/day · max ${conc}${user.hasPin ? ` · ${t("PIN set")}` : ""}`)
             ),
-            (0, import_react92.createElement)(
+            (0, import_react95.createElement)(
               "div",
               { className: "bt-ea-row-actions" },
-              (0, import_react92.createElement)("button", {
+              (0, import_react95.createElement)("button", {
                 type: "button",
                 className: "bt-soft bt-soft-sm",
                 disabled: writeDisabled,
@@ -84178,7 +87699,7 @@ function ExternalAccessPage({ roster, actions }) {
                   editing: true
                 })
               }, t("Edit")),
-              (0, import_react92.createElement)(Switch, {
+              (0, import_react95.createElement)(Switch, {
                 on: enabled,
                 label: t("Enable {name}", { name: user.name || user.id }),
                 disabled: writeDisabled,
@@ -84188,13 +87709,13 @@ function ExternalAccessPage({ roster, actions }) {
           );
         })
       ),
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         SettingSection,
         { title: t("Access tokens") },
-        (0, import_react92.createElement)(
+        (0, import_react95.createElement)(
           SettingRow,
           { label: t("Member"), hint: t("Tokens are shown only once at creation. Existing plaintext tokens cannot be retrieved.") },
-          (0, import_react92.createElement)(SelectMenu, {
+          (0, import_react95.createElement)(SelectMenu, {
             className: "bt-sel",
             "aria-label": t("Select member for tokens"),
             value: selectedUserId,
@@ -84204,13 +87725,13 @@ function ExternalAccessPage({ roster, actions }) {
             onChange: (nextValue) => setSelectedUserId(nextValue)
           })
         ),
-        selectedUserId ? (0, import_react92.createElement)(
+        selectedUserId ? (0, import_react95.createElement)(
           "div",
           { className: "bt-set-row bt-bs-row" },
-          (0, import_react92.createElement)(
+          (0, import_react95.createElement)(
             "div",
             { className: "bt-ea-inline-form" },
-            (0, import_react92.createElement)("input", {
+            (0, import_react95.createElement)("input", {
               className: "bt-input",
               placeholder: t("Token label (e.g. laptop)"),
               "aria-label": t("Token label"),
@@ -84218,7 +87739,7 @@ function ExternalAccessPage({ roster, actions }) {
               disabled: writeDisabled || creatingToken,
               onChange: (event) => setTokenLabel(event.target.value)
             }),
-            (0, import_react92.createElement)("button", {
+            (0, import_react95.createElement)("button", {
               type: "button",
               className: "bt-send bt-soft-sm",
               disabled: writeDisabled || creatingToken || !selectedUserId,
@@ -84226,23 +87747,23 @@ function ExternalAccessPage({ roster, actions }) {
             }, creatingToken ? t("Creating…") : t("Create token"))
           )
         ) : null,
-        visibleTokens.length === 0 ? (0, import_react92.createElement)(EmptyState, null, t("No tokens for this member.")) : visibleTokens.map((token) => {
+        visibleTokens.length === 0 ? (0, import_react95.createElement)(EmptyState, null, t("No tokens for this member.")) : visibleTokens.map((token) => {
           const prefix = token.tokenPrefix ?? token.token_prefix ?? token.prefix ?? token.id;
           const revokedAt = token.revokedAt ?? token.revoked_at ?? null;
           const lastUsedAt = token.lastUsedAt ?? token.last_used_at ?? null;
-          return (0, import_react92.createElement)(
+          return (0, import_react95.createElement)(
             "div",
             { key: token.id, className: "bt-set-row bt-bs-row" },
-            (0, import_react92.createElement)(
+            (0, import_react95.createElement)(
               "span",
               { className: "bt-set-copy" },
-              (0, import_react92.createElement)("span", { className: "bt-bs-label bt-ea-mono" }, `${prefix}…`),
-              (0, import_react92.createElement)("span", { className: "bt-set-hint" }, [
+              (0, import_react95.createElement)("span", { className: "bt-bs-label bt-ea-mono" }, `${prefix}…`),
+              (0, import_react95.createElement)("span", { className: "bt-set-hint" }, [
                 token.label || t("Unnamed token"),
                 lastUsedAt ? t("Last used") : t("Never used")
               ].join(" · "))
             ),
-            revokedAt ? (0, import_react92.createElement)("span", { className: "bt-tag" }, t("Revoked")) : (0, import_react92.createElement)("button", {
+            revokedAt ? (0, import_react95.createElement)("span", { className: "bt-tag" }, t("Revoked")) : (0, import_react95.createElement)("button", {
               type: "button",
               className: "bt-soft bt-soft-sm bt-danger",
               disabled: writeDisabled,
@@ -84251,31 +87772,31 @@ function ExternalAccessPage({ roster, actions }) {
           );
         })
       ),
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         SettingSection,
         { title: t("Bot grants") },
-        !selectedUserId ? (0, import_react92.createElement)(EmptyState, null, t("Select or create a member first.")) : eligibleBots.length === 0 ? (0, import_react92.createElement)(
+        !selectedUserId ? (0, import_react95.createElement)(EmptyState, null, t("Select or create a member first.")) : eligibleBots.length === 0 ? (0, import_react95.createElement)(
           "div",
           { className: "bt-set-row bt-bs-row" },
-          (0, import_react92.createElement)(
+          (0, import_react95.createElement)(
             "span",
             { className: "bt-set-copy" },
-            (0, import_react92.createElement)("span", { className: "bt-set-hint" }, t("No non-Main Bots have external access enabled yet."))
+            (0, import_react95.createElement)("span", { className: "bt-set-hint" }, t("No non-Main Bots have external access enabled yet."))
           ),
-          typeof actions?.openSettings === "function" ? (0, import_react92.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.openSettings("bots") }, t("Open Bots")) : null
+          typeof actions?.openSettings === "function" ? (0, import_react95.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.openSettings("bots") }, t("Open Bots")) : null
         ) : eligibleBots.map((bot) => {
           const granted = isGranted(selectedUserId, bot.id);
           const busyKey = `${selectedUserId}:${bot.id}`;
-          return (0, import_react92.createElement)(
+          return (0, import_react95.createElement)(
             "label",
             { key: bot.id, className: "bt-set-row bt-bs-row bt-ea-grant-row", "data-grant-bot": bot.id },
-            (0, import_react92.createElement)(
+            (0, import_react95.createElement)(
               "span",
               { className: "bt-set-copy" },
-              (0, import_react92.createElement)("span", { className: "bt-bs-label" }, bot.name),
-              bot.role ? (0, import_react92.createElement)("span", { className: "bt-set-hint" }, bot.role) : null
+              (0, import_react95.createElement)("span", { className: "bt-bs-label" }, bot.name),
+              bot.role ? (0, import_react95.createElement)("span", { className: "bt-set-hint" }, bot.role) : null
             ),
-            (0, import_react92.createElement)("input", {
+            (0, import_react95.createElement)("input", {
               type: "checkbox",
               checked: granted,
               disabled: writeDisabled || grantBusy === busyKey,
@@ -84285,21 +87806,21 @@ function ExternalAccessPage({ roster, actions }) {
           );
         })
       ),
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         SettingSection,
         {
           title: t("Connect templates"),
-          action: (0, import_react92.createElement)(
+          action: (0, import_react95.createElement)(
             "div",
             { className: "bt-ea-row-actions" },
-            (0, import_react92.createElement)("button", {
+            (0, import_react95.createElement)("button", {
               type: "button",
               className: "bt-soft bt-soft-sm",
               "data-download-shortcut": "",
               disabled: buildingShortcut || connectInfo?.canSignShortcut === false,
               onClick: () => void downloadShortcut()
             }, buildingShortcut ? t("Building…") : t("Download iOS Shortcut")),
-            (0, import_react92.createElement)("button", {
+            (0, import_react95.createElement)("button", {
               type: "button",
               className: "bt-soft bt-soft-sm",
               disabled: !selectedUserId || loadingConnect,
@@ -84307,28 +87828,28 @@ function ExternalAccessPage({ roster, actions }) {
             }, loadingConnect ? t("Loading…") : t("Reload"))
           )
         },
-        !selectedUserId ? (0, import_react92.createElement)(EmptyState, null, t("Select a member to view Remote MCP config templates.")) : templates.length === 0 ? (0, import_react92.createElement)(EmptyState, null, loadingConnect ? t("Loading…") : t("No templates available yet.")) : templates.map((tpl) => (0, import_react92.createElement)(
+        !selectedUserId ? (0, import_react95.createElement)(EmptyState, null, t("Select a member to view Remote MCP config templates.")) : templates.length === 0 ? (0, import_react95.createElement)(EmptyState, null, loadingConnect ? t("Loading…") : t("No templates available yet.")) : templates.map((tpl) => (0, import_react95.createElement)(
           "div",
           { key: tpl.id, className: "bt-set-row bt-bs-row bt-bs-stack", "data-connect-template": tpl.id },
-          (0, import_react92.createElement)(
+          (0, import_react95.createElement)(
             "div",
             { className: "bt-ea-tpl-head" },
-            (0, import_react92.createElement)("span", { className: "bt-bs-label" }, tpl.label),
-            (0, import_react92.createElement)(
+            (0, import_react95.createElement)("span", { className: "bt-bs-label" }, tpl.label),
+            (0, import_react95.createElement)(
               "div",
               { className: "bt-ea-row-actions" },
-              tpl.downloadFilename ? (0, import_react92.createElement)(DownloadButton, { filename: tpl.downloadFilename, text: tpl.text, label: "Download SKILL.md" }) : null,
-              (0, import_react92.createElement)(CopyButton2, { text: tpl.text, label: "Copy" })
+              tpl.downloadFilename ? (0, import_react95.createElement)(DownloadButton, { filename: tpl.downloadFilename, text: tpl.text, label: "Download SKILL.md" }) : null,
+              (0, import_react95.createElement)(CopyButton2, { text: tpl.text, label: "Copy" })
             )
           ),
-          tpl.hint ? (0, import_react92.createElement)("span", { className: "bt-set-hint" }, tpl.hint) : null,
-          (0, import_react92.createElement)("pre", { className: tpl.tall ? "bt-ea-code bt-ea-code-tall" : "bt-ea-code" }, (0, import_react92.createElement)("code", null, tpl.text))
+          tpl.hint ? (0, import_react95.createElement)("span", { className: "bt-set-hint" }, tpl.hint) : null,
+          (0, import_react95.createElement)("pre", { className: tpl.tall ? "bt-ea-code bt-ea-code-tall" : "bt-ea-code" }, (0, import_react95.createElement)("code", null, tpl.text))
         ))
       ),
-      (0, import_react92.createElement)(
+      (0, import_react95.createElement)(
         SettingSection,
         { title: t("Active external threads · {count}", { count: threads.length }) },
-        threads.length === 0 ? (0, import_react92.createElement)(EmptyState, null, t("No active external threads.")) : threads.map((entry) => {
+        threads.length === 0 ? (0, import_react95.createElement)(EmptyState, null, t("No active external threads.")) : threads.map((entry) => {
           const runInfo = entry?.activeRun && typeof entry.activeRun === "object" ? entry.activeRun : entry;
           const statusKey = String(runInfo?.status ?? "").trim();
           const runId = runInfo?.runId ?? runInfo?.run_id ?? "";
@@ -84340,23 +87861,23 @@ function ExternalAccessPage({ roster, actions }) {
           const userName = entry.userName ?? entry.userId ?? entry.user_id ?? "";
           const cancellable = Boolean(runId) && CANCELLABLE_STATUSES.has(statusKey);
           const canView = Boolean(threadId) && typeof actions?.readExternalThreadMessages === "function";
-          return (0, import_react92.createElement)(
+          return (0, import_react95.createElement)(
             "div",
             { key: runId || threadId || `${entry.userId}:${botId}:${threadLabel}`, className: "bt-set-row bt-bs-row" },
-            (0, import_react92.createElement)(
+            (0, import_react95.createElement)(
               "span",
               { className: "bt-set-copy" },
-              (0, import_react92.createElement)("span", { className: "bt-bs-label" }, [botName, threadLabel].filter(Boolean).join(" · ")),
-              (0, import_react92.createElement)("span", { className: "bt-set-hint" }, [userName, runId ? `run: ${runId}` : ""].filter(Boolean).join(" · "))
+              (0, import_react95.createElement)("span", { className: "bt-bs-label" }, [botName, threadLabel].filter(Boolean).join(" · ")),
+              (0, import_react95.createElement)("span", { className: "bt-set-hint" }, [userName, runId ? `run: ${runId}` : ""].filter(Boolean).join(" · "))
             ),
-            (0, import_react92.createElement)(
+            (0, import_react95.createElement)(
               "div",
               { className: "bt-ea-row-actions" },
-              statusKey ? (0, import_react92.createElement)("span", {
+              statusKey ? (0, import_react95.createElement)("span", {
                 className: "bt-tag",
                 "data-tone": statusKey === "waiting_approval" || statusKey === "needs_input" || statusKey === "paused_verification" ? "warn" : void 0
               }, t(STATUS_LABELS2[statusKey] ?? statusKey)) : null,
-              canView ? (0, import_react92.createElement)("button", {
+              canView ? (0, import_react95.createElement)("button", {
                 type: "button",
                 className: "bt-soft bt-soft-sm",
                 "data-view-thread": threadId,
@@ -84370,7 +87891,7 @@ function ExternalAccessPage({ roster, actions }) {
                   activeRun: runInfo
                 })
               }, t("View chat")) : null,
-              cancellable ? (0, import_react92.createElement)("button", {
+              cancellable ? (0, import_react95.createElement)("button", {
                 type: "button",
                 className: "bt-soft bt-soft-sm bt-danger",
                 disabled: writeDisabled || cancellingRun === runId,
@@ -84381,13 +87902,13 @@ function ExternalAccessPage({ roster, actions }) {
         })
       )
     ) : null,
-    (0, import_react92.createElement)(OneTimeTokenModal, {
+    (0, import_react95.createElement)(OneTimeTokenModal, {
       tokenInfo: createdToken,
       publicBaseUrl: effectivePublicUrl,
       lang: uiLang,
       onClose: () => setCreatedToken(null)
     }),
-    viewingThread ? (0, import_react92.createElement)(ExternalThreadDialog, {
+    viewingThread ? (0, import_react95.createElement)(ExternalThreadDialog, {
       thread: viewingThread,
       botName: viewingThread.botName,
       actions,
@@ -84428,7 +87949,7 @@ var EXTERNAL_ACCESS_CSS = `
 `;
 
 // src/client/settings.js
-var import_react93 = require("react");
+var import_react96 = require("react");
 init_i18n();
 var isMac2 = () => typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? navigator.userAgent ?? "");
 var NAV_GROUPS = [
@@ -84461,30 +87982,31 @@ var NAV_GROUPS = [
     icon: "external-access",
     pages: [["external-access", "External Access"]],
     section: "main"
-  }
+  },
+  { id: "usage", label: "Usage", icon: "usage", pages: [["usage", "Usage"]], section: "main" }
 ];
 var GROUP_ALIASES = { team: "bots", tools: "capabilities", guide: "overview" };
 var LOOK_ITEMS = ["appearance", "font-size"];
 var NEW_BOT_ITEMS = ["permission"];
 var BASIC_ITEMS = ["language", "composer-enter"];
 var lookRows = (dsh) => LOOK_ITEMS.filter((id) => (dsh?.items ?? []).some((row) => row.id === id)).map((id) => dshItem(dsh, id));
-var dshItem = (dsh, id) => (0, import_react93.createElement)(
+var dshItem = (dsh, id) => (0, import_react96.createElement)(
   "div",
   { key: id, className: "bt-dsh-item", "data-item": id },
-  dsh.preferences && PREFERENCE_ITEMS.has(id) ? (0, import_react93.createElement)(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot("settings.general.item", { SelectMenu }, { only: id })
+  dsh.preferences && PREFERENCE_ITEMS.has(id) ? (0, import_react96.createElement)(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot("settings.general.item", { SelectMenu }, { only: id })
 );
 var PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, models: SlidersIcon, "bot-models": LayersIcon, capabilities: BlocksIcon, schedules: ClockIcon, secrets: KeyIcon, "external-access": GlobeIcon };
 var BACKGROUND_AFTER_SEC = 5;
 function SecondsField({ label, value, save, disabled = false }) {
-  const [text, setText] = (0, import_react93.useState)(String(value));
-  (0, import_react93.useEffect)(() => setText(String(value)), [value]);
+  const [text, setText] = (0, import_react96.useState)(String(value));
+  (0, import_react96.useEffect)(() => setText(String(value)), [value]);
   const commit = () => {
     if (disabled) return;
     const number = Number(text);
     if (text.trim() !== "" && Number.isInteger(number) && number >= 0 && number <= 600 && number !== value) save(number);
     else setText(String(value));
   };
-  return (0, import_react93.createElement)("input", { className: "bt-input bt-set-number", type: "number", min: 0, max: 600, step: 1, disabled, "aria-label": label, value: text, onChange: (event) => setText(event.target.value), onBlur: commit, onKeyDown: (event) => {
+  return (0, import_react96.createElement)("input", { className: "bt-input bt-set-number", type: "number", min: 0, max: 600, step: 1, disabled, "aria-label": label, value: text, onChange: (event) => setText(event.target.value), onBlur: commit, onKeyDown: (event) => {
     if (event.key === "Enter") event.target.blur();
   } });
 }
@@ -84510,7 +88032,7 @@ var activityTime2 = (at3) => {
   if (!Number.isFinite(at3)) return "—";
   const date = new Date(at3);
   try {
-    return (0, import_react93.createElement)("time", { dateTime: date.toISOString() }, new Intl.DateTimeFormat(dateLocale(), { dateStyle: "medium", timeStyle: "medium" }).format(date));
+    return (0, import_react96.createElement)("time", { dateTime: date.toISOString() }, new Intl.DateTimeFormat(dateLocale(), { dateStyle: "medium", timeStyle: "medium" }).format(date));
   } catch {
     return String(at3);
   }
@@ -84531,23 +88053,23 @@ function ModelActivity({ activity, role }) {
     ["Fallbacks", value("fallbacks")],
     ["Status", activity.status ? activityStatusLabel(activity.status) : "—"]
   ];
-  return (0, import_react93.createElement)(
+  return (0, import_react96.createElement)(
     "details",
     { className: "bt-model-activity", "data-model-activity": role },
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       "summary",
       { className: "bt-model-activity-summary" },
-      (0, import_react93.createElement)("span", { className: "bt-model-activity-title" }, t("Model activity")),
-      (0, import_react93.createElement)("span", { className: "bt-model-activity-window" }, t("Totals since this run"))
+      (0, import_react96.createElement)("span", { className: "bt-model-activity-title" }, t("Model activity")),
+      (0, import_react96.createElement)("span", { className: "bt-model-activity-window" }, t("Totals since this run"))
     ),
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       "dl",
       { className: "bt-model-activity-grid" },
-      rows2.map(([label, text]) => (0, import_react93.createElement)(
+      rows2.map(([label, text]) => (0, import_react96.createElement)(
         "div",
         { key: label, className: "bt-model-activity-item" },
-        (0, import_react93.createElement)("dt", null, t(label)),
-        (0, import_react93.createElement)("dd", null, text)
+        (0, import_react96.createElement)("dt", null, t(label)),
+        (0, import_react96.createElement)("dd", null, text)
       ))
     )
   );
@@ -84561,8 +88083,8 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
   const prefs = roster.prefs ?? {};
   const readOnly = Boolean(roster?.readOnly);
   const inAgentMode = Boolean(actions.setSurface && actions.surfaceMode?.() === "agent");
-  const [advancedOpen, setAdvancedOpen] = (0, import_react93.useState)(() => Boolean(openAdvanced));
-  (0, import_react93.useEffect)(() => {
+  const [advancedOpen, setAdvancedOpen] = (0, import_react96.useState)(() => Boolean(openAdvanced));
+  (0, import_react96.useEffect)(() => {
     if (openAdvanced) setAdvancedOpen(true);
   }, [openAdvanced]);
   const advancedSummary = t("Background work");
@@ -84579,21 +88101,21 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
   const autoDreamOn = typeof prefs.autoDreamEnabled === "boolean" ? prefs.autoDreamEnabled : roster.memoryReview === true;
   return [
     // In Agent mode, keep the way back to Bot mode visible at the top.
-    inAgentMode ? (0, import_react93.createElement)(
+    inAgentMode ? (0, import_react96.createElement)(
       SettingSection,
       { key: "mode", title: t("Mode"), settingId: "surface-mode" },
-      (0, import_react93.createElement)(SettingRow, { label: t("Bot mode") }, (0, import_react93.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", onClick: () => actions.setSurface("bot") }, t("Switch")))
+      (0, import_react96.createElement)(SettingRow, { label: t("Bot mode") }, (0, import_react96.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", onClick: () => actions.setSurface("bot") }, t("Switch")))
     ) : null,
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       SettingSection,
       { key: "new-bots", title: t("New Bots") },
-      (0, import_react93.createElement)(
-        import_react93.Fragment,
+      (0, import_react96.createElement)(
+        import_react96.Fragment,
         null,
-        (0, import_react93.createElement)(
+        (0, import_react96.createElement)(
           SettingRow,
           { label: t("Default model"), className: "bt-set-model", tour: "default-model", settingId: "default-model" },
-          (0, import_react93.createElement)(ModelMenu, {
+          (0, import_react96.createElement)(ModelMenu, {
             bot: { id: "new-bots", name: t("New Bots"), model: isLocalRoute(prefs.defaultBotModel) ? void 0 : prefs.defaultBotModel, effort: prefs.defaultBotEffort ?? void 0 },
             roster,
             actions,
@@ -84606,26 +88128,26 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
             onPick: (ref) => run2(actions.setPrefs({ defaultBotModel: ref })),
             onPickEffort: (effort) => run2(actions.setPrefs({ defaultBotEffort: effort ?? null }))
           }),
-          prefs.defaultBotModel ? (0, import_react93.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ defaultBotModel: null })) }, t("Reset")) : null
+          prefs.defaultBotModel ? (0, import_react96.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ defaultBotModel: null })) }, t("Reset")) : null
         ),
-        (0, import_react93.createElement)(ModelActivity, { activity: roster.modelActivity?.bot, role: "bot" })
+        (0, import_react96.createElement)(ModelActivity, { activity: roster.modelActivity?.bot, role: "bot" })
       ),
       ...newBotDsh.map((id) => dshItem(dsh, id))
     ),
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       SettingSection,
       { key: "basics", title: t("Basics") },
       basicDsh.includes("language") ? dshItem(dsh, "language") : null,
       ...lookDsh,
-      (0, import_react93.createElement)(
+      (0, import_react96.createElement)(
         SettingRow,
         { label: t("Enter sends message"), settingId: "enter-send" },
-        (0, import_react93.createElement)(Switch, { label: t("Enter sends message"), on: prefs.enterToSend !== false, disabled: readOnly, onChange: (enterToSend) => run2(actions.setPrefs({ enterToSend })) })
+        (0, import_react96.createElement)(Switch, { label: t("Enter sends message"), on: prefs.enterToSend !== false, disabled: readOnly, onChange: (enterToSend) => run2(actions.setPrefs({ enterToSend })) })
       ),
-      !basicDsh.includes("composer-enter") ? (0, import_react93.createElement)(
+      !basicDsh.includes("composer-enter") ? (0, import_react96.createElement)(
         SettingRow,
         { label: t("Enter while running"), settingId: "enter-while-running" },
-        (0, import_react93.createElement)(Choice, {
+        (0, import_react96.createElement)(Choice, {
           label: t("Enter while running"),
           value: runningEnterMode(prefs),
           options: [["queue", "Queue"], ["steer", "Steer"]],
@@ -84634,16 +88156,16 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
         })
       ) : dshItem(dsh, "composer-enter")
     ),
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       SettingSection,
       { key: "approvals", title: t("Approvals") },
-      (0, import_react93.createElement)(
-        import_react93.Fragment,
+      (0, import_react96.createElement)(
+        import_react96.Fragment,
         null,
-        (0, import_react93.createElement)(
+        (0, import_react96.createElement)(
           SettingRow,
           { label: t("Approval model"), className: "bt-set-model", settingId: "approval-model", hint: t("Used only to review approval requests for tool use. It does not affect normal replies. Higher effort levels can make approvals slower and cost more tokens.") },
-          (0, import_react93.createElement)(ModelMenu, {
+          (0, import_react96.createElement)(ModelMenu, {
             bot: { id: "approval-model", name: t("Approval model"), model: prefs.approvalModel || defaultEffortModel, effort: prefs.approvalEffort ?? void 0 },
             roster: { ...roster, models: remoteModels },
             actions,
@@ -84656,24 +88178,24 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
             onPick: (ref) => run2(actions.setPrefs({ approvalModel: ref })),
             onPickEffort: (effort) => run2(actions.setPrefs({ approvalEffort: effort ?? null }))
           }),
-          prefs.approvalModel ? (0, import_react93.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ approvalModel: null })) }, t("Follow team default")) : null
+          prefs.approvalModel ? (0, import_react96.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ approvalModel: null })) }, t("Follow team default")) : null
         ),
-        (0, import_react93.createElement)(ModelActivity, { activity: roster.modelActivity?.approval, role: "approval" })
+        (0, import_react96.createElement)(ModelActivity, { activity: roster.modelActivity?.approval, role: "approval" })
       )
     ),
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       SettingSection,
       { key: "memory", title: t("Memory") },
       ...memoryReviewAvailable ? [
-        (0, import_react93.createElement)(
+        (0, import_react96.createElement)(
           SettingRow,
           { key: "memory-review", label: t("Automatic memory extraction"), settingId: "memory-review", hint: t("Automatically extracts useful memories from recent conversations.") },
-          (0, import_react93.createElement)(Switch, { label: t("Automatic memory extraction"), on: roster.memoryReview === true, disabled: readOnly, onChange: (memoryReview) => run2(actions.setPrefs({ memoryReview })) })
+          (0, import_react96.createElement)(Switch, { label: t("Automatic memory extraction"), on: roster.memoryReview === true, disabled: readOnly, onChange: (memoryReview) => run2(actions.setPrefs({ memoryReview })) })
         ),
-        (0, import_react93.createElement)(
-          import_react93.Fragment,
+        (0, import_react96.createElement)(
+          import_react96.Fragment,
           { key: "memory-review-model" },
-          (0, import_react93.createElement)(
+          (0, import_react96.createElement)(
             SettingRow,
             {
               label: t("Memory engine model"),
@@ -84681,7 +88203,7 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
               settingId: "memory-review-model",
               hint: t("Automatic memory extraction sends conversation excerpts and relevant saved memory entries to the selected model provider.")
             },
-            (0, import_react93.createElement)(ModelMenu, {
+            (0, import_react96.createElement)(ModelMenu, {
               bot: { id: "memory-review-model", name: t("Memory engine model"), model: prefs.memoryReviewModel, effort: prefs.memoryReviewEffort ?? void 0 },
               roster: { ...roster, models: remoteModels },
               actions,
@@ -84696,43 +88218,43 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
               onPickEffort: (effort) => run2(actions.setPrefs({ memoryReviewEffort: effort ?? null }))
             })
           ),
-          (0, import_react93.createElement)(ModelActivity, { activity: roster.modelActivity?.memory, role: "memory" })
+          (0, import_react96.createElement)(ModelActivity, { activity: roster.modelActivity?.memory, role: "memory" })
         )
       ] : [],
-      (0, import_react93.createElement)(
+      (0, import_react96.createElement)(
         SettingRow,
         { key: "recall", label: t("Bring up related memory"), settingId: "memory-recall", hint: t("Automatically recalls relevant saved memories when Bots reply.") },
-        (0, import_react93.createElement)(Switch, { label: t("Bring up related memory"), on: prefs.memoryAutoRecall !== false, disabled: readOnly, onChange: (memoryAutoRecall) => run2(actions.setPrefs({ memoryAutoRecall })) })
+        (0, import_react96.createElement)(Switch, { label: t("Bring up related memory"), on: prefs.memoryAutoRecall !== false, disabled: readOnly, onChange: (memoryAutoRecall) => run2(actions.setPrefs({ memoryAutoRecall })) })
       ),
       ...autoDreamAvailable ? [
-        (0, import_react93.createElement)(
+        (0, import_react96.createElement)(
           SettingRow,
           { key: "auto-dream", label: t("Automatic memory consolidation"), settingId: "auto-dream", hint: t("Periodically consolidates and tidies saved memories in the background. Consolidation also reads recent conversations.") },
-          (0, import_react93.createElement)(Switch, { label: t("Automatic memory consolidation"), on: autoDreamOn, disabled: readOnly, onChange: (autoDreamEnabled) => run2(actions.setPrefs({ autoDreamEnabled })) })
+          (0, import_react96.createElement)(Switch, { label: t("Automatic memory consolidation"), on: autoDreamOn, disabled: readOnly, onChange: (autoDreamEnabled) => run2(actions.setPrefs({ autoDreamEnabled })) })
         )
       ] : [],
       ...learningAvailable ? [
-        (0, import_react93.createElement)(
+        (0, import_react96.createElement)(
           SettingRow,
           { key: "learning-proposals", label: t("Automatic learning proposals"), settingId: "learning-proposals", hint: t("Automatically proposes reusable skills and AGENTS.md updates from finished conversations.") },
-          (0, import_react93.createElement)(Switch, { label: t("Automatic learning proposals"), on: prefs.learning !== false, disabled: readOnly, onChange: (learning) => run2(actions.setPrefs({ learning })) })
+          (0, import_react96.createElement)(Switch, { label: t("Automatic learning proposals"), on: prefs.learning !== false, disabled: readOnly, onChange: (learning) => run2(actions.setPrefs({ learning })) })
         )
       ] : []
     ),
-    (0, import_react93.createElement)(LocationsSection, { key: "places", actions, run: run2, readOnly }),
-    actions.setSurface && !inAgentMode ? (0, import_react93.createElement)(
+    (0, import_react96.createElement)(LocationsSection, { key: "places", actions, run: run2, readOnly }),
+    actions.setSurface && !inAgentMode ? (0, import_react96.createElement)(
       SettingSection,
       { key: "classic-mode", title: t("Mode"), settingId: "surface-mode" },
-      (0, import_react93.createElement)(
+      (0, import_react96.createElement)(
         SettingRow,
         { label: t("Classic Agent mode") },
-        (0, import_react93.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.setSurface("agent") }, t("Switch"))
+        (0, import_react96.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.setSurface("agent") }, t("Switch"))
       )
     ) : null,
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       SettingSection,
       { key: "more", className: "bt-dsh-items" },
-      (0, import_react93.createElement)(
+      (0, import_react96.createElement)(
         "button",
         {
           type: "button",
@@ -84741,19 +88263,19 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
           "data-tour": "advanced",
           onClick: () => setAdvancedOpen((open) => !open)
         },
-        (0, import_react93.createElement)(
+        (0, import_react96.createElement)(
           "span",
           { className: "bt-set-copy" },
-          (0, import_react93.createElement)("span", { className: "bt-set-collapse-title" }, t("Advanced")),
-          !advancedOpen ? (0, import_react93.createElement)("span", { className: "bt-set-hint" }, advancedSummary) : null
+          (0, import_react96.createElement)("span", { className: "bt-set-collapse-title" }, t("Advanced")),
+          !advancedOpen ? (0, import_react96.createElement)("span", { className: "bt-set-hint" }, advancedSummary) : null
         ),
-        (0, import_react93.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": advancedOpen || void 0 }, (0, import_react93.createElement)(ChevronDownIcon))
+        (0, import_react96.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": advancedOpen || void 0 }, (0, import_react96.createElement)(ChevronDownIcon))
       ),
       advancedOpen ? [
-        (0, import_react93.createElement)(
+        (0, import_react96.createElement)(
           SettingRow,
           { key: "bg", label: t("Background commands after (seconds)"), settingId: "background-after" },
-          (0, import_react93.createElement)(SecondsField, { label: t("Background commands after (seconds)"), value: prefs.backgroundAfterSec ?? BACKGROUND_AFTER_SEC, disabled: readOnly, save: (backgroundAfterSec) => run2(actions.setPrefs({ backgroundAfterSec })) })
+          (0, import_react96.createElement)(SecondsField, { label: t("Background commands after (seconds)"), value: prefs.backgroundAfterSec ?? BACKGROUND_AFTER_SEC, disabled: readOnly, save: (backgroundAfterSec) => run2(actions.setPrefs({ backgroundAfterSec })) })
         ),
         ...more.map((id) => dshItem(dsh, id))
       ] : null
@@ -84761,11 +88283,11 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
   ];
 }
 function LocationsSection({ actions, run: run2, readOnly = false }) {
-  const [team, setTeam] = (0, import_react93.useState)(null);
-  const [data, setData] = (0, import_react93.useState)(null);
-  const [moving, setMoving] = (0, import_react93.useState)(false);
-  const busy = (0, import_react93.useRef)(false);
-  (0, import_react93.useEffect)(() => {
+  const [team, setTeam] = (0, import_react96.useState)(null);
+  const [data, setData] = (0, import_react96.useState)(null);
+  const [moving, setMoving] = (0, import_react96.useState)(false);
+  const busy = (0, import_react96.useRef)(false);
+  (0, import_react96.useEffect)(() => {
     void Promise.resolve(actions.folders()).then((info) => {
       setTeam(info?.team ?? null);
       if (info?.data) setData({ path: info.data });
@@ -84783,24 +88305,24 @@ function LocationsSection({ actions, run: run2, readOnly = false }) {
       setMoving(false);
     }));
   };
-  return (0, import_react93.createElement)(
+  return (0, import_react96.createElement)(
     SettingSection,
     { title: t("Locations"), className: "bt-set-places", tour: "locations", settingId: "locations" },
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       SettingRow,
       { label: t("Team workspace"), settingId: "team-workspace" },
-      team === null ? null : (0, import_react93.createElement)(FolderMenu, { value: team, team: true, actions, run: run2, onPick: pickTeam, disabled: moving || readOnly })
+      team === null ? null : (0, import_react96.createElement)(FolderMenu, { value: team, team: true, actions, run: run2, onPick: pickTeam, disabled: moving || readOnly })
     ),
-    data === null ? null : (0, import_react93.createElement)(SettingRow, { label: t("Data location"), hint: data.path, settingId: "data-location" })
+    data === null ? null : (0, import_react96.createElement)(SettingRow, { label: t("Data location"), hint: data.path, settingId: "data-location" })
   );
 }
 function MainBotsSection({ roster, actions, run: run2 }) {
   const readOnly = Boolean(roster?.readOnly);
   const mains = (roster.mainBotIds ?? []).map((id) => roster.byId[id]).filter(Boolean);
   const first = mains[0];
-  const [confirmed, setConfirmed] = (0, import_react93.useState)(null);
-  const confirmTimer = (0, import_react93.useRef)(0);
-  (0, import_react93.useEffect)(() => () => clearTimeout(confirmTimer.current), []);
+  const [confirmed, setConfirmed] = (0, import_react96.useState)(null);
+  const confirmTimer = (0, import_react96.useRef)(0);
+  (0, import_react96.useEffect)(() => () => clearTimeout(confirmTimer.current), []);
   const toggleMain = (bot, isMain) => {
     if (readOnly) return;
     const turningOn = !isMain;
@@ -84811,16 +88333,16 @@ function MainBotsSection({ roster, actions, run: run2 }) {
       confirmTimer.current = setTimeout(() => setConfirmed((cur) => cur === bot.id ? null : cur), 380);
     });
   };
-  return (0, import_react93.createElement)(
+  return (0, import_react96.createElement)(
     SettingSection,
     { title: t("Main Bots"), tour: "main-bot", settingId: "main-bots" },
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       "div",
       { className: "bt-main-bots", role: "group", "aria-label": t("Main Bots") },
       roster.bots.map((bot) => {
         const isMain = isMainOf(roster, bot.id);
         const isLastMain = isMain && mains.length <= 1;
-        return (0, import_react93.createElement)(
+        return (0, import_react96.createElement)(
           "button",
           {
             key: bot.id,
@@ -84832,16 +88354,16 @@ function MainBotsSection({ roster, actions, run: run2 }) {
             title: isLastMain ? t("Keep at least one Main Bot") : void 0,
             onClick: () => toggleMain(bot, isMain)
           },
-          (0, import_react93.createElement)(BotAvatar, { bot, size: 22, badge: false, live: false }),
-          (0, import_react93.createElement)("span", { className: "bt-main-pill-name" }, bot.name),
-          (0, import_react93.createElement)("span", { key: isMain ? "on" : "off", className: "bt-main-pill-mark", "aria-hidden": true }, isMain ? (0, import_react93.createElement)(CheckIcon) : (0, import_react93.createElement)(PlusIcon))
+          (0, import_react96.createElement)(BotAvatar, { bot, size: 22, badge: false, live: false }),
+          (0, import_react96.createElement)("span", { className: "bt-main-pill-name" }, bot.name),
+          (0, import_react96.createElement)("span", { key: isMain ? "on" : "off", className: "bt-main-pill-mark", "aria-hidden": true }, isMain ? (0, import_react96.createElement)(CheckIcon) : (0, import_react96.createElement)(PlusIcon))
         );
       })
     ),
-    mains.length > 1 ? (0, import_react93.createElement)(
+    mains.length > 1 ? (0, import_react96.createElement)(
       SettingRow,
       { label: t("Primary tile") },
-      (0, import_react93.createElement)(SelectMenu, {
+      (0, import_react96.createElement)(SelectMenu, {
         "aria-label": t("Primary tile"),
         value: first?.id ?? "",
         disabled: readOnly,
@@ -84855,62 +88377,62 @@ function MainBotsSection({ roster, actions, run: run2 }) {
 }
 function BotsPage({ roster, actions, run: run2 }) {
   const readOnly = Boolean(roster?.readOnly);
-  const newBotBtn = (0, import_react93.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-bot", disabled: readOnly, onClick: () => actions.openSettings("bots", "new") }, (0, import_react93.createElement)(PlusIcon), t("New Bot"));
+  const newBotBtn = (0, import_react96.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-bot", disabled: readOnly, onClick: () => actions.openSettings("bots", "new") }, (0, import_react96.createElement)(PlusIcon), t("New Bot"));
   return [
-    (0, import_react93.createElement)(MainBotsSection, { key: "main", roster, actions, run: run2 }),
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(MainBotsSection, { key: "main", roster, actions, run: run2 }),
+    (0, import_react96.createElement)(
       SettingSection,
       { key: "bots", title: t("All Bots · {count}", { count: roster.bots.length }), action: newBotBtn, tour: "bot-list" },
-      roster.bots.map((bot) => (0, import_react93.createElement)(
+      roster.bots.map((bot) => (0, import_react96.createElement)(
         "button",
         { key: bot.id, type: "button", className: "bt-set-row", onClick: () => actions.openSettings("bots", bot.id) },
-        (0, import_react93.createElement)(
+        (0, import_react96.createElement)(
           "span",
           { className: "bt-set-bot" },
-          (0, import_react93.createElement)(BotAvatar, { bot, size: 28, badge: false, live: false }),
-          (0, import_react93.createElement)("span", { className: "bt-row-title" }, bot.name),
-          bot.role ? (0, import_react93.createElement)("span", { className: "bt-tag" }, bot.role) : null,
-          isMainOf(roster, bot.id) ? (0, import_react93.createElement)("span", { className: "bt-tag" }, t("Main Bot")) : null,
-          !isMainOf(roster, bot.id) && bot.externalAccess === true ? (0, import_react93.createElement)("span", { className: "bt-tag bt-tag-external", "data-external-badge": "" }, t("External")) : null,
-          bot.hidden && !isMainOf(roster, bot.id) ? (0, import_react93.createElement)("span", { className: "bt-tag" }, t("Hidden")) : null,
-          bot.blocked !== void 0 ? (0, import_react93.createElement)("span", { className: "bt-tag", "data-tone": "warn" }, t("Needs fix")) : null
+          (0, import_react96.createElement)(BotAvatar, { bot, size: 28, badge: false, live: false }),
+          (0, import_react96.createElement)("span", { className: "bt-row-title" }, bot.name),
+          bot.role ? (0, import_react96.createElement)("span", { className: "bt-tag" }, bot.role) : null,
+          isMainOf(roster, bot.id) ? (0, import_react96.createElement)("span", { className: "bt-tag" }, t("Main Bot")) : null,
+          !isMainOf(roster, bot.id) && bot.externalAccess === true ? (0, import_react96.createElement)("span", { className: "bt-tag bt-tag-external", "data-external-badge": "" }, t("External")) : null,
+          bot.hidden && !isMainOf(roster, bot.id) ? (0, import_react96.createElement)("span", { className: "bt-tag" }, t("Hidden")) : null,
+          bot.blocked !== void 0 ? (0, import_react96.createElement)("span", { className: "bt-tag", "data-tone": "warn" }, t("Needs fix")) : null
         ),
-        (0, import_react93.createElement)("span", { className: "bt-set-hint bt-set-bot-model" }, modelLine(bot, roster)),
-        (0, import_react93.createElement)("span", { className: "bt-chevron" }, (0, import_react93.createElement)(ChevronRightIcon))
+        (0, import_react96.createElement)("span", { className: "bt-set-hint bt-set-bot-model" }, modelLine(bot, roster)),
+        (0, import_react96.createElement)("span", { className: "bt-chevron" }, (0, import_react96.createElement)(ChevronRightIcon))
       ))
     )
   ];
 }
 function GroupsPage({ roster, actions, run: run2 }) {
   const readOnly = Boolean(roster?.readOnly);
-  const [creating, setCreating] = (0, import_react93.useState)(false);
-  const newGroupBtn = creating ? null : (0, import_react93.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-group", disabled: readOnly || roster.bots.length < 2, title: roster.bots.length < 2 ? t("A group chat needs at least two Bots") : void 0, onClick: () => setCreating(true) }, (0, import_react93.createElement)(PlusIcon), t("Create group chat"));
+  const [creating, setCreating] = (0, import_react96.useState)(false);
+  const newGroupBtn = creating ? null : (0, import_react96.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-group", disabled: readOnly || roster.bots.length < 2, title: roster.bots.length < 2 ? t("A group chat needs at least two Bots") : void 0, onClick: () => setCreating(true) }, (0, import_react96.createElement)(PlusIcon), t("Create group chat"));
   return [
-    creating ? (0, import_react93.createElement)(NewGroupForm, { key: "create", roster, actions, run: run2, onCancel: () => setCreating(false), onCreated: (room2) => actions.openSettings("groups", room2.id) }) : null,
-    (0, import_react93.createElement)(
+    creating ? (0, import_react96.createElement)(NewGroupForm, { key: "create", roster, actions, run: run2, onCancel: () => setCreating(false), onCreated: (room2) => actions.openSettings("groups", room2.id) }) : null,
+    (0, import_react96.createElement)(
       SettingSection,
       { key: "groups", title: t("Group chats · {count}", { count: roster.rooms.length }), action: newGroupBtn, tour: "group-list" },
-      roster.rooms.length === 0 ? (0, import_react93.createElement)("div", { className: "bt-set-row" }, (0, import_react93.createElement)("span", { className: "bt-set-hint" }, t("No group chats yet."))) : roster.rooms.map((room2) => {
+      roster.rooms.length === 0 ? (0, import_react96.createElement)("div", { className: "bt-set-row" }, (0, import_react96.createElement)("span", { className: "bt-set-hint" }, t("No group chats yet."))) : roster.rooms.map((room2) => {
         const admin = roster.byId[room2.admin];
-        return (0, import_react93.createElement)(
+        return (0, import_react96.createElement)(
           "button",
           { key: room2.id, type: "button", className: "bt-set-row", onClick: () => actions.openSettings("groups", room2.id) },
-          (0, import_react93.createElement)(
+          (0, import_react96.createElement)(
             "span",
             { className: "bt-set-bot" },
-            (0, import_react93.createElement)(RoomAvatar, { room: room2, roster, size: 28 }),
-            (0, import_react93.createElement)("span", { className: "bt-row-title" }, room2.name),
-            (0, import_react93.createElement)("span", { className: "bt-tag" }, t("{count} members", { count: room2.members.length })),
-            admin ? (0, import_react93.createElement)("span", { className: "bt-tag bt-tag-admin" }, (0, import_react93.createElement)(AdminStar), admin.name) : null,
-            room2.hidden ? (0, import_react93.createElement)("span", { className: "bt-tag" }, t("Hidden")) : null
+            (0, import_react96.createElement)(RoomAvatar, { room: room2, roster, size: 28 }),
+            (0, import_react96.createElement)("span", { className: "bt-row-title" }, room2.name),
+            (0, import_react96.createElement)("span", { className: "bt-tag" }, t("{count} members", { count: room2.members.length })),
+            admin ? (0, import_react96.createElement)("span", { className: "bt-tag bt-tag-admin" }, (0, import_react96.createElement)(AdminStar), admin.name) : null,
+            room2.hidden ? (0, import_react96.createElement)("span", { className: "bt-tag" }, t("Hidden")) : null
           ),
-          (0, import_react93.createElement)("span", { className: "bt-chevron" }, (0, import_react93.createElement)(ChevronRightIcon))
+          (0, import_react96.createElement)("span", { className: "bt-chevron" }, (0, import_react96.createElement)(ChevronRightIcon))
         );
       })
     )
   ];
 }
-var PageBoundary = class extends import_react93.Component {
+var PageBoundary = class extends import_react96.Component {
   state = { failed: false, reset: this.props.reset };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -84923,10 +88445,10 @@ var PageBoundary = class extends import_react93.Component {
     noteClientError("settings-page", error);
   }
   render() {
-    return this.state.failed ? (0, import_react93.createElement)("div", { className: "bt-error", role: "alert" }, t("This page could not be shown.")) : this.props.children;
+    return this.state.failed ? (0, import_react96.createElement)("div", { className: "bt-error", role: "alert" }, t("This page could not be shown.")) : this.props.children;
   }
 };
-var PaletteBoundary = class extends import_react93.Component {
+var PaletteBoundary = class extends import_react96.Component {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -84953,15 +88475,15 @@ var SCROLL_KEYS = /* @__PURE__ */ new Set(["ArrowUp", "ArrowDown", "PageUp", "Pa
 var reducedMotion2 = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 var OWN_HEAD_PARTS = /* @__PURE__ */ new Set(["groups", "schedules", "capabilities"]);
 function SettingsDialog({ page, id, roster, actions: hostActions, leaving = false, dsh }) {
-  const [error, setError] = (0, import_react93.useState)("");
-  const [palette, setPalette] = (0, import_react93.useState)(false);
-  const [paletteFailures, setPaletteFailures] = (0, import_react93.useState)(0);
-  const [advancedToken, setAdvancedToken] = (0, import_react93.useState)(0);
-  const [resetFilterToken, setShortcutsResetToken] = (0, import_react93.useState)(0);
-  const [settingFocusToken, setSettingFocusToken] = (0, import_react93.useState)(0);
-  const [searchSpot, setSearchSpot] = (0, import_react93.useState)(null);
-  const highlightedRef = (0, import_react93.useRef)({ el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null });
-  const clearSearchHighlight = (0, import_react93.useCallback)(() => {
+  const [error, setError] = (0, import_react96.useState)("");
+  const [palette, setPalette] = (0, import_react96.useState)(false);
+  const [paletteFailures, setPaletteFailures] = (0, import_react96.useState)(0);
+  const [advancedToken, setAdvancedToken] = (0, import_react96.useState)(0);
+  const [resetFilterToken, setShortcutsResetToken] = (0, import_react96.useState)(0);
+  const [settingFocusToken, setSettingFocusToken] = (0, import_react96.useState)(0);
+  const [searchSpot, setSearchSpot] = (0, import_react96.useState)(null);
+  const highlightedRef = (0, import_react96.useRef)({ el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null });
+  const clearSearchHighlight = (0, import_react96.useCallback)(() => {
     const cur = highlightedRef.current;
     clearTimeout(cur.fadeTimer);
     clearTimeout(cur.clearTimer);
@@ -84970,18 +88492,18 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     highlightedRef.current = { el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null };
     setSearchSpot(null);
   }, []);
-  const [tour, setTour] = (0, import_react93.useState)(() => !leaving && (!page || page === "overview" || page === "general" || page === "guide") && !id && canAutoStartTour() ? { mode: "full", nonce: 1 } : null);
-  const dialogRef = (0, import_react93.useRef)(null);
-  const scrollRef = (0, import_react93.useRef)(null);
-  const tourNonceRef = (0, import_react93.useRef)(1);
-  const tourRef = (0, import_react93.useRef)(tour);
+  const [tour, setTour] = (0, import_react96.useState)(() => !leaving && (!page || page === "overview" || page === "general" || page === "guide") && !id && canAutoStartTour() ? { mode: "full", nonce: 1 } : null);
+  const dialogRef = (0, import_react96.useRef)(null);
+  const scrollRef = (0, import_react96.useRef)(null);
+  const tourNonceRef = (0, import_react96.useRef)(1);
+  const tourRef = (0, import_react96.useRef)(tour);
   tourRef.current = tour;
-  const transition = (0, import_react93.useMemo)(() => pageTransition(), []);
-  const routeRef = (0, import_react93.useRef)({ page, id });
+  const transition = (0, import_react96.useMemo)(() => pageTransition(), []);
+  const routeRef = (0, import_react96.useRef)({ page, id });
   routeRef.current = { page, id };
-  const askedRef = (0, import_react93.useRef)(null);
-  const [jump, setJump] = (0, import_react93.useState)(0);
-  const navigate = (0, import_react93.useMemo)(() => (route2, counted) => {
+  const askedRef = (0, import_react96.useRef)(null);
+  const [jump, setJump] = (0, import_react96.useState)(0);
+  const navigate = (0, import_react96.useMemo)(() => (route2, counted) => {
     const [nextPage = "general", nextId = null] = route2;
     const apply2 = () => {
       if (counted) setJump((count) => count + 1);
@@ -84997,43 +88519,43 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     transition.start(apply2);
     return void 0;
   }, [hostActions, transition]);
-  const actions = (0, import_react93.useMemo)(
+  const actions = (0, import_react96.useMemo)(
     () => new Proxy(hostActions, { get: (target, key) => key === "openSettings" ? (...route2) => navigate(route2, false) : target[key] }),
     [hostActions, navigate]
   );
-  (0, import_react93.useLayoutEffect)(() => {
+  (0, import_react96.useLayoutEffect)(() => {
     if (leaving) transition.cancel();
   }, [leaving, transition]);
-  const close = (0, import_react93.useCallback)(() => {
+  const close = (0, import_react96.useCallback)(() => {
     if (tourRef.current?.mode === "full") markTourSeen();
     transition.cancel();
     actions.closeSettings();
   }, [actions, transition]);
-  const onEscape = (0, import_react93.useCallback)(() => {
+  const onEscape = (0, import_react96.useCallback)(() => {
     if (palette) {
       setPalette(false);
       return;
     }
     close();
   }, [palette, close]);
-  const paletteRef = (0, import_react93.useRef)(palette);
+  const paletteRef = (0, import_react96.useRef)(palette);
   paletteRef.current = palette;
-  const startTour = (0, import_react93.useCallback)((mode) => {
+  const startTour = (0, import_react96.useCallback)((mode) => {
     setPalette(false);
     clearSearchHighlight();
     tourNonceRef.current += 1;
     setTour({ mode, nonce: tourNonceRef.current });
   }, [clearSearchHighlight]);
-  const dismissTour = (0, import_react93.useCallback)(() => {
+  const dismissTour = (0, import_react96.useCallback)(() => {
     if (tourRef.current?.mode === "full") markTourSeen();
     setTour(null);
   }, []);
-  const openPalette = (0, import_react93.useCallback)(() => {
+  const openPalette = (0, import_react96.useCallback)(() => {
     if (tourRef.current) dismissTour();
     clearSearchHighlight();
     setPalette(true);
   }, [dismissTour, clearSearchHighlight]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react96.useEffect)(() => {
     if (leaving || typeof window === "undefined") return void 0;
     const mac = isMac2();
     const onKeyDown = (event) => {
@@ -85049,13 +88571,13 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [leaving, openPalette]);
-  const go = (0, import_react93.useCallback)((nextPage, nextId) => navigate(nextId === void 0 ? [nextPage] : [nextPage, nextId], true), [navigate]);
-  const navigateForTour = (0, import_react93.useCallback)((nextPage) => {
+  const go = (0, import_react96.useCallback)((nextPage, nextId) => navigate(nextId === void 0 ? [nextPage] : [nextPage, nextId], true), [navigate]);
+  const navigateForTour = (0, import_react96.useCallback)((nextPage) => {
     setPalette(false);
     go(nextPage);
   }, [go]);
-  const [narrowNav, setNarrowNav] = (0, import_react93.useState)(() => typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 768px)").matches : false);
-  (0, import_react93.useEffect)(() => {
+  const [narrowNav, setNarrowNav] = (0, import_react96.useState)(() => typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 768px)").matches : false);
+  (0, import_react96.useEffect)(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return void 0;
     const queryList = window.matchMedia("(max-width: 768px)");
     const sync2 = () => setNarrowNav(queryList.matches);
@@ -85073,7 +88595,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
   const hasSurface = typeof actions.setSurface === "function";
   const ownWindow = dsh?.ownWindow ?? dsh === void 0;
   const pageAvailable = (key) => key !== "shortcuts" || ownWindow;
-  const groups = (0, import_react93.useMemo)(() => NAV_GROUPS.map((group) => ({
+  const groups = (0, import_react96.useMemo)(() => NAV_GROUPS.map((group) => ({
     ...group,
     pages: group.pages.filter(([key]) => pageAvailable(key))
   })).filter((group) => group.pages.length > 0), [ownWindow]);
@@ -85085,18 +88607,19 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
   const room2 = shown === "groups" && id ? roster.roomsById[id] : void 0;
   const activeGroup = groups.find((group) => group.pages.some(([key]) => key === shown)) ?? groups[0];
   const depth = bot || creatingBot || room2 ? 1 : 0;
+  const usageFocus = shown === "usage" && id ? id : null;
   const atHome = shown === "overview";
   const label = creatingBot ? t("New Bot") : atHome && narrowNav ? t("Settings") : t(activeGroup.label);
-  const back = bot || creatingBot ? t("Back to Bots") : room2 ? t("Back to group chats") : narrowNav && !atHome ? t("Settings") : null;
+  const back = bot || creatingBot ? t("Back to Bots") : room2 ? t("Back to group chats") : usageFocus ? t("All usage") : narrowNav && !atHome ? t("Settings") : null;
   const goBack = () => {
     pendingSettingRef.current = null;
     clearSearchHighlight();
-    actions.openSettings(depth > 0 ? shown : "overview");
+    actions.openSettings(depth > 0 || usageFocus ? shown : "overview");
   };
   const navKey = activeGroup.id;
   const layoutSyncKey = t("General");
   const nav = useGlide(navKey, { axis: "y", syncKey: layoutSyncKey });
-  (0, import_react93.useEffect)(() => {
+  (0, import_react96.useEffect)(() => {
     nav.box.current?.querySelector("[aria-current=page]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [navKey]);
   const usableModels = (roster.models ?? []).filter((entry) => entry.needsKey !== true && !isLocalRoute(entry.ref));
@@ -85123,16 +88646,16 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
   const tabbed = Boolean(domainPages && activeGroup.tabbed);
   const parts = domainPages && !tabbed ? domainPages : null;
   const partKeys = domainPages ? domainPages.map(([key]) => key) : [];
-  const [spied, setSpied] = (0, import_react93.useState)(null);
+  const [spied, setSpied] = (0, import_react96.useState)(null);
   const activePart = parts ? partKeys.includes(spied) ? spied : shown : tabbed ? shown : null;
   const anchors = useGlide(activePart ?? "", { axis: "x", selector: '[aria-selected="true"], [aria-current="location"]', syncKey: layoutSyncKey });
   useScrollFade(anchors.box, { axis: "x", active: Boolean(domainPages), syncKey: `${tabbed ? "t" : "n"}:${partKeys.join(",")}` });
-  (0, import_react93.useEffect)(() => {
+  (0, import_react96.useEffect)(() => {
     anchors.box.current?.querySelector?.('[aria-selected="true"], [aria-current=location]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [activePart]);
   const pageKey = parts ? `group:${activeGroup.id}` : `${shown}:${bot?.id ?? (creatingBot ? "new" : null) ?? room2?.id ?? (shown === "schedules" ? id ?? "" : "")}`;
-  const anchored = (0, import_react93.useRef)(null);
-  const requests = (0, import_react93.useRef)({ pageKey, route: null, parts: {} });
+  const anchored = (0, import_react96.useRef)(null);
+  const requests = (0, import_react96.useRef)({ pageKey, route: null, parts: {} });
   if (requests.current.pageKey !== pageKey) requests.current = { pageKey, route: null, parts: {} };
   const route = `${shown}|${id ?? ""}|${jump}`;
   if (requests.current.route !== route) {
@@ -85143,34 +88666,34 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     }
   }
   const request2 = (part) => requests.current.parts[part];
-  (0, import_react93.useEffect)(() => {
+  (0, import_react96.useEffect)(() => {
     setError("");
     const cur = highlightedRef.current;
     if (cur.el && cur.pageKey !== pageKey) clearSearchHighlight();
   }, [pageKey, clearSearchHighlight]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react96.useEffect)(() => {
     if (leaving) {
       pendingSettingRef.current = null;
       clearSearchHighlight();
     }
   }, [leaving, clearSearchHighlight]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react96.useEffect)(() => {
     if (shown !== "general") {
       pendingAdvancedScroll.current = false;
       if (advancedToken !== 0) setAdvancedToken(0);
     }
   }, [shown]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react96.useEffect)(() => {
     if (!tour || tour.mode === "full") return;
     const owner = groups.find((group) => group.pages.some(([key]) => key === tour.mode));
     if (owner?.id !== activeGroup?.id || depth > 0) setTour(null);
   }, [tour, shown, depth]);
-  const userScrolled = (0, import_react93.useRef)(false);
-  const pendingAdvancedScroll = (0, import_react93.useRef)(false);
-  const pendingSettingRef = (0, import_react93.useRef)(null);
-  const heading = (0, import_react93.useRef)(null);
-  const headingTimer = (0, import_react93.useRef)(0);
-  (0, import_react93.useEffect)(() => () => {
+  const userScrolled = (0, import_react96.useRef)(false);
+  const pendingAdvancedScroll = (0, import_react96.useRef)(false);
+  const pendingSettingRef = (0, import_react96.useRef)(null);
+  const heading = (0, import_react96.useRef)(null);
+  const headingTimer = (0, import_react96.useRef)(0);
+  (0, import_react96.useEffect)(() => () => {
     clearTimeout(headingTimer.current);
     const cur = highlightedRef.current;
     clearTimeout(cur.fadeTimer);
@@ -85281,7 +88804,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     const top = key === partKeys[0] ? 0 : target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
     box.scrollTo?.({ top: Math.max(0, top), behavior: smooth && !reducedMotion2() ? "smooth" : "auto" });
   };
-  (0, import_react93.useEffect)(() => {
+  (0, import_react96.useEffect)(() => {
     if (shown !== "general" || advancedToken === 0 || !pendingAdvancedScroll.current) return void 0;
     userScrolled.current = false;
     const settle = () => {
@@ -85327,7 +88850,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
       observer2?.disconnect();
     };
   }, [shown, advancedToken]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react96.useEffect)(() => {
     if (settingFocusToken === 0 || !pendingSettingRef.current) return void 0;
     const req = pendingSettingRef.current;
     const inTarget = shown === req.page || parts && parts.some(([key]) => key === req.page);
@@ -85375,7 +88898,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
       observer2?.disconnect();
     };
   }, [shown, pageKey, jump, settingFocusToken]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react96.useEffect)(() => {
     userScrolled.current = false;
     if (!parts) return void 0;
     if (anchored.current === shown) {
@@ -85479,23 +89002,23 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     ...groups.filter((group) => group.section === "last").map((group) => group.id)
   ];
   const place = { key: pageKey, nav: navKey, navIndex: railOrder.indexOf(navKey), depth, tab: tabbed ? partKeys.indexOf(shown) : -1 };
-  const moveRef = (0, import_react93.useRef)({ place, move: null, held: false });
+  const moveRef = (0, import_react96.useRef)({ place, move: null, held: false });
   if (moveRef.current.place.key !== pageKey) {
     moveRef.current = { place, move: pageMove(moveRef.current.place, place), held: transition.pending() };
   }
   const dataMove = moveRef.current.held ? void 0 : moveRef.current.move ?? void 0;
-  const landed = (0, import_react93.useRef)(pageKey);
-  (0, import_react93.useLayoutEffect)(() => {
+  const landed = (0, import_react96.useRef)(pageKey);
+  (0, import_react96.useLayoutEffect)(() => {
     const moved = landed.current !== pageKey;
     landed.current = pageKey;
     transition.land(moved ? moveRef.current.move ?? "swap" : null, dialogRef.current?.querySelector(".bt-settings-main>.bt-settings-page"));
   }, [page, id, pageKey, transition]);
-  (0, import_react93.useEffect)(() => () => transition.cancel(), [transition]);
-  const errorLine = error ? (0, import_react93.createElement)(
+  (0, import_react96.useEffect)(() => () => transition.cancel(), [transition]);
+  const errorLine = error ? (0, import_react96.createElement)(
     "div",
     { className: domainPages ? "bt-error bt-set-error-pin" : "bt-error", role: "alert", style: domainPages ? void 0 : { padding: 0 } },
-    (0, import_react93.createElement)("span", null, error),
-    paletteFailures >= 2 ? (0, import_react93.createElement)("button", {
+    (0, import_react96.createElement)("span", null, error),
+    paletteFailures >= 2 ? (0, import_react96.createElement)("button", {
       type: "button",
       className: "bt-soft bt-soft-sm",
       style: { marginLeft: 8 },
@@ -85507,8 +89030,8 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     }, t("Reload window")) : null
   ) : null;
   const groupStatus = (groupId) => {
-    if (groupId === "models" && (needsModel || keyMissing)) return (0, import_react93.createElement)("span", { className: "bt-settings-dot", "data-tone": "warn", role: "img", "aria-label": t("Needs your attention") });
-    if (groupId === "team" && (roster.bots?.length ?? 0) > 0) return (0, import_react93.createElement)("span", { className: "bt-settings-count" }, roster.bots.length);
+    if (groupId === "models" && (needsModel || keyMissing)) return (0, import_react96.createElement)("span", { className: "bt-settings-dot", "data-tone": "warn", role: "img", "aria-label": t("Needs your attention") });
+    if (groupId === "team" && (roster.bots?.length ?? 0) > 0) return (0, import_react96.createElement)("span", { className: "bt-settings-count" }, roster.bots.length);
     return null;
   };
   const goUser = (nextPage, nextId) => {
@@ -85519,7 +89042,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
   };
   const groupButton = (group) => {
     const active = activeGroup.id === group.id;
-    return (0, import_react93.createElement)(
+    return (0, import_react96.createElement)(
       "button",
       {
         key: group.id,
@@ -85528,8 +89051,8 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
         "aria-current": active ? "page" : void 0,
         onClick: () => goUser(group.pages[0][0])
       },
-      (0, import_react93.createElement)(PAGE_ICONS[group.icon]),
-      (0, import_react93.createElement)("span", { className: "bt-settings-label" }, t(group.label)),
+      (0, import_react96.createElement)(PAGE_ICONS[group.icon]),
+      (0, import_react96.createElement)("span", { className: "bt-settings-label" }, t(group.label)),
       groupStatus(group.id)
     );
   };
@@ -85545,33 +89068,35 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
   const partPage = (key) => {
     switch (key) {
       case "general":
-        return (0, import_react93.createElement)(GeneralPage, { roster, actions, run: run2, dsh, openAdvanced: advancedToken });
+        return (0, import_react96.createElement)(GeneralPage, { roster, actions, run: run2, dsh, openAdvanced: advancedToken });
       case "shortcuts":
-        return (0, import_react93.createElement)(ShortcutsPage, { roster, actions, surfaceMode: dsh?.surfaceMode ?? "bot", Section: SettingSection, Row: SettingRow, resetFilterToken });
+        return (0, import_react96.createElement)(ShortcutsPage, { roster, actions, surfaceMode: dsh?.surfaceMode ?? "bot", Section: SettingSection, Row: SettingRow, resetFilterToken });
       case "models":
-        return (0, import_react93.createElement)(DshModelsPage, { actions, roster });
+        return (0, import_react96.createElement)(DshModelsPage, { actions, roster });
       // A preset opens the page afresh each time search offers it.
       case "bot-models":
-        return (0, import_react93.createElement)(BotModelsPage, { key: request2("bot-models")?.key ?? "bot-models", roster, actions, run: run2, Section: SettingSection, preset: request2("bot-models")?.id ?? null });
+        return (0, import_react96.createElement)(BotModelsPage, { key: request2("bot-models")?.key ?? "bot-models", roster, actions, run: run2, Section: SettingSection, preset: request2("bot-models")?.id ?? null });
       case "bots":
-        return (0, import_react93.createElement)(BotsPage, { roster, actions, run: run2 });
+        return (0, import_react96.createElement)(BotsPage, { roster, actions, run: run2 });
       case "groups":
-        return (0, import_react93.createElement)(GroupsPage, { roster, actions, run: run2 });
+        return (0, import_react96.createElement)(GroupsPage, { roster, actions, run: run2 });
       case "schedules":
-        return (0, import_react93.createElement)(SchedulesPage, { key: request2("schedules")?.key ?? "schedules", roster, actions, start: request2("schedules")?.id });
+        return (0, import_react96.createElement)(SchedulesPage, { key: request2("schedules")?.key ?? "schedules", roster, actions, start: request2("schedules")?.id });
       case "capabilities":
-        return (0, import_react93.createElement)(TeamCapabilitiesPage, { roster, actions, run: run2 });
+        return (0, import_react96.createElement)(TeamCapabilitiesPage, { roster, actions, run: run2 });
       case "secrets":
-        return (0, import_react93.createElement)(SecretsPage, { roster, actions, run: run2, Section: SettingSection });
+        return (0, import_react96.createElement)(SecretsPage, { roster, actions, run: run2, Section: SettingSection });
+      case "usage":
+        return (0, import_react96.createElement)(UsagePage, { roster, actions, focusId: usageFocus });
       case "external-access":
-        return (0, import_react93.createElement)(ExternalAccessPage, { roster, actions, run: run2 });
+        return (0, import_react96.createElement)(ExternalAccessPage, { roster, actions, run: run2 });
       default:
         return null;
     }
   };
   const body = () => {
     if (parts) {
-      return (0, import_react93.createElement)(
+      return (0, import_react96.createElement)(
         "div",
         {
           key: pageKey,
@@ -85588,25 +89113,25 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
           onPointerDownCapture: takeOver
         },
         errorLine,
-        parts.map(([key, partLabel], index) => {
+        parts.map(([key, partLabel2], index) => {
           const ownHead = index === 0 || OWN_HEAD_PARTS.has(key);
-          return (0, import_react93.createElement)(
+          return (0, import_react96.createElement)(
             "section",
             {
               key,
               className: "bt-set-part",
               "data-part": key,
               "data-own-head": ownHead ? "" : void 0,
-              "aria-label": ownHead ? t(partLabel) : void 0,
+              "aria-label": ownHead ? t(partLabel2) : void 0,
               "aria-labelledby": ownHead ? void 0 : `bt-part-${key}`
             },
-            ownHead ? null : (0, import_react93.createElement)("h3", { id: `bt-part-${key}`, className: "bt-part-head" }, t(partLabel)),
-            (0, import_react93.createElement)(PageBoundary, { reset: `${pageKey}:${key}` }, partPage(key))
+            ownHead ? null : (0, import_react96.createElement)("h3", { id: `bt-part-${key}`, className: "bt-part-head" }, t(partLabel2)),
+            (0, import_react96.createElement)(PageBoundary, { reset: `${pageKey}:${key}` }, partPage(key))
           );
         })
       );
     }
-    return (0, import_react93.createElement)(
+    return (0, import_react96.createElement)(
       "div",
       {
         key: pageKey,
@@ -85625,10 +89150,10 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
         onPointerDownCapture: takeOver
       },
       errorLine,
-      (0, import_react93.createElement)(
+      (0, import_react96.createElement)(
         PageBoundary,
         null,
-        atHome ? (0, import_react93.createElement)(OverviewPage, {
+        atHome ? (0, import_react96.createElement)(OverviewPage, {
           roster,
           actions,
           run: run2,
@@ -85641,15 +89166,15 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
           onSearch: openPalette,
           narrow: narrowNav
         }) : null,
-        shown === "general" ? (0, import_react93.createElement)(GeneralPage, { roster, actions, run: run2, dsh, openAdvanced: advancedToken }) : null,
-        creatingBot ? (0, import_react93.createElement)("div", { className: "bt-settings-form" }, (0, import_react93.createElement)(CreateBot, { roster, actions, inline: true, onBack: () => actions.openSettings("bots"), onCreated: (created) => actions.openSettings("bots", created.id) })) : null,
-        bot ? (0, import_react93.createElement)("div", { className: "bt-settings-form" }, (0, import_react93.createElement)(BotSettingsForm, { key: bot.id, bot, roster, actions, run: run2 })) : null,
-        room2 ? (0, import_react93.createElement)("div", { className: "bt-settings-form" }, (0, import_react93.createElement)(GroupSettingsForm, { key: room2.id, room: room2, roster, actions, run: run2 })) : null,
+        shown === "general" ? (0, import_react96.createElement)(GeneralPage, { roster, actions, run: run2, dsh, openAdvanced: advancedToken }) : null,
+        creatingBot ? (0, import_react96.createElement)("div", { className: "bt-settings-form" }, (0, import_react96.createElement)(CreateBot, { roster, actions, inline: true, onBack: () => actions.openSettings("bots"), onCreated: (created) => actions.openSettings("bots", created.id) })) : null,
+        bot ? (0, import_react96.createElement)("div", { className: "bt-settings-form" }, (0, import_react96.createElement)(BotSettingsForm, { key: bot.id, bot, roster, actions, run: run2 })) : null,
+        room2 ? (0, import_react96.createElement)("div", { className: "bt-settings-form" }, (0, import_react96.createElement)(GroupSettingsForm, { key: room2.id, room: room2, roster, actions, run: run2 })) : null,
         !parts && !atHome && !bot && !creatingBot && !room2 && shown !== "general" ? partPage(shown) : null
       )
     );
   };
-  return (0, import_react93.createElement)(
+  return (0, import_react96.createElement)(
     Dialog,
     {
       variant: "console",
@@ -85662,50 +89187,50 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
       className: "bt-settings",
       dataAttrs: { "data-shortcut-modal": "settings", "data-home": atHome || void 0 }
     },
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       "div",
       { className: "bt-settings-rail" },
-      (0, import_react93.createElement)(
+      (0, import_react96.createElement)(
         "button",
         { type: "button", className: "bt-set-search", "data-tour": "search", "aria-haspopup": "dialog", "aria-keyshortcuts": isMac2() ? "Meta+K" : "Control+K", onClick: openPalette },
-        (0, import_react93.createElement)(SearchIcon),
-        (0, import_react93.createElement)("span", { className: "bt-set-search-label" }, t("Search")),
-        (0, import_react93.createElement)("kbd", { className: "bt-set-kbd" }, isMac2() ? "⌘K" : "Ctrl K")
+        (0, import_react96.createElement)(SearchIcon),
+        (0, import_react96.createElement)("span", { className: "bt-set-search-label" }, t("Search")),
+        (0, import_react96.createElement)("kbd", { className: "bt-set-kbd" }, isMac2() ? "⌘K" : "Ctrl K")
       ),
-      (0, import_react93.createElement)(
+      (0, import_react96.createElement)(
         "nav",
         { ref: nav.box, className: "bt-settings-nav", "aria-label": t("Settings pages") },
-        (0, import_react93.createElement)("span", { ref: nav.thumb, className: "bt-thumb", "aria-hidden": true }),
+        (0, import_react96.createElement)("span", { ref: nav.thumb, className: "bt-thumb", "aria-hidden": true }),
         topGroups.map(groupButton),
-        (0, import_react93.createElement)("span", { className: "bt-settings-gap", "aria-hidden": true }),
+        (0, import_react96.createElement)("span", { className: "bt-settings-gap", "aria-hidden": true }),
         mainGroups.map(groupButton),
-        (0, import_react93.createElement)("span", { className: "bt-settings-fill", "aria-hidden": true }),
+        (0, import_react96.createElement)("span", { className: "bt-settings-fill", "aria-hidden": true }),
         lastGroups.map(groupButton)
       )
     ),
-    (0, import_react93.createElement)(
+    (0, import_react96.createElement)(
       "div",
       { className: "bt-settings-main" },
-      (0, import_react93.createElement)(
+      (0, import_react96.createElement)(
         "div",
         { className: "bt-settings-head", "data-parts": domainPages ? "" : void 0 },
-        back ? (0, import_react93.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": back, title: back, onClick: goBack }, (0, import_react93.createElement)(ChevronLeftIcon)) : null,
-        (0, import_react93.createElement)("h2", { key: bot?.id ?? (creatingBot ? "new" : null) ?? room2?.id ?? activeGroup.id }, bot?.name ?? room2?.name ?? label),
-        (0, import_react93.createElement)(
+        back ? (0, import_react96.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": back, title: back, onClick: goBack }, (0, import_react96.createElement)(ChevronLeftIcon)) : null,
+        (0, import_react96.createElement)("h2", { key: bot?.id ?? (creatingBot ? "new" : null) ?? room2?.id ?? activeGroup.id }, bot?.name ?? room2?.name ?? label),
+        (0, import_react96.createElement)(
           "div",
           { className: "bt-settings-head-end" },
-          dsh?.renderSlot ? (0, import_react93.createElement)("div", { className: "bt-settings-actions" }, dsh.renderSlot("settings.action", {})) : null,
-          showSectionGuide ? (0, import_react93.createElement)("button", {
+          dsh?.renderSlot ? (0, import_react96.createElement)("div", { className: "bt-settings-actions" }, dsh.renderSlot("settings.action", {})) : null,
+          showSectionGuide ? (0, import_react96.createElement)("button", {
             type: "button",
             className: "bt-soft bt-soft-sm bt-with-icon bt-tour-trigger",
             onClick: () => startTour(guideKey)
-          }, (0, import_react93.createElement)(CompassIcon), t("Guide")) : null
+          }, (0, import_react96.createElement)(CompassIcon), t("Guide")) : null
         )
       ),
-      domainPages ? (0, import_react93.createElement)(
+      domainPages ? (0, import_react96.createElement)(
         "div",
         { className: "bt-settings-anchors-wrap" },
-        (0, import_react93.createElement)(
+        (0, import_react96.createElement)(
           tabbed ? "div" : "nav",
           {
             ref: anchors.box,
@@ -85714,8 +89239,8 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
             "aria-label": tabbed ? t(activeGroup.label) : t("On this page"),
             onKeyDown: onAnchorKeyDown
           },
-          (0, import_react93.createElement)("span", { ref: anchors.thumb, className: "bt-thumb", "aria-hidden": true }),
-          domainPages.map(([key, partLabel]) => (0, import_react93.createElement)("button", {
+          (0, import_react96.createElement)("span", { ref: anchors.thumb, className: "bt-thumb", "aria-hidden": true }),
+          domainPages.map(([key, partLabel2]) => (0, import_react96.createElement)("button", {
             key,
             id: `bt-anchor-${key}`,
             type: "button",
@@ -85726,20 +89251,20 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
             "aria-controls": tabbed && activePart === key ? `bt-tabpanel-${key}` : void 0,
             "aria-current": !tabbed && activePart === key ? "location" : void 0,
             onClick: () => goPart(key)
-          }, t(partLabel)))
+          }, t(partLabel2)))
         )
       ) : null,
       body()
     ),
-    (0, import_react93.createElement)("button", { type: "button", className: "bt-settings-close", "aria-label": t("Close settings"), onClick: close }, (0, import_react93.createElement)(CloseIcon)),
-    palette && !leaving ? (0, import_react93.createElement)(PaletteBoundary, {
+    (0, import_react96.createElement)("button", { type: "button", className: "bt-settings-close", "aria-label": t("Close settings"), onClick: close }, (0, import_react96.createElement)(CloseIcon)),
+    palette && !leaving ? (0, import_react96.createElement)(PaletteBoundary, {
       onError: () => {
         SettingsPalette.reset?.();
         setPalette(false);
         setPaletteFailures((count) => count + 1);
         setError(t("This page could not be shown."));
       }
-    }, (0, import_react93.createElement)(SettingsPalette, {
+    }, (0, import_react96.createElement)(SettingsPalette, {
       roster,
       dsh,
       icons: PAGE_ICONS,
@@ -85749,13 +89274,13 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
       onClose: () => setPalette(false),
       returnFocus: true
     })) : null,
-    searchSpot && !tour && !leaving ? (0, import_react93.createElement)("div", {
+    searchSpot && !tour && !leaving ? (0, import_react96.createElement)("div", {
       className: "bt-tour-spot bt-search-spot",
       "data-leaving": searchSpot.leaving ? "" : void 0,
       "aria-hidden": true,
       style: { left: searchSpot.left, top: searchSpot.top, width: searchSpot.width, height: searchSpot.height }
     }) : null,
-    leaving ? null : (0, import_react93.createElement)(SettingsTour, {
+    leaving ? null : (0, import_react96.createElement)(SettingsTour, {
       tour,
       currentPage: activePart ?? shown,
       dialogRef,
@@ -85766,7 +89291,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
 }
 
 // src/client/context-menu.js
-var import_react94 = require("react");
+var import_react97 = require("react");
 init_text();
 init_i18n();
 var SECTION_COLORS = ["blue", "orange", "green", "violet", "rose"];
@@ -85778,17 +89303,17 @@ function newSectionAction(entryId, actions) {
   };
 }
 function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
-  const [open, setOpen] = (0, import_react94.useState)(false);
-  const [place, setPlace] = (0, import_react94.useState)(null);
-  const triggerRef = (0, import_react94.useRef)(null);
-  const subRef = (0, import_react94.useRef)(null);
-  const closeTimerRef = (0, import_react94.useRef)(0);
-  const focusOnOpenRef = (0, import_react94.useRef)(false);
-  const openRef = (0, import_react94.useRef)(false);
+  const [open, setOpen] = (0, import_react97.useState)(false);
+  const [place, setPlace] = (0, import_react97.useState)(null);
+  const triggerRef = (0, import_react97.useRef)(null);
+  const subRef = (0, import_react97.useRef)(null);
+  const closeTimerRef = (0, import_react97.useRef)(0);
+  const focusOnOpenRef = (0, import_react97.useRef)(false);
+  const openRef = (0, import_react97.useRef)(false);
   openRef.current = open;
-  const placedRef = (0, import_react94.useRef)(false);
+  const placedRef = (0, import_react97.useRef)(false);
   placedRef.current = place !== null;
-  const sideRef = (0, import_react94.useRef)("right");
+  const sideRef = (0, import_react97.useRef)("right");
   sideRef.current = place?.side === "left" ? "left" : "right";
   const menuKey = `${menu.kind ?? ""}:${menu.id ?? ""}:${menu.x}:${menu.y}`;
   const clearTimer = () => {
@@ -85835,14 +89360,14 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
     if (fromKeyboard) focusFirstSubItem();
   };
   useEscape(() => closeNow(true), enabled && open && !leaving, { priority: ESCAPE_PRIORITY.MENU + 1 });
-  (0, import_react94.useEffect)(() => {
+  (0, import_react97.useEffect)(() => {
     clearTimer();
     focusOnOpenRef.current = false;
     setOpen(false);
     setPlace(null);
   }, [menuKey, leaving]);
-  (0, import_react94.useEffect)(() => () => clearTimer(), []);
-  (0, import_react94.useLayoutEffect)(() => {
+  (0, import_react97.useEffect)(() => () => clearTimer(), []);
+  (0, import_react97.useLayoutEffect)(() => {
     if (!enabled || !open) return void 0;
     const position = () => {
       const triggerBox = triggerRef.current?.getBoundingClientRect?.();
@@ -85875,7 +89400,7 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
     return () => mainEl.removeEventListener("scroll", position);
   }, [enabled, open, menuKey, tick]);
   const hasPlace = place !== null;
-  (0, import_react94.useLayoutEffect)(() => {
+  (0, import_react97.useLayoutEffect)(() => {
     if (!enabled || !open || !hasPlace || !focusOnOpenRef.current) return;
     focusOnOpenRef.current = false;
     subRef.current?.querySelector?.('button[role^="menuitem"]:not(:disabled)')?.focus?.();
@@ -85924,7 +89449,7 @@ function renderSectionSubmenu(entry, roster, actions, sub2, leaving, onError) {
     void Promise.resolve(fn2()).catch(onError);
   };
   const style = sub2.place ? { left: sub2.place.left, top: sub2.place.top } : { left: 0, top: 0, visibility: "hidden" };
-  return (0, import_react94.createElement)(
+  return (0, import_react97.createElement)(
     "div",
     {
       ref: sub2.subRef,
@@ -85939,7 +89464,7 @@ function renderSectionSubmenu(entry, roster, actions, sub2, leaving, onError) {
     },
     sections.map((sec) => {
       const active = entry.sectionId === sec.id;
-      return (0, import_react94.createElement)(
+      return (0, import_react97.createElement)(
         "button",
         {
           key: sec.id,
@@ -85948,24 +89473,24 @@ function renderSectionSubmenu(entry, roster, actions, sub2, leaving, onError) {
           "aria-checked": active,
           onClick: runAndClose(() => actions.setFlags(entry.id, { sectionId: active ? null : sec.id }))
         },
-        (0, import_react94.createElement)("span", { className: "bt-menu-sec-ico", style: sec.color ? { color: inkFill(sec.color) } : void 0 }, (0, import_react94.createElement)(FolderIcon)),
-        (0, import_react94.createElement)("span", { className: "bt-menu-label" }, sec.name),
-        active ? (0, import_react94.createElement)("span", { className: "bt-menu-check" }, (0, import_react94.createElement)(CheckIcon)) : null
+        (0, import_react97.createElement)("span", { className: "bt-menu-sec-ico", style: sec.color ? { color: inkFill(sec.color) } : void 0 }, (0, import_react97.createElement)(FolderIcon)),
+        (0, import_react97.createElement)("span", { className: "bt-menu-label" }, sec.name),
+        active ? (0, import_react97.createElement)("span", { className: "bt-menu-check" }, (0, import_react97.createElement)(CheckIcon)) : null
       );
     }),
-    sections.length > 0 ? (0, import_react94.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
-    entry.sectionId ? (0, import_react94.createElement)("button", {
+    sections.length > 0 ? (0, import_react97.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
+    entry.sectionId ? (0, import_react97.createElement)("button", {
       key: "remove",
       type: "button",
       role: "menuitem",
       onClick: runAndClose(() => actions.setFlags(entry.id, { sectionId: null }))
-    }, (0, import_react94.createElement)(FolderIcon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Remove from section"))) : null,
-    (0, import_react94.createElement)("button", {
+    }, (0, import_react97.createElement)(FolderIcon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, t("Remove from section"))) : null,
+    (0, import_react97.createElement)("button", {
       key: "new",
       type: "button",
       role: "menuitem",
       onClick: runAndClose(newSectionAction(entry.id, actions))
-    }, (0, import_react94.createElement)(PlusIcon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Move to new section…")))
+    }, (0, import_react97.createElement)(PlusIcon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, t("Move to new section…")))
   );
 }
 var useNullWork = () => "null";
@@ -85983,14 +89508,14 @@ function transcriptOf(list, id, name, hiddenTurns = []) {
 }
 function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = false }) {
   useEscape(() => actions.closeMenu(), !leaving, { priority: ESCAPE_PRIORITY.MENU });
-  const ref = (0, import_react94.useRef)(null);
-  const trigger = (0, import_react94.useRef)(typeof document === "undefined" ? null : document.activeElement);
-  const [armedDelete, setArmedDelete] = (0, import_react94.useState)(false);
-  const [place, setPlace] = (0, import_react94.useState)({ left: menu.x, top: menu.y });
+  const ref = (0, import_react97.useRef)(null);
+  const trigger = (0, import_react97.useRef)(typeof document === "undefined" ? null : document.activeElement);
+  const [armedDelete, setArmedDelete] = (0, import_react97.useState)(false);
+  const [place, setPlace] = (0, import_react97.useState)({ left: menu.x, top: menu.y });
   const tick = useViewport();
   const isSpecial = menu.kind === "section" || menu.kind === "section-add";
   const sub2 = useSectionSubmenu({ menu, menuRef: ref, enabled: !isSpecial, leaving, tick });
-  (0, import_react94.useEffect)(() => {
+  (0, import_react97.useEffect)(() => {
     const onDown = (event) => {
       if (!(event.target instanceof Element) || !event.target.closest(".bt-menu")) actions.closeMenu();
     };
@@ -86007,7 +89532,7 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
       window.removeEventListener("keydown", onKey, true);
     };
   }, []);
-  (0, import_react94.useLayoutEffect)(() => {
+  (0, import_react97.useLayoutEffect)(() => {
     const box = ref.current?.getBoundingClientRect();
     if (!box) return;
     setPlace({ left: Math.max(8, Math.min(menu.x, window.innerWidth - box.width - 8)), top: Math.max(8, Math.min(menu.y, viewBottom() - box.height - 8)) });
@@ -86016,14 +89541,14 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
   const room2 = isSpecial ? void 0 : roster.roomsById[menu.id];
   const useReadWork = useWork ?? useNullWork;
   const waitsRaw = useReadWork((work) => JSON.stringify(bot ? work.waiting?.[bot.id] ?? null : null));
-  const waits = (0, import_react94.useMemo)(() => JSON.parse(waitsRaw), [waitsRaw]);
-  const sessionsRef = (0, import_react94.useRef)(null);
+  const waits = (0, import_react97.useMemo)(() => JSON.parse(waitsRaw), [waitsRaw]);
+  const sessionsRef = (0, import_react97.useRef)(null);
   const useReadSessions = useSessions ?? useNullSessions;
   useReadSessions((list) => {
     sessionsRef.current = list;
     return null;
   });
-  if (menu.kind === "section" || menu.kind === "section-add") return (0, import_react94.createElement)(SectionMenu, { menu, roster, actions, leaving });
+  if (menu.kind === "section" || menu.kind === "section-add") return (0, import_react97.createElement)(SectionMenu, { menu, roster, actions, leaving });
   const entry = bot ?? room2;
   if (entry === void 0) return null;
   const isMainBot = isMainOf(roster, menu.id);
@@ -86064,16 +89589,16 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
       isMainBot ? null : [deleteLabel, TrashIcon, () => bot ? actions.deleteBot(bot.id) : actions.deleteRoom(menu.id), true, false, true]
     ]
   ].map((group) => group.filter(Boolean)).filter((group) => group.length > 0);
-  const mainMenu = (0, import_react94.createElement)(
+  const mainMenu = (0, import_react97.createElement)(
     "div",
     { ref, className: "bt-menu", role: "menu", "aria-label": t("{name} actions", { name: bot?.name ?? room2.name }), style: place, "data-leaving": leaving || void 0 },
-    groups.map((group, index) => (0, import_react94.createElement)(
-      import_react94.Fragment,
+    groups.map((group, index) => (0, import_react97.createElement)(
+      import_react97.Fragment,
       { key: index },
-      index > 0 ? (0, import_react94.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
+      index > 0 ? (0, import_react97.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
       group.map((item) => {
         if (!Array.isArray(item)) {
-          return (0, import_react94.createElement)("button", {
+          return (0, import_react97.createElement)("button", {
             key: "move-section",
             ref: sub2.triggerRef,
             type: "button",
@@ -86084,10 +89609,10 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
             onMouseEnter: () => sub2.openNow(false),
             onMouseLeave: () => sub2.scheduleClose(),
             onClick: (event) => sub2.activate(event?.detail === 0)
-          }, (0, import_react94.createElement)(FolderIcon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, item.label), (0, import_react94.createElement)("span", { className: "bt-menu-sub-chev" }, (0, import_react94.createElement)(sub2.open && sub2.place?.side === "left" ? ChevronLeftIcon : ChevronRightIcon)));
+          }, (0, import_react97.createElement)(FolderIcon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, item.label), (0, import_react97.createElement)("span", { className: "bt-menu-sub-chev" }, (0, import_react97.createElement)(sub2.open && sub2.place?.side === "left" ? ChevronLeftIcon : ChevronRightIcon)));
         }
         const [label, Icon, run2, danger, checked, confirm] = item;
-        return (0, import_react94.createElement)("button", {
+        return (0, import_react97.createElement)("button", {
           key: confirm ? "delete" : label,
           type: "button",
           role: "menuitem",
@@ -86103,25 +89628,25 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
             actions.closeMenu();
             void Promise.resolve(run2()).catch((error) => actions.reportError(error, "menu"));
           }
-        }, (0, import_react94.createElement)(Icon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, label), checked ? (0, import_react94.createElement)("span", { className: "bt-menu-check" }, (0, import_react94.createElement)(CheckIcon)) : null);
+        }, (0, import_react97.createElement)(Icon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, label), checked ? (0, import_react97.createElement)("span", { className: "bt-menu-check" }, (0, import_react97.createElement)(CheckIcon)) : null);
       })
     ))
   );
-  return hasSectionSubmenu ? (0, import_react94.createElement)(import_react94.Fragment, null, mainMenu, renderSectionSubmenu(entry, roster, actions, sub2, leaving, (error) => actions.reportError(error, "menu"))) : mainMenu;
+  return hasSectionSubmenu ? (0, import_react97.createElement)(import_react97.Fragment, null, mainMenu, renderSectionSubmenu(entry, roster, actions, sub2, leaving, (error) => actions.reportError(error, "menu"))) : mainMenu;
 }
 function SectionMenu({ menu, roster, actions, leaving }) {
-  const ref = (0, import_react94.useRef)(null);
-  const trigger = (0, import_react94.useRef)(typeof document === "undefined" ? null : document.activeElement);
-  (0, import_react94.useEffect)(() => {
+  const ref = (0, import_react97.useRef)(null);
+  const trigger = (0, import_react97.useRef)(typeof document === "undefined" ? null : document.activeElement);
+  (0, import_react97.useEffect)(() => {
     const onKey = (event) => {
       stepMenuFocus(ref.current, event, trigger.current);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
-  const [place, setPlace] = (0, import_react94.useState)({ left: menu.x, top: menu.y });
+  const [place, setPlace] = (0, import_react97.useState)({ left: menu.x, top: menu.y });
   const tick = useViewport();
-  (0, import_react94.useLayoutEffect)(() => {
+  (0, import_react97.useLayoutEffect)(() => {
     const box = ref.current?.getBoundingClientRect();
     if (!box) return;
     setPlace({ left: Math.max(8, Math.min(menu.x, window.innerWidth - box.width - 8)), top: Math.max(8, Math.min(menu.y, viewBottom() - box.height - 8)) });
@@ -86135,37 +89660,37 @@ function SectionMenu({ menu, roster, actions, leaving }) {
       ...roster.bots.filter((bot) => bot.id !== roster.mainBotId && !bot.hidden).map((bot) => ({ kind: "bot", item: bot })),
       ...roster.rooms.filter((room2) => !room2.hidden).map((room2) => ({ kind: "room", item: room2 }))
     ];
-    return (0, import_react94.createElement)(
+    return (0, import_react97.createElement)(
       "div",
       { ref, className: "bt-menu bt-sec-add-menu", role: "menu", "aria-label": t("Add to {name}", { name: sec.name }), style: place, "data-leaving": leaving || void 0 },
-      (0, import_react94.createElement)("button", {
+      (0, import_react97.createElement)("button", {
         type: "button",
         role: "menuitem",
         onClick: () => {
           actions.closeMenu();
           actions.openNewChat("create", sec.id);
         }
-      }, (0, import_react94.createElement)(PlusIcon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Create new Bot"))),
-      (0, import_react94.createElement)("button", {
+      }, (0, import_react97.createElement)(PlusIcon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, t("Create new Bot"))),
+      (0, import_react97.createElement)("button", {
         type: "button",
         role: "menuitem",
         onClick: () => {
           actions.closeMenu();
           actions.openNewChat("group", sec.id);
         }
-      }, (0, import_react94.createElement)(PeopleIcon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Create group chat"))),
-      candidates.length > 0 ? (0, import_react94.createElement)(
-        import_react94.Fragment,
+      }, (0, import_react97.createElement)(PeopleIcon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, t("Create group chat"))),
+      candidates.length > 0 ? (0, import_react97.createElement)(
+        import_react97.Fragment,
         null,
-        (0, import_react94.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
-        (0, import_react94.createElement)("div", { className: "bt-menu-sub-head" }, t("Add existing")),
-        (0, import_react94.createElement)(
+        (0, import_react97.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
+        (0, import_react97.createElement)("div", { className: "bt-menu-sub-head" }, t("Add existing")),
+        (0, import_react97.createElement)(
           "div",
           { className: "bt-sec-add-list" },
           candidates.map(({ kind, item }) => {
             const inside = item.sectionId === sec.id;
             const otherSec = item.sectionId && !inside ? sections.find((s) => s.id === item.sectionId)?.name : void 0;
-            return (0, import_react94.createElement)(
+            return (0, import_react97.createElement)(
               "button",
               {
                 key: item.id,
@@ -86176,9 +89701,9 @@ function SectionMenu({ menu, roster, actions, leaving }) {
                   void Promise.resolve(actions.setFlags(item.id, { sectionId: inside ? null : sec.id })).catch((error) => actions.reportError(error, "menu"));
                 }
               },
-              kind === "room" ? (0, import_react94.createElement)(RoomAvatar, { room: item, roster, size: 18 }) : (0, import_react94.createElement)(BotMark, { bot: item, size: 18 }),
-              (0, import_react94.createElement)("span", { className: "bt-menu-label" }, item.name),
-              inside ? (0, import_react94.createElement)("span", { className: "bt-menu-check" }, (0, import_react94.createElement)(CheckIcon)) : otherSec ? (0, import_react94.createElement)("span", { className: "bt-menu-hint" }, otherSec) : null
+              kind === "room" ? (0, import_react97.createElement)(RoomAvatar, { room: item, roster, size: 18 }) : (0, import_react97.createElement)(BotMark, { bot: item, size: 18 }),
+              (0, import_react97.createElement)("span", { className: "bt-menu-label" }, item.name),
+              inside ? (0, import_react97.createElement)("span", { className: "bt-menu-check" }, (0, import_react97.createElement)(CheckIcon)) : otherSec ? (0, import_react97.createElement)("span", { className: "bt-menu-hint" }, otherSec) : null
             );
           })
         )
@@ -86193,31 +89718,31 @@ function SectionMenu({ menu, roster, actions, leaving }) {
     next.splice(target, 0, picked);
     void Promise.resolve(actions.reorderSections(next)).catch((error) => actions.reportError(error, "menu"));
   };
-  return (0, import_react94.createElement)(
+  return (0, import_react97.createElement)(
     "div",
     { ref, className: "bt-menu", role: "menu", "aria-label": t("{name} actions", { name: sec.name }), style: place, "data-leaving": leaving || void 0 },
-    (0, import_react94.createElement)("button", {
+    (0, import_react97.createElement)("button", {
       type: "button",
       role: "menuitem",
       onClick: () => {
         actions.closeMenu();
         actions.beginSectionRename(sec.id);
       }
-    }, (0, import_react94.createElement)(PencilIcon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Rename section"))),
-    (0, import_react94.createElement)("button", {
+    }, (0, import_react97.createElement)(PencilIcon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, t("Rename section"))),
+    (0, import_react97.createElement)("button", {
       type: "button",
       role: "menuitem",
       onClick: () => {
         actions.closeMenu();
         actions.openNewChat("create", sec.id);
       }
-    }, (0, import_react94.createElement)(PlusIcon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Create new Bot"))),
-    (0, import_react94.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
-    (0, import_react94.createElement)("div", { className: "bt-menu-sub-head" }, t("Section color")),
-    (0, import_react94.createElement)(
+    }, (0, import_react97.createElement)(PlusIcon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, t("Create new Bot"))),
+    (0, import_react97.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
+    (0, import_react97.createElement)("div", { className: "bt-menu-sub-head" }, t("Section color")),
+    (0, import_react97.createElement)(
       "div",
       { className: "bt-menu-colors" },
-      (0, import_react94.createElement)("button", {
+      (0, import_react97.createElement)("button", {
         type: "button",
         className: "bt-menu-color-dot",
         "aria-label": t("None"),
@@ -86229,7 +89754,7 @@ function SectionMenu({ menu, roster, actions, leaving }) {
           void Promise.resolve(actions.saveSection({ id: sec.id, color: null })).catch((error) => actions.reportError(error, "menu"));
         }
       }),
-      SECTION_COLORS.map((color) => (0, import_react94.createElement)("button", {
+      SECTION_COLORS.map((color) => (0, import_react97.createElement)("button", {
         key: color,
         type: "button",
         className: "bt-menu-color-dot",
@@ -86243,16 +89768,16 @@ function SectionMenu({ menu, roster, actions, leaving }) {
         }
       }))
     ),
-    index > 0 ? (0, import_react94.createElement)("button", { type: "button", role: "menuitem", onClick: () => {
+    index > 0 ? (0, import_react97.createElement)("button", { type: "button", role: "menuitem", onClick: () => {
       actions.closeMenu();
       move(-1);
-    } }, (0, import_react94.createElement)(ChevronUpIcon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Move section up"))) : null,
-    index < sections.length - 1 ? (0, import_react94.createElement)("button", { type: "button", role: "menuitem", onClick: () => {
+    } }, (0, import_react97.createElement)(ChevronUpIcon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, t("Move section up"))) : null,
+    index < sections.length - 1 ? (0, import_react97.createElement)("button", { type: "button", role: "menuitem", onClick: () => {
       actions.closeMenu();
       move(1);
-    } }, (0, import_react94.createElement)(ChevronDownIcon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Move section down"))) : null,
-    (0, import_react94.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
-    (0, import_react94.createElement)("button", {
+    } }, (0, import_react97.createElement)(ChevronDownIcon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, t("Move section down"))) : null,
+    (0, import_react97.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
+    (0, import_react97.createElement)("button", {
       type: "button",
       role: "menuitem",
       className: "bt-danger",
@@ -86260,7 +89785,7 @@ function SectionMenu({ menu, roster, actions, leaving }) {
         actions.closeMenu();
         void Promise.resolve(actions.deleteSection(sec.id)).catch((error) => actions.reportError(error, "menu"));
       }
-    }, (0, import_react94.createElement)(TrashIcon), (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Ungroup section")))
+    }, (0, import_react97.createElement)(TrashIcon), (0, import_react97.createElement)("span", { className: "bt-menu-label" }, t("Ungroup section")))
   );
 }
 
@@ -86376,33 +89901,33 @@ function createFlight(env) {
 }
 
 // src/client/browser-menu.js
-var import_react95 = require("react");
+var import_react98 = require("react");
 init_i18n();
 var icon = (paths, strokeWidth = 1.5) => function BrowserIcon() {
-  return (0, import_react95.createElement)(
+  return (0, import_react98.createElement)(
     "svg",
     { width: 16, height: 16, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    paths.map((d, index) => (0, import_react95.createElement)("path", { key: index, d }))
+    paths.map((d, index) => (0, import_react98.createElement)("path", { key: index, d }))
   );
 };
 var GlobeIcon2 = icon(["M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "M3 10h14", "M10 3c2 2.2 2.9 4.5 2.9 7S12 14.8 10 17c-2-2.2-2.9-4.5-2.9-7S8 5.2 10 3z"]);
 var PlusTabIcon = icon(["M10 4.5v11M4.5 10h11"], 1.75);
 function Favicon({ src, className }) {
-  const [failed, setFailed] = (0, import_react95.useState)(null);
-  if (!src || failed === src) return (0, import_react95.createElement)("span", { className: `${className} bt-ptab-globe` }, (0, import_react95.createElement)(GlobeIcon2));
-  return (0, import_react95.createElement)("img", { className, src, alt: "", "aria-hidden": true, onError: () => setFailed(src) });
+  const [failed, setFailed] = (0, import_react98.useState)(null);
+  if (!src || failed === src) return (0, import_react98.createElement)("span", { className: `${className} bt-ptab-globe` }, (0, import_react98.createElement)(GlobeIcon2));
+  return (0, import_react98.createElement)("img", { className, src, alt: "", "aria-hidden": true, onError: () => setFailed(src) });
 }
 function PanelMenu({ items, className, "aria-label": label, icon: TriggerIcon = PlusTabIcon }) {
-  const [open, setOpen] = (0, import_react95.useState)(false);
+  const [open, setOpen] = (0, import_react98.useState)(false);
   const [shown, leaving] = useLinger(open, 120);
-  const wrap2 = (0, import_react95.useRef)(null);
-  const button = (0, import_react95.useRef)(null);
-  const pop = (0, import_react95.useRef)(null);
+  const wrap2 = (0, import_react98.useRef)(null);
+  const button = (0, import_react98.useRef)(null);
+  const pop = (0, import_react98.useRef)(null);
   useEscape(() => {
     setOpen(false);
     button.current?.focus();
   }, open, { priority: ESCAPE_PRIORITY.MENU });
-  (0, import_react95.useLayoutEffect)(() => {
+  (0, import_react98.useLayoutEffect)(() => {
     const el = wrap2.current;
     const menu = pop.current;
     if (!open || !el || !menu?.style) return;
@@ -86424,7 +89949,7 @@ function PanelMenu({ items, className, "aria-label": label, icon: TriggerIcon = 
     const originX = Math.round(Math.max(12, Math.min(menuWidth - 12, (rect.left + rect.right) / 2 - targetLeft)));
     menu.style.transformOrigin = `${originX}px top`;
   }, [open, shown]);
-  (0, import_react95.useEffect)(() => {
+  (0, import_react98.useEffect)(() => {
     if (!open) return void 0;
     const onDown = (event) => {
       if (wrap2.current && !wrap2.current.contains(event.target)) setOpen(false);
@@ -86440,10 +89965,10 @@ function PanelMenu({ items, className, "aria-label": label, icon: TriggerIcon = 
     };
   }, [open]);
   if (items.length === 0) return null;
-  return (0, import_react95.createElement)(
+  return (0, import_react98.createElement)(
     "span",
     { className: "bt-pmenu", ref: wrap2 },
-    (0, import_react95.createElement)("button", {
+    (0, import_react98.createElement)("button", {
       ref: button,
       type: "button",
       className,
@@ -86452,11 +89977,11 @@ function PanelMenu({ items, className, "aria-label": label, icon: TriggerIcon = 
       "aria-haspopup": "menu",
       "aria-expanded": open,
       onClick: () => setOpen((value) => !value)
-    }, (0, import_react95.createElement)(TriggerIcon)),
-    shown ? (0, import_react95.createElement)(
+    }, (0, import_react98.createElement)(TriggerIcon)),
+    shown ? (0, import_react98.createElement)(
       "div",
       { ref: pop, className: "bt-pmenu-pop", role: "menu", "data-leaving": leaving || void 0 },
-      items.map((item, index) => item.sep ? (0, import_react95.createElement)("span", { key: `sep-${index}`, className: "bt-pmenu-sep", role: "separator" }) : (0, import_react95.createElement)("button", {
+      items.map((item, index) => item.sep ? (0, import_react98.createElement)("span", { key: `sep-${index}`, className: "bt-pmenu-sep", role: "separator" }) : (0, import_react98.createElement)("button", {
         key: item.key,
         type: "button",
         role: item.checked === void 0 ? "menuitem" : "menuitemradio",
@@ -86467,7 +89992,7 @@ function PanelMenu({ items, className, "aria-label": label, icon: TriggerIcon = 
           setOpen(false);
           item.onPick();
         }
-      }, (0, import_react95.createElement)(item.icon), (0, import_react95.createElement)("span", null, item.label), item.checked ? (0, import_react95.createElement)("span", { className: "bt-pmenu-check" }, (0, import_react95.createElement)(CheckIcon)) : null))
+      }, (0, import_react98.createElement)(item.icon), (0, import_react98.createElement)("span", null, item.label), item.checked ? (0, import_react98.createElement)("span", { className: "bt-pmenu-check" }, (0, import_react98.createElement)(CheckIcon)) : null))
     ) : null
   );
 }
@@ -86512,7 +90037,7 @@ function sideAppMenuItems(subject, actions, onView, extraItems = [], options = v
 }
 
 // src/client/group-delegations.js
-var import_react96 = require("react");
+var import_react99 = require("react");
 init_i18n();
 init_text();
 var TERMINAL_STATUSES = /* @__PURE__ */ new Set(["done", "failed", "stopped"]);
@@ -86542,7 +90067,7 @@ var avatarStateOf = (status) => {
 };
 function GroupDelegations({ room: room2, roster, actions, useWork }) {
   const raw = useWork((work) => work?.delegations?.[room2.id] ?? EMPTY_DELEGATIONS);
-  const [showAll, setShowAll] = (0, import_react96.useState)(false);
+  const [showAll, setShowAll] = (0, import_react99.useState)(false);
   const entries3 = Array.isArray(raw) ? raw : EMPTY_DELEGATIONS;
   if (entries3.length === 0) return null;
   const active = entries3.filter((entry) => !TERMINAL_STATUSES.has(entry.status));
@@ -86566,21 +90091,21 @@ function GroupDelegations({ room: room2, roster, actions, useWork }) {
       actions.closePanel?.();
     }
   };
-  return (0, import_react96.createElement)(
+  return (0, import_react99.createElement)(
     "div",
     { className: "bt-delegations" },
-    (0, import_react96.createElement)(
+    (0, import_react99.createElement)(
       "div",
       { className: "bt-delegations-head" },
-      (0, import_react96.createElement)("div", { className: "bt-section-title" }, t("Delegations")),
-      active.length > 0 ? (0, import_react96.createElement)("span", { className: "bt-delegations-count" }, String(active.length)) : null
+      (0, import_react99.createElement)("div", { className: "bt-section-title" }, t("Delegations")),
+      active.length > 0 ? (0, import_react99.createElement)("span", { className: "bt-delegations-count" }, String(active.length)) : null
     ),
-    (0, import_react96.createElement)("div", { className: "bt-delegation-list", role: "list" }, shown.map((entry) => {
+    (0, import_react99.createElement)("div", { className: "bt-delegation-list", role: "list" }, shown.map((entry) => {
       const bot = roster.byId[entry.botId] ?? { id: entry.botId ?? "", name: t("a Bot"), color: "gray" };
       const terminal = TERMINAL_STATUSES.has(entry.status);
       const duration = terminal ? delegationDurationText(entry) : null;
       const statusText = t(STATUS_KEY2[entry.status] ?? entry.status);
-      return (0, import_react96.createElement)(
+      return (0, import_react99.createElement)(
         "div",
         {
           key: entry.id,
@@ -86588,18 +90113,18 @@ function GroupDelegations({ room: room2, roster, actions, useWork }) {
           role: "listitem",
           "data-status": entry.status
         },
-        (0, import_react96.createElement)(
+        (0, import_react99.createElement)(
           "div",
           { className: "bt-delegation-main" },
-          (0, import_react96.createElement)(BotMark, { bot, size: 22, state: avatarStateOf(entry.status) }),
-          (0, import_react96.createElement)("span", { className: "bt-delegation-who" }, bot.name),
-          (0, import_react96.createElement)("span", { className: "bt-delegation-status" }, statusText)
+          (0, import_react99.createElement)(BotMark, { bot, size: 22, state: avatarStateOf(entry.status) }),
+          (0, import_react99.createElement)("span", { className: "bt-delegation-who" }, bot.name),
+          (0, import_react99.createElement)("span", { className: "bt-delegation-status" }, statusText)
         ),
-        (0, import_react96.createElement)(
+        (0, import_react99.createElement)(
           "div",
           { className: "bt-delegation-meta" },
-          terminal ? duration ? (0, import_react96.createElement)("span", { className: "bt-delegation-time" }, duration) : null : Number.isFinite(entry.startedAt) && entry.startedAt > 0 ? (0, import_react96.createElement)(Elapsed, { at: entry.startedAt, dot: false, className: "bt-delegation-time" }) : null,
-          Number.isInteger(entry.resultSeq) ? (0, import_react96.createElement)("button", {
+          terminal ? duration ? (0, import_react99.createElement)("span", { className: "bt-delegation-time" }, duration) : null : Number.isFinite(entry.startedAt) && entry.startedAt > 0 ? (0, import_react99.createElement)(Elapsed, { at: entry.startedAt, dot: false, className: "bt-delegation-time" }) : null,
+          Number.isInteger(entry.resultSeq) ? (0, import_react99.createElement)("button", {
             type: "button",
             className: "bt-delegation-link",
             onClick: () => jumpToResult(entry.resultSeq)
@@ -86607,7 +90132,7 @@ function GroupDelegations({ room: room2, roster, actions, useWork }) {
         )
       );
     })),
-    settled.length > RECENT_VISIBLE ? (0, import_react96.createElement)("button", {
+    settled.length > RECENT_VISIBLE ? (0, import_react99.createElement)("button", {
       type: "button",
       className: "bt-more",
       onClick: () => setShowAll((value) => !value)
@@ -86637,25 +90162,25 @@ var DELEGATIONS_CSS = `
 `;
 
 // src/client/details-drawer.js
-var import_react97 = require("react");
+var import_react100 = require("react");
 init_text();
 init_i18n();
 var TAB_LABELS = { details: "Details", capabilities: "Capabilities", memory: "Memory & schedules", tasks: "Tasks" };
 function PermissionRow({ bot, roster, actions, run: run2 }) {
   const catalog = roster.permissions;
   if (!catalog?.options?.length) return null;
-  return (0, import_react97.createElement)(
+  return (0, import_react100.createElement)(
     "div",
     { className: "bt-drawer-permission" },
-    (0, import_react97.createElement)("div", { className: "bt-section-title" }, t("Permissions")),
+    (0, import_react100.createElement)("div", { className: "bt-section-title" }, t("Permissions")),
     // A Bot without its own preset may run on another one set in DSH, so its first pick always applies.
-    (0, import_react97.createElement)(PermissionPicker, { catalog, saved: bot.permission ?? catalog.defaultPreset, repick: bot.permission === void 0, wide: true, onPick: (permission) => run2(actions.updateBot(bot.id, { permission })) })
+    (0, import_react100.createElement)(PermissionPicker, { catalog, saved: bot.permission ?? catalog.defaultPreset, repick: bot.permission === void 0, wide: true, onPick: (permission) => run2(actions.updateBot(bot.id, { permission })) })
   );
 }
 function RunStats({ bot, part, running, actions }) {
   const scope = `${bot.id}:${part ?? ""}`;
-  const [read, setRead] = (0, import_react97.useState)(null);
-  (0, import_react97.useEffect)(() => {
+  const [read, setRead] = (0, import_react100.useState)(null);
+  (0, import_react100.useEffect)(() => {
     if (!actions.runStats) return void 0;
     let current = true;
     actions.runStats(bot.id).then(
@@ -86672,19 +90197,19 @@ function RunStats({ bot, part, running, actions }) {
   }, [scope, bot.id, running, actions]);
   const shown = runStatsOf(read?.scope === scope ? read.values : null);
   if (shown.length === 0) return null;
-  return (0, import_react97.createElement)(
+  return (0, import_react100.createElement)(
     "div",
     { className: "bt-run-stats" },
-    shown.map((entry, index) => (0, import_react97.createElement)(
-      import_react97.Fragment,
+    shown.map((entry, index) => (0, import_react100.createElement)(
+      import_react100.Fragment,
       { key: entry.key },
-      index > 0 ? (0, import_react97.createElement)("span", { className: "bt-run-sep", "aria-hidden": true }, "·") : null,
-      (0, import_react97.createElement)("span", { title: entry.title }, entry.text)
+      index > 0 ? (0, import_react100.createElement)("span", { className: "bt-run-sep", "aria-hidden": true }, "·") : null,
+      (0, import_react100.createElement)("span", { title: entry.title }, entry.text)
     ))
   );
 }
 function useSaved(value, save) {
-  const [pending, setPending] = (0, import_react97.useState)(null);
+  const [pending, setPending] = (0, import_react100.useState)(null);
   const commit = (next) => {
     setPending({ next });
     return Promise.resolve(save(next)).then(
@@ -86702,24 +90227,24 @@ function useSaved(value, save) {
 }
 function BotLabel({ bot, actions, run: run2 }) {
   const [role, save] = useSaved(bot.role ?? "", (next) => run2(actions.updateBot(bot.id, { role: next })));
-  return (0, import_react97.createElement)(InlineText, { label: t("Label"), value: role, placeholder: t("Add a label"), maxLength: 60, className: "bt-drawer-role-input", onSave: save });
+  return (0, import_react100.createElement)(InlineText, { label: t("Label"), value: role, placeholder: t("Add a label"), maxLength: 60, className: "bt-drawer-role-input", onSave: save });
 }
 function About({ text, title = "About", label, placeholder, onSave }) {
-  const [open, setOpen] = (0, import_react97.useState)(false);
-  const [editing, setEditing] = (0, import_react97.useState)(false);
+  const [open, setOpen] = (0, import_react100.useState)(false);
+  const [editing, setEditing] = (0, import_react100.useState)(false);
   const [shown, save] = useSaved(text, (next) => onSave(next));
   const long = shown.split("\n").length > 5 || shown.length > 240;
-  const body = (0, import_react97.useRef)(null);
+  const body = (0, import_react100.useRef)(null);
   useMorph(body, open);
   const field = onSave !== void 0 && (editing || shown === "");
   const edit = () => {
     if (!window.getSelection?.()?.toString()) setEditing(true);
   };
-  return (0, import_react97.createElement)(
+  return (0, import_react100.createElement)(
     "div",
     null,
-    (0, import_react97.createElement)("div", { className: "bt-section-title" }, t(title)),
-    field ? (0, import_react97.createElement)(InlineText, { label, value: shown, multiline: true, placeholder, autoFocus: editing, className: "bt-input bt-input-area bt-about-input", onSave: save, onDone: () => setEditing(false) }) : (0, import_react97.createElement)("div", {
+    (0, import_react100.createElement)("div", { className: "bt-section-title" }, t(title)),
+    field ? (0, import_react100.createElement)(InlineText, { label, value: shown, multiline: true, placeholder, autoFocus: editing, className: "bt-input bt-input-area bt-about-input", onSave: save, onDone: () => setEditing(false) }) : (0, import_react100.createElement)("div", {
       ref: body,
       className: "bt-about",
       "data-open": open || void 0,
@@ -86730,10 +90255,10 @@ function About({ text, title = "About", label, placeholder, onSave }) {
         }
       } } : {}
     }, shown),
-    field ? (0, import_react97.createElement)(
+    field ? (0, import_react100.createElement)(
       "div",
       { className: "bt-equip-prompt-foot" },
-      (0, import_react97.createElement)("button", {
+      (0, import_react100.createElement)("button", {
         type: "button",
         className: "bt-send bt-soft-sm",
         onClick: () => {
@@ -86742,7 +90267,7 @@ function About({ text, title = "About", label, placeholder, onSave }) {
         }
       }, t("Save"))
     ) : null,
-    long && !field ? (0, import_react97.createElement)("button", { type: "button", className: "bt-more", onClick: () => setOpen((value) => !value) }, open ? t("Show less") : t("Show more")) : null
+    long && !field ? (0, import_react100.createElement)("button", { type: "button", className: "bt-more", onClick: () => setOpen((value) => !value) }, open ? t("Show less") : t("Show more")) : null
   );
 }
 function unwrapEquipmentRpc(res) {
@@ -86757,16 +90282,16 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
   const readOnly = Boolean(roster?.readOnly);
   const isMainBot = isMainOf(roster, botId);
   const dshAccessJson = JSON.stringify(bot?.dshAccess ?? null);
-  const [describedEntry, setDescribedEntry] = (0, import_react97.useState)(() => ({ botId, value: describeData }));
-  const [accessError, setAccessError] = (0, import_react97.useState)("");
-  const [securityOpen, setSecurityOpen] = (0, import_react97.useState)(false);
+  const [describedEntry, setDescribedEntry] = (0, import_react100.useState)(() => ({ botId, value: describeData }));
+  const [accessError, setAccessError] = (0, import_react100.useState)("");
+  const [securityOpen, setSecurityOpen] = (0, import_react100.useState)(false);
   const exec = (promise) => run2 ? run2(promise) : Promise.resolve(promise);
-  (0, import_react97.useEffect)(() => {
+  (0, import_react100.useEffect)(() => {
     setDescribedEntry({ botId, value: null });
     setSecurityOpen(false);
   }, [botId]);
   const propDescribe = describeData !== null && (describeData.id === void 0 || describeData.id === botId) ? describeData : null;
-  (0, import_react97.useEffect)(() => {
+  (0, import_react100.useEffect)(() => {
     if (propDescribe !== null) {
       setDescribedEntry({ botId, value: propDescribe });
       return void 0;
@@ -86799,15 +90324,15 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
   const hardConflictTools = Array.isArray(equipment?.hardConflictTools) ? equipment.hardConflictTools : [];
   const secretsInScope = (roster?.secrets ?? []).filter((entry) => entry?.name && (entry.scope === "all" || Array.isArray(entry.scope) && entry.scope.includes(bot.id))).map((entry) => entry.name);
   const edgeGrants = Array.isArray(described?.edgeGrants) ? described.edgeGrants : Array.isArray(bot.edgeGrants) ? bot.edgeGrants : [];
-  return (0, import_react97.createElement)(
+  return (0, import_react100.createElement)(
     "div",
     { className: "bt-equip", "data-sections": sections },
-    accessError ? (0, import_react97.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, accessError) : null,
-    showCapabilities ? (0, import_react97.createElement)(CatalogError, { error: catalog.error, onRetry: catalog.reload }) : null,
-    showCapabilities && catalog.data ? (0, import_react97.createElement)(
+    accessError ? (0, import_react100.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, accessError) : null,
+    showCapabilities ? (0, import_react100.createElement)(CatalogError, { error: catalog.error, onRetry: catalog.reload }) : null,
+    showCapabilities && catalog.data ? (0, import_react100.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "team-capabilities" },
-      (0, import_react97.createElement)(TeamCapabilityPicker, {
+      (0, import_react100.createElement)(TeamCapabilityPicker, {
         bot,
         roster,
         actions,
@@ -86820,15 +90345,15 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
       })
     ) : null,
     // Runtime Summary + Collapsible Security & External
-    showRuntime ? (0, import_react97.createElement)(
+    showRuntime ? (0, import_react100.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "runtime" },
-      (0, import_react97.createElement)("div", { className: "bt-section-title" }, t("Runtime")),
-      (0, import_react97.createElement)(
+      (0, import_react100.createElement)("div", { className: "bt-section-title" }, t("Runtime")),
+      (0, import_react100.createElement)(
         "div",
         { className: "bt-drawer-model" },
-        (0, import_react97.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react97.createElement)("span", null, t("Model"))),
-        (0, import_react97.createElement)(ModelMenu, {
+        (0, import_react100.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react100.createElement)("span", null, t("Model"))),
+        (0, import_react100.createElement)(ModelMenu, {
           bot,
           roster,
           actions,
@@ -86838,14 +90363,14 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
           disabled: readOnly,
           sources: MODEL_SOURCES
         }),
-        modelOf(bot, roster) ? null : (0, import_react97.createElement)("div", { className: "bt-note" }, t("Pick a model and {name} can start.", { name: bot.name }))
+        modelOf(bot, roster) ? null : (0, import_react100.createElement)("div", { className: "bt-note" }, t("Pick a model and {name} can start.", { name: bot.name }))
       ),
-      (0, import_react97.createElement)(PermissionRow, { bot, roster, actions, run: exec }),
-      (0, import_react97.createElement)(
+      (0, import_react100.createElement)(PermissionRow, { bot, roster, actions, run: exec }),
+      (0, import_react100.createElement)(
         "div",
         { className: "bt-drawer-model" },
-        (0, import_react97.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react97.createElement)("span", null, t("Working folder"))),
-        (0, import_react97.createElement)(WorkingFolders, {
+        (0, import_react100.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react100.createElement)("span", null, t("Working folder"))),
+        (0, import_react100.createElement)(WorkingFolders, {
           workDir: bot.workDir,
           extraDirs: bot.extraDirs ?? [],
           multiple: true,
@@ -86857,10 +90382,10 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
           onChange: (patch) => exec(actions.updateBot(bot.id, patch))
         })
       ),
-      (0, import_react97.createElement)(
+      (0, import_react100.createElement)(
         "div",
         { className: "bt-equip-sec-wrap" },
-        (0, import_react97.createElement)(
+        (0, import_react100.createElement)(
           "button",
           {
             type: "button",
@@ -86868,53 +90393,53 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
             "aria-expanded": securityOpen,
             onClick: () => setSecurityOpen((value) => !value)
           },
-          (0, import_react97.createElement)(
+          (0, import_react100.createElement)(
             "span",
             { className: "bt-equip-toggle-label" },
-            (0, import_react97.createElement)(ShieldIcon),
+            (0, import_react100.createElement)(ShieldIcon),
             t("Security & External")
           ),
-          securityOpen ? (0, import_react97.createElement)(ChevronDownIcon) : (0, import_react97.createElement)(ChevronRightIcon)
+          securityOpen ? (0, import_react100.createElement)(ChevronDownIcon) : (0, import_react100.createElement)(ChevronRightIcon)
         ),
-        securityOpen ? (0, import_react97.createElement)(
+        securityOpen ? (0, import_react100.createElement)(
           "div",
           { className: "bt-equip-security", "data-equip-block": "security" },
-          (0, import_react97.createElement)(
+          (0, import_react100.createElement)(
             "div",
             { className: "bt-equip-kv" },
-            (0, import_react97.createElement)("span", { className: "bt-equip-kv-k" }, t("Role identity")),
-            (0, import_react97.createElement)("span", { className: "bt-tag" }, isMainBot ? t("Main Bot") : t("Normal Bot"))
+            (0, import_react100.createElement)("span", { className: "bt-equip-kv-k" }, t("Role identity")),
+            (0, import_react100.createElement)("span", { className: "bt-tag" }, isMainBot ? t("Main Bot") : t("Normal Bot"))
           ),
-          (0, import_react97.createElement)(
+          (0, import_react100.createElement)(
             "div",
             { className: "bt-equip-sec-item" },
-            (0, import_react97.createElement)(
+            (0, import_react100.createElement)(
               "div",
               { className: "bt-equip-kv" },
-              (0, import_react97.createElement)("span", { className: "bt-equip-kv-k" }, t("Host Self-Protection")),
-              (0, import_react97.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": "builtin" }, t("Always on"))
+              (0, import_react100.createElement)("span", { className: "bt-equip-kv-k" }, t("Host Self-Protection")),
+              (0, import_react100.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": "builtin" }, t("Always on"))
             ),
-            (0, import_react97.createElement)("span", { className: "bt-set-hint" }, t("Blocks access to DSH home, state, secrets, and host databases (host-guard.js)."))
+            (0, import_react100.createElement)("span", { className: "bt-set-hint" }, t("Blocks access to DSH home, state, secrets, and host databases (host-guard.js)."))
           ),
-          (0, import_react97.createElement)(
+          (0, import_react100.createElement)(
             "div",
             { className: "bt-equip-sec-item" },
-            (0, import_react97.createElement)("span", { className: "bt-equip-kv-k" }, t("Secrets scope")),
-            secretsInScope.length > 0 ? (0, import_react97.createElement)(
+            (0, import_react100.createElement)("span", { className: "bt-equip-kv-k" }, t("Secrets scope")),
+            secretsInScope.length > 0 ? (0, import_react100.createElement)(
               "div",
               { className: "bt-access-inv" },
-              secretsInScope.map((name) => (0, import_react97.createElement)("code", { key: name, className: "bt-equip-chip" }, name))
-            ) : (0, import_react97.createElement)("span", { className: "bt-set-hint" }, t("No secrets granted"))
+              secretsInScope.map((name) => (0, import_react100.createElement)("code", { key: name, className: "bt-equip-chip" }, name))
+            ) : (0, import_react100.createElement)("span", { className: "bt-set-hint" }, t("No secrets granted"))
           ),
-          (0, import_react97.createElement)(
+          (0, import_react100.createElement)(
             "div",
             { className: "bt-equip-sec-item" },
-            (0, import_react97.createElement)("span", { className: "bt-equip-kv-k" }, t("Edge grants")),
-            edgeGrants.length > 0 ? (0, import_react97.createElement)(
+            (0, import_react100.createElement)("span", { className: "bt-equip-kv-k" }, t("Edge grants")),
+            edgeGrants.length > 0 ? (0, import_react100.createElement)(
               "div",
               { className: "bt-access-inv" },
-              edgeGrants.map((grant) => (0, import_react97.createElement)("code", { key: String(grant), className: "bt-equip-chip" }, String(grant)))
-            ) : (0, import_react97.createElement)("span", { className: "bt-set-hint" }, t("No Edge grants configured."))
+              edgeGrants.map((grant) => (0, import_react100.createElement)("code", { key: String(grant), className: "bt-equip-chip" }, String(grant)))
+            ) : (0, import_react100.createElement)("span", { className: "bt-set-hint" }, t("No Edge grants configured."))
           )
         ) : null
       )
@@ -86926,11 +90451,11 @@ function MemberPile({ room: room2, roster }) {
   const members = room2.members.map((id) => roster.byId[id]).filter(Boolean);
   const shown = members.length > PILE_MAX ? members.slice(0, PILE_MAX - 1) : members;
   const more = members.length - shown.length;
-  return (0, import_react97.createElement)(
+  return (0, import_react100.createElement)(
     "span",
     { className: "bt-pile", "aria-hidden": true },
-    shown.map((bot, index) => (0, import_react97.createElement)("span", { key: bot.id, className: "bt-pile-face", style: { animationDelay: `${index * 40}ms` } }, (0, import_react97.createElement)(BotMark, { bot, size: 44, live: true }))),
-    more > 0 ? (0, import_react97.createElement)("span", { key: "more", className: "bt-pile-face bt-pile-more", style: { animationDelay: `${shown.length * 40}ms` } }, `+${more}`) : null
+    shown.map((bot, index) => (0, import_react100.createElement)("span", { key: bot.id, className: "bt-pile-face", style: { animationDelay: `${index * 40}ms` } }, (0, import_react100.createElement)(BotMark, { bot, size: 44, live: true }))),
+    more > 0 ? (0, import_react100.createElement)("span", { key: "more", className: "bt-pile-face bt-pile-more", style: { animationDelay: `${shown.length * 40}ms` } }, `+${more}`) : null
   );
 }
 var markOf = (entry) => entry?.state === "ask" ? "alert" : entry?.state === "work" ? workState(entry.doing) : "idle";
@@ -86938,52 +90463,52 @@ function MemberRow({ member, entry, room: room2, roster, actions }) {
   const activeHere = entry?.here === true || entry?.approvals.some((item) => item.roomId === room2.id) || entry?.computerAsks.length > 0;
   const activity = activeHere && actions.openGroupActivity;
   const label = activity ? t("View {name}’s group activity", { name: member.name }) : t("Open {name}'s chat", { name: member.name });
-  return (0, import_react97.createElement)(
+  return (0, import_react100.createElement)(
     "div",
     { role: "listitem", className: "bt-member" },
-    (0, import_react97.createElement)(
+    (0, import_react100.createElement)(
       "div",
       { className: "bt-member-row" },
-      (0, import_react97.createElement)(
+      (0, import_react100.createElement)(
         "button",
         { type: "button", className: "bt-member-open", title: label, onClick: () => {
           if (activity) activity(room2.id, member.id, entry.doing?.since, entry.doing?.switching === true);
           else actions.openSession(member.id);
         } },
-        (0, import_react97.createElement)(BotMark, { bot: member, size: 32, state: markOf(entry) }),
-        (0, import_react97.createElement)(
+        (0, import_react100.createElement)(BotMark, { bot: member, size: 32, state: markOf(entry) }),
+        (0, import_react100.createElement)(
           "span",
           { className: "bt-member-text" },
-          (0, import_react97.createElement)(
+          (0, import_react100.createElement)(
             "span",
             { className: "bt-member-line" },
-            (0, import_react97.createElement)("span", { className: "bt-member-name" }, member.name),
-            room2.admin === member.id ? (0, import_react97.createElement)("span", { className: "bt-tag" }, t("Admin")) : null
+            (0, import_react100.createElement)("span", { className: "bt-member-name" }, member.name),
+            room2.admin === member.id ? (0, import_react100.createElement)("span", { className: "bt-tag" }, t("Admin")) : null
           ),
-          (0, import_react97.createElement)(MemberState, { entry, bot: member, room: room2, roster })
+          (0, import_react100.createElement)(MemberState, { entry, bot: member, room: room2, roster })
         )
       ),
-      (0, import_react97.createElement)(StopMemberWork, { entry, bot: member, room: room2, actions })
+      (0, import_react100.createElement)(StopMemberWork, { entry, bot: member, room: room2, actions })
     ),
-    (0, import_react97.createElement)(MemberApprovals, { entry, bot: member, actions, readOnly: Boolean(roster?.readOnly) })
+    (0, import_react100.createElement)(MemberApprovals, { entry, bot: member, actions, readOnly: Boolean(roster?.readOnly) })
   );
 }
 function GroupOverview({ room: room2, roster, actions, usage, useWork, useComputer, openSettings }) {
   const members = room2.members.map((id) => roster.byId[id]).filter(Boolean);
   const { entries: entries3 } = useMemberWork(room2, useWork, useComputer);
   return [
-    room2.notice ? (0, import_react97.createElement)(About, { key: "notice", title: "Notice", text: room2.notice }) : (0, import_react97.createElement)("button", { key: "notice", type: "button", className: "bt-more", onClick: openSettings }, t("Add a notice in group settings")),
-    (0, import_react97.createElement)(GroupTodos, { key: "todos", room: room2, actions }),
-    (0, import_react97.createElement)(
+    room2.notice ? (0, import_react100.createElement)(About, { key: "notice", title: "Notice", text: room2.notice }) : (0, import_react100.createElement)("button", { key: "notice", type: "button", className: "bt-more", onClick: openSettings }, t("Add a notice in group settings")),
+    (0, import_react100.createElement)(GroupTodos, { key: "todos", room: room2, actions }),
+    (0, import_react100.createElement)(
       "div",
       { key: "members" },
-      (0, import_react97.createElement)(
+      (0, import_react100.createElement)(
         "div",
         { className: "bt-members-head" },
-        (0, import_react97.createElement)("div", { className: "bt-section-title" }, t("Members · {count}", { count: members.length })),
-        (0, import_react97.createElement)(StopRoomWork, { room: room2, entries: entries3, actions })
+        (0, import_react100.createElement)("div", { className: "bt-section-title" }, t("Members · {count}", { count: members.length })),
+        (0, import_react100.createElement)(StopRoomWork, { room: room2, entries: entries3, actions })
       ),
-      (0, import_react97.createElement)("div", { className: "bt-members", role: "list" }, members.map((member) => (0, import_react97.createElement)(MemberRow, {
+      (0, import_react100.createElement)("div", { className: "bt-members", role: "list" }, members.map((member) => (0, import_react100.createElement)(MemberRow, {
         key: member.id,
         member,
         entry: entries3.find((item) => item.id === member.id),
@@ -86992,18 +90517,18 @@ function GroupOverview({ room: room2, roster, actions, usage, useWork, useComput
         actions
       })))
     ),
-    (0, import_react97.createElement)(GroupDelegations, { key: "delegations", room: room2, roster, actions, useWork }),
-    (0, import_react97.createElement)("div", { key: "tasks" }, (0, import_react97.createElement)(TaskBoard, { room: room2, roster, actions })),
-    (0, import_react97.createElement)(
+    (0, import_react100.createElement)(GroupDelegations, { key: "delegations", room: room2, roster, actions, useWork }),
+    (0, import_react100.createElement)("div", { key: "tasks" }, (0, import_react100.createElement)(TaskBoard, { room: room2, roster, actions })),
+    (0, import_react100.createElement)(
       "div",
       { key: "goal" },
-      (0, import_react97.createElement)("div", { className: "bt-section-title" }, t("Goal")),
-      (0, import_react97.createElement)(
+      (0, import_react100.createElement)("div", { className: "bt-section-title" }, t("Goal")),
+      (0, import_react100.createElement)(
         "div",
         { className: "bt-kv" },
         room2.goal ? [
-          (0, import_react97.createElement)("span", { key: "t" }, room2.goal.title, " ", (0, import_react97.createElement)("span", { className: "bt-note" }, goalView(room2.goal, { roster })?.barLabel ?? "")),
-          (0, import_react97.createElement)("button", {
+          (0, import_react100.createElement)("span", { key: "t" }, room2.goal.title, " ", (0, import_react100.createElement)("span", { className: "bt-note" }, goalView(room2.goal, { roster })?.barLabel ?? "")),
+          (0, import_react100.createElement)("button", {
             key: "s",
             type: "button",
             className: "bt-soft bt-soft-sm",
@@ -87012,7 +90537,7 @@ function GroupOverview({ room: room2, roster, actions, usage, useWork, useComput
               if (typeof document !== "undefined" && document.querySelector("[data-rightbar-fullscreen]")) actions.closeOverlay();
             }
           }, t("Show"))
-        ] : (0, import_react97.createElement)("button", {
+        ] : (0, import_react100.createElement)("button", {
           type: "button",
           className: "bt-soft bt-soft-sm",
           disabled: !canSetGoal(room2, roster),
@@ -87021,52 +90546,52 @@ function GroupOverview({ room: room2, roster, actions, usage, useWork, useComput
         }, t("Set a goal"))
       )
     ),
-    (0, import_react97.createElement)(
+    (0, import_react100.createElement)(
       "div",
       { key: "mode" },
-      (0, import_react97.createElement)("div", { className: "bt-section-title" }, t("Who answers")),
-      (0, import_react97.createElement)("div", { className: "bt-kv" }, (0, import_react97.createElement)("span", null, t(ROOM_MODES.find(([id]) => id === shownMode(room2, roster))?.[1] ?? "Everyone")))
+      (0, import_react100.createElement)("div", { className: "bt-section-title" }, t("Who answers")),
+      (0, import_react100.createElement)("div", { className: "bt-kv" }, (0, import_react100.createElement)("span", null, t(ROOM_MODES.find(([id]) => id === shownMode(room2, roster))?.[1] ?? "Everyone")))
     ),
-    room2.permission ? (0, import_react97.createElement)(
+    room2.permission ? (0, import_react100.createElement)(
       "div",
       { key: "permission" },
-      (0, import_react97.createElement)("div", { className: "bt-section-title" }, t("Permissions")),
-      (0, import_react97.createElement)("div", { className: "bt-kv" }, (0, import_react97.createElement)("span", { className: presetDanger(room2.permission) ? "bt-perm-danger" : void 0 }, presetName(room2.permission, roster.permissions)))
+      (0, import_react100.createElement)("div", { className: "bt-section-title" }, t("Permissions")),
+      (0, import_react100.createElement)("div", { className: "bt-kv" }, (0, import_react100.createElement)("span", { className: presetDanger(room2.permission) ? "bt-perm-danger" : void 0 }, presetName(room2.permission, roster.permissions)))
     ) : null,
-    roster.memory === false ? null : (0, import_react97.createElement)(MemoryRow, { key: "memory", owner: { id: room2.id, name: room2.name, group: true }, actions }),
-    usage ? (0, import_react97.createElement)(
+    roster.memory === false ? null : (0, import_react100.createElement)(MemoryRow, { key: "memory", owner: { id: room2.id, name: room2.name, group: true }, actions }),
+    usage ? (0, import_react100.createElement)(
       "div",
       { key: "usage" },
-      (0, import_react97.createElement)("div", { className: "bt-section-title" }, t("Usage")),
-      (0, import_react97.createElement)("div", { className: "bt-kv" }, (0, import_react97.createElement)("span", null, room2.name), (0, import_react97.createElement)("span", null, usage))
+      (0, import_react100.createElement)("div", { className: "bt-section-title" }, t("Usage")),
+      (0, import_react100.createElement)("div", { className: "bt-kv" }, (0, import_react100.createElement)("span", null, room2.name), (0, import_react100.createElement)("span", null, usage))
     ) : null
   ];
 }
 function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenuItems = [], onSelectSideApp = null, describeData = null, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserHolds, useComputer }) {
-  (0, import_react97.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
+  (0, import_react100.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const owner = roster.byId[sessionId];
   const part = owner ? currentPart(owner) : sessionId;
   const isMainBot = isMainOf(roster, owner?.id);
-  const [tab, setTab] = (0, import_react97.useState)("details");
+  const [tab, setTab] = (0, import_react100.useState)("details");
   const room2 = roster.roomsById[sessionId];
-  const [view, setView] = (0, import_react97.useState)(startTab === "settings" && (owner || room2) ? "settings" : "overview");
-  const [editing, setEditing] = (0, import_react97.useState)(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])));
-  const [draftName, setDraftName] = (0, import_react97.useState)(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ""));
-  const cancellingRename = (0, import_react97.useRef)(false);
+  const [view, setView] = (0, import_react100.useState)(startTab === "settings" && (owner || room2) ? "settings" : "overview");
+  const [editing, setEditing] = (0, import_react100.useState)(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])));
+  const [draftName, setDraftName] = (0, import_react100.useState)(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ""));
+  const cancellingRename = (0, import_react100.useRef)(false);
   const cancelRename = () => {
     cancellingRename.current = true;
     setEditing(false);
   };
   useEscape(cancelRename, editing);
-  const [error, setError] = (0, import_react97.useState)("");
-  (0, import_react97.useEffect)(() => {
+  const [error, setError] = (0, import_react100.useState)("");
+  (0, import_react100.useEffect)(() => {
     setTab("details");
   }, [sessionId]);
   const bot = owner;
   const tabs = bot ? ["details", "capabilities", "memory"] : ["details"];
   const activeTab = tabs.includes(tab) ? tab : "details";
   const glide2 = useGlide(`${activeTab}:${tabs.join(",")}`, { axis: "both", syncKey: tabs.map((key) => t(TAB_LABELS[key])).join(",") });
-  const last = (0, import_react97.useRef)({ view, tab: activeTab, move: void 0 });
+  const last = (0, import_react100.useRef)({ view, tab: activeTab, move: void 0 });
   if (last.current.view !== view) last.current = { view, tab: activeTab, move: view === "settings" ? "in" : "out" };
   else if (last.current.tab !== activeTab) last.current = { view, tab: activeTab, move: "tab" };
   const move = last.current.move;
@@ -87096,21 +90621,21 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
     setError(failure?.message ?? String(failure));
     return false;
   });
-  const errorLine = error ? (0, import_react97.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, error) : null;
+  const errorLine = error ? (0, import_react100.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, error) : null;
   if ((bot || room2) && view === "settings") {
     return [
-      (0, import_react97.createElement)(
+      (0, import_react100.createElement)(
         "div",
         { key: "head", className: "bt-subhead", "data-move": move, "data-window-drag": !hasStrip || void 0 },
-        (0, import_react97.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Back to details"), onClick: () => setView("overview") }, (0, import_react97.createElement)(ChevronLeftIcon)),
-        (0, import_react97.createElement)("span", { className: "bt-subhead-title" }, bot ? t("Settings") : t("Group settings")),
-        hasStrip ? null : (0, import_react97.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Close details"), onClick: close }, (0, import_react97.createElement)(CloseIcon))
+        (0, import_react100.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Back to details"), onClick: () => setView("overview") }, (0, import_react100.createElement)(ChevronLeftIcon)),
+        (0, import_react100.createElement)("span", { className: "bt-subhead-title" }, bot ? t("Settings") : t("Group settings")),
+        hasStrip ? null : (0, import_react100.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Close details"), onClick: close }, (0, import_react100.createElement)(CloseIcon))
       ),
-      (0, import_react97.createElement)(
+      (0, import_react100.createElement)(
         "div",
         { key: "set-body", className: "bt-drawer-body bt-set-body", "data-move": move },
         errorLine,
-        bot ? (0, import_react97.createElement)(BotSettingsForm, {
+        bot ? (0, import_react100.createElement)(BotSettingsForm, {
           key: bot.id,
           bot,
           roster,
@@ -87121,7 +90646,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
             setTab("capabilities");
             setView("overview");
           }
-        }) : (0, import_react97.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
+        }) : (0, import_react100.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
       )
     ];
   }
@@ -87134,18 +90659,18 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
   }).map((key) => menuItemFor(key, actions, sessionId));
   const pluginMore = bot !== void 0 || room2 !== void 0 ? sideAppMenuItems(sessionId, actions, (id) => onSelectSideApp ? onSelectSideApp(id) : actions.setPanelView?.(id), extraMenuItems) : [];
   const more = pluginMore.length > 0 ? baseMore.length > 0 ? [...baseMore, { sep: true }, ...pluginMore] : pluginMore : baseMore;
-  const top = (identity2) => (0, import_react97.createElement)(
+  const top = (identity2) => (0, import_react100.createElement)(
     "div",
     { className: "bt-drawer-top", "data-move": side2, "data-window-drag": !hasStrip || void 0 },
     identity2,
-    bot || room2 ? (0, import_react97.createElement)("button", { type: "button", className: "bt-round", "aria-label": bot ? t("Edit Bot") : t("Group settings"), title: bot ? t("Edit Bot") : t("Group settings"), "data-info-row": "settings", onClick: () => setView("settings") }, (0, import_react97.createElement)(GearIcon)) : null,
-    more.length > 0 ? (0, import_react97.createElement)("span", { "data-info-row": "more" }, (0, import_react97.createElement)(PanelMenu, { items: more, className: "bt-round", "aria-label": t("New tab") })) : null,
-    hasStrip ? null : (0, import_react97.createElement)("button", { type: "button", className: "bt-round", "aria-label": t("Close details"), onClick: close }, (0, import_react97.createElement)(CloseIcon))
+    bot || room2 ? (0, import_react100.createElement)("button", { type: "button", className: "bt-round", "aria-label": bot ? t("Edit Bot") : t("Group settings"), title: bot ? t("Edit Bot") : t("Group settings"), "data-info-row": "settings", onClick: () => setView("settings") }, (0, import_react100.createElement)(GearIcon)) : null,
+    more.length > 0 ? (0, import_react100.createElement)("span", { "data-info-row": "more" }, (0, import_react100.createElement)(PanelMenu, { items: more, className: "bt-round", "aria-label": t("New tab") })) : null,
+    hasStrip ? null : (0, import_react100.createElement)("button", { type: "button", className: "bt-round", "aria-label": t("Close details"), onClick: close }, (0, import_react100.createElement)(CloseIcon))
   );
   if (!bot && !room2) {
     return [
-      (0, import_react97.createElement)(import_react97.Fragment, { key: "top" }, top()),
-      (0, import_react97.createElement)("div", { key: "body", className: "bt-drawer-body" }, (0, import_react97.createElement)("div", { className: "bt-muted" }, t("This conversation is not part of your Bot team.")))
+      (0, import_react100.createElement)(import_react100.Fragment, { key: "top" }, top()),
+      (0, import_react100.createElement)("div", { key: "body", className: "bt-drawer-body" }, (0, import_react100.createElement)("div", { className: "bt-muted" }, t("This conversation is not part of your Bot team.")))
     ];
   }
   const current = bot?.name ?? room2.name;
@@ -87161,11 +90686,11 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
     if (room2) await run2(actions.updateRoom(room2.id, { name: next }));
   };
   const subtitle = bot ? void 0 : roomSubtitle(room2, roster);
-  const identity = (0, import_react97.createElement)(
+  const identity = (0, import_react100.createElement)(
     "div",
     { key: "id", className: "bt-drawer-id", "data-move": side2 },
-    bot ? (0, import_react97.createElement)(BotAvatar, { bot, size: 34, state: botMarkState, main: isMainBot, badge: false, gaze: true, pokeable: true }) : (0, import_react97.createElement)(MemberPile, { room: room2, roster }),
-    editing ? (0, import_react97.createElement)("input", {
+    bot ? (0, import_react100.createElement)(BotAvatar, { bot, size: 34, state: botMarkState, main: isMainBot, badge: false, gaze: true, pokeable: true }) : (0, import_react100.createElement)(MemberPile, { room: room2, roster }),
+    editing ? (0, import_react100.createElement)("input", {
       className: "bt-drawer-name-input",
       autoFocus: true,
       value: draftName,
@@ -87182,34 +90707,34 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
           cancelRename();
         }
       }
-    }) : (0, import_react97.createElement)("button", { type: "button", className: "bt-drawer-name", "aria-label": t("Rename {name}", { name: current }), title: bot ? t("Rename {name}", { name: current }) : t("Rename"), onClick: () => {
+    }) : (0, import_react100.createElement)("button", { type: "button", className: "bt-drawer-name", "aria-label": t("Rename {name}", { name: current }), title: bot ? t("Rename {name}", { name: current }) : t("Rename"), onClick: () => {
       cancellingRename.current = false;
       setDraftName(room2 && !room2.named ? "" : current);
       setEditing(true);
     } }, current),
-    bot ? roster.readOnly ? bot.role ? (0, import_react97.createElement)("span", { className: "bt-drawer-role" }, bot.role) : null : (0, import_react97.createElement)(BotLabel, { key: `role:${bot.id}`, bot, actions, run: run2 }) : subtitle ? (0, import_react97.createElement)("span", { className: "bt-drawer-role" }, subtitle) : null
+    bot ? roster.readOnly ? bot.role ? (0, import_react100.createElement)("span", { className: "bt-drawer-role" }, bot.role) : null : (0, import_react100.createElement)(BotLabel, { key: `role:${bot.id}`, bot, actions, run: run2 }) : subtitle ? (0, import_react100.createElement)("span", { className: "bt-drawer-role" }, subtitle) : null
   );
   return [
-    (0, import_react97.createElement)(import_react97.Fragment, { key: "top" }, top(bot ? identity : null)),
+    (0, import_react100.createElement)(import_react100.Fragment, { key: "top" }, top(bot ? identity : null)),
     bot ? null : identity,
-    tabs.length > 1 ? (0, import_react97.createElement)(
+    tabs.length > 1 ? (0, import_react100.createElement)(
       "div",
       { key: "tabs", ref: glide2.box, className: "bt-tabs", role: "tablist", "data-move": side2 },
-      (0, import_react97.createElement)("span", { ref: glide2.thumb, className: "bt-thumb", "aria-hidden": true }),
-      tabs.map((key) => (0, import_react97.createElement)(
+      (0, import_react100.createElement)("span", { ref: glide2.thumb, className: "bt-thumb", "aria-hidden": true }),
+      tabs.map((key) => (0, import_react100.createElement)(
         "button",
         { key, type: "button", role: "tab", className: "bt-tab", "aria-selected": activeTab === key, onClick: () => setTab(key) },
         t(TAB_LABELS[key])
       ))
     ) : null,
-    (0, import_react97.createElement)(
+    (0, import_react100.createElement)(
       "div",
       { key: `body:${activeTab}`, className: "bt-drawer-body", "data-move": move, "data-capabilities": activeTab === "capabilities" || void 0 },
       errorLine,
-      room2 && activeTab === "details" ? (0, import_react97.createElement)(GroupOverview, { room: room2, roster, actions, usage, useWork, useComputer, openSettings: () => setView("settings") }) : null,
+      room2 && activeTab === "details" ? (0, import_react100.createElement)(GroupOverview, { room: room2, roster, actions, usage, useWork, useComputer, openSettings: () => setView("settings") }) : null,
       bot && activeTab === "details" ? [
-        (0, import_react97.createElement)(RunStats, { key: "stats", bot, part, running, actions }),
-        roster.readOnly ? bot.instructions ? (0, import_react97.createElement)(About, { key: `about:${bot.id}`, title: "Identity & Prompt", text: bot.instructions }) : null : (0, import_react97.createElement)(About, {
+        (0, import_react100.createElement)(RunStats, { key: "stats", bot, part, running, actions }),
+        roster.readOnly ? bot.instructions ? (0, import_react100.createElement)(About, { key: `about:${bot.id}`, title: "Identity & Prompt", text: bot.instructions }) : null : (0, import_react100.createElement)(About, {
           key: `about:${bot.id}`,
           title: "Identity & Prompt",
           text: bot.instructions ?? "",
@@ -87217,20 +90742,20 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
           placeholder: t("What this Bot is responsible for…"),
           onSave: (instructions) => run2(actions.updateBot(bot.id, { instructions }))
         }),
-        (0, import_react97.createElement)(BotEquipmentPanel, { key: `equip-rt:${bot.id}`, bot, roster, actions, run: run2, describeData, sections: "runtime" }),
-        (0, import_react97.createElement)(BotExternalThreadsSection, { key: `ext-threads:${bot.id}`, bot, actions, isMainBot })
+        (0, import_react100.createElement)(BotEquipmentPanel, { key: `equip-rt:${bot.id}`, bot, roster, actions, run: run2, describeData, sections: "runtime" }),
+        (0, import_react100.createElement)(BotExternalThreadsSection, { key: `ext-threads:${bot.id}`, bot, actions, isMainBot })
       ] : null,
       bot && activeTab === "capabilities" ? [
-        (0, import_react97.createElement)(BotEquipmentPanel, { key: `equip-cap:${bot.id}`, bot, roster, actions, run: run2, describeData, sections: "capabilities" })
+        (0, import_react100.createElement)(BotEquipmentPanel, { key: `equip-cap:${bot.id}`, bot, roster, actions, run: run2, describeData, sections: "capabilities" })
       ] : null,
       bot && activeTab === "memory" ? [
-        roster.memory === false ? null : (0, import_react97.createElement)(MemoryRow, { key: "memory", owner: { id: bot.id, name: bot.name }, actions }),
-        (0, import_react97.createElement)(ScheduleSummary, { key: "routines", bot, actions }),
-        usage ? (0, import_react97.createElement)(
+        roster.memory === false ? null : (0, import_react100.createElement)(MemoryRow, { key: "memory", owner: { id: bot.id, name: bot.name }, actions }),
+        (0, import_react100.createElement)(ScheduleSummary, { key: "routines", bot, actions }),
+        usage ? (0, import_react100.createElement)(
           "div",
           { key: "usage" },
-          (0, import_react97.createElement)("div", { className: "bt-section-title" }, t("Usage")),
-          (0, import_react97.createElement)("div", { className: "bt-kv" }, (0, import_react97.createElement)("span", null, bot.name), (0, import_react97.createElement)("span", null, usage))
+          (0, import_react100.createElement)("div", { className: "bt-section-title" }, t("Usage")),
+          (0, import_react100.createElement)("div", { className: "bt-kv" }, (0, import_react100.createElement)("span", null, bot.name), (0, import_react100.createElement)("span", null, usage))
         ) : null
       ] : null
     )
@@ -87253,7 +90778,7 @@ function openerBeforeOpen({ panel, active }) {
 }
 
 // src/client/browser-pane.js
-var import_react98 = require("react");
+var import_react101 = require("react");
 var import_react_dom17 = require("react-dom");
 init_i18n();
 var PANEL_LINGER_MS = 300;
@@ -87265,10 +90790,10 @@ var EMPTY_TABS = { ids: [], active: null };
 var EMPTY_MAP2 = Object.freeze({});
 var useEmptyMap = (selector) => selector(EMPTY_MAP2);
 var CloseIcon3 = function CloseIcon4() {
-  return (0, import_react98.createElement)(
+  return (0, import_react101.createElement)(
     "svg",
     { width: 16, height: 16, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    (0, import_react98.createElement)("path", { d: "M5.5 5.5l9 9M14.5 5.5l-9 9" })
+    (0, import_react101.createElement)("path", { d: "M5.5 5.5l9 9M14.5 5.5l-9 9" })
   );
 };
 var savedWidth = () => {
@@ -87302,21 +90827,21 @@ var measureTabSpot = (box, node, isStickyBot) => {
 };
 function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active, sides, side: side2, workspace, customApp = void 0, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, reading, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject;
-  (0, import_react98.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
+  (0, import_react101.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const pages = (useBrowserPages ?? useEmptyMap)((map) => map);
   const wsTabs = workspace?.tabs ?? [];
   const wsActive = workspace?.active ?? null;
-  const [tabMenu, setTabMenu] = (0, import_react98.useState)(null);
-  const tabMenuRef = (0, import_react98.useRef)(null);
-  const wrap2 = (0, import_react98.useRef)(null);
-  const ind = (0, import_react98.useRef)(null);
-  const spot = (0, import_react98.useRef)(null);
-  const under = (0, import_react98.useRef)(null);
-  const isStickyBot = (0, import_react98.useRef)(false);
-  const watcher = (0, import_react98.useRef)(null);
-  const observed = (0, import_react98.useRef)(/* @__PURE__ */ new Set());
+  const [tabMenu, setTabMenu] = (0, import_react101.useState)(null);
+  const tabMenuRef = (0, import_react101.useRef)(null);
+  const wrap2 = (0, import_react101.useRef)(null);
+  const ind = (0, import_react101.useRef)(null);
+  const spot = (0, import_react101.useRef)(null);
+  const under = (0, import_react101.useRef)(null);
+  const isStickyBot = (0, import_react101.useRef)(false);
+  const watcher = (0, import_react101.useRef)(null);
+  const observed = (0, import_react101.useRef)(/* @__PURE__ */ new Set());
   useEscape(() => setTabMenu(null), Boolean(tabMenu), { priority: ESCAPE_PRIORITY.MENU });
-  (0, import_react98.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     if (!tabMenu) return void 0;
     const onDown = (event) => {
       if (tabMenuRef.current?.contains?.(event.target)) return;
@@ -87357,7 +90882,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       }
     }
   };
-  (0, import_react98.useLayoutEffect)(() => {
+  (0, import_react101.useLayoutEffect)(() => {
     const box = wrap2.current;
     const capsule3 = ind.current;
     if (!box || !capsule3) return void 0;
@@ -87392,7 +90917,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       trail.cancel();
     };
   }, [view, active, side2, wsActive, stripKey]);
-  (0, import_react98.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     const box = wrap2.current;
     if (!box) return void 0;
     const observer2 = new ResizeObserver(() => {
@@ -87442,13 +90967,13 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
   }).map((key) => menuItemFor(key, actions, key === "browser" || key === "new-tab" ? browserId : subject));
   const extraItems = sideAppMenuItems(subject, actions, onView, workspace?.menuItems, { hasSubjectDetails });
   const items = extraItems.length > 0 ? baseItems.length > 0 ? [...baseItems, { sep: true }, ...extraItems] : extraItems : baseItems;
-  return (0, import_react98.createElement)(
+  return (0, import_react101.createElement)(
     "div",
     { className: "bt-ptabs", role: "tablist", "data-window-drag": true, "aria-label": t("Panel tabs") },
-    (0, import_react98.createElement)(
+    (0, import_react101.createElement)(
       "div",
       { className: "bt-ptabs-in", ref: wrap2 },
-      hasSubjectDetails ? (0, import_react98.createElement)(
+      hasSubjectDetails ? (0, import_react101.createElement)(
         "button",
         {
           type: "button",
@@ -87458,13 +90983,13 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           title: bot?.name ?? roomSubject?.name ?? t("Details"),
           onClick: () => onView("details")
         },
-        bot ? (0, import_react98.createElement)(BotMark, { bot, size: 20, state: reading ? "searching" : "idle" }) : null,
-        view === "details" || !bot ? (0, import_react98.createElement)("span", { className: "bt-ptab-name" }, bot?.name ?? roomSubject?.name ?? t("Details")) : null
+        bot ? (0, import_react101.createElement)(BotMark, { bot, size: 20, state: reading ? "searching" : "idle" }) : null,
+        view === "details" || !bot ? (0, import_react101.createElement)("span", { className: "bt-ptab-name" }, bot?.name ?? roomSubject?.name ?? t("Details")) : null
       ) : null,
       ids.map((tabId) => {
         const page = pages[tabId] ?? EMPTY_PAGE;
         const on2 = view === "browser" && tabId === active;
-        return (0, import_react98.createElement)(
+        return (0, import_react101.createElement)(
           "div",
           {
             key: tabId,
@@ -87473,7 +90998,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on2 || void 0,
             className: "bt-ptab-wrap"
           },
-          (0, import_react98.createElement)(
+          (0, import_react101.createElement)(
             "button",
             {
               type: "button",
@@ -87492,10 +91017,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 }
               }
             },
-            (0, import_react98.createElement)(Favicon, { src: page.favicon, className: "bt-ptab-fav" }),
-            (0, import_react98.createElement)("span", { className: "bt-ptab-title" }, tabLabel(page))
+            (0, import_react101.createElement)(Favicon, { src: page.favicon, className: "bt-ptab-fav" }),
+            (0, import_react101.createElement)("span", { className: "bt-ptab-title" }, tabLabel(page))
           ),
-          (0, import_react98.createElement)("button", {
+          (0, import_react101.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close tab"),
@@ -87508,7 +91033,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       }),
       sides.map((chat) => {
         const on2 = view === "side" && chat.id === side2;
-        return (0, import_react98.createElement)(
+        return (0, import_react101.createElement)(
           "div",
           {
             key: chat.id,
@@ -87517,7 +91042,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on2 || void 0,
             className: "bt-ptab-wrap bt-ptab-side"
           },
-          (0, import_react98.createElement)(
+          (0, import_react101.createElement)(
             "button",
             {
               type: "button",
@@ -87533,10 +91058,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 }
               }
             },
-            (0, import_react98.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react98.createElement)(SideIcon)),
-            (0, import_react98.createElement)("span", { className: "bt-ptab-title" }, sideTitle(chat))
+            (0, import_react101.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react101.createElement)(SideIcon)),
+            (0, import_react101.createElement)("span", { className: "bt-ptab-title" }, sideTitle(chat))
           ),
-          (0, import_react98.createElement)("button", {
+          (0, import_react101.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close side chat"),
@@ -87550,7 +91075,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       wsTabs.map((tab, tabIndex) => {
         const on2 = view === "workspace" && tab.id === wsActive;
         const closable = tab.closable !== false;
-        return (0, import_react98.createElement)(
+        return (0, import_react101.createElement)(
           "div",
           {
             key: `ws:${tab.id}`,
@@ -87559,7 +91084,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on2 || void 0,
             className: closable ? "bt-ptab-wrap bt-ptab-ws" : "bt-ptab-wrap bt-ptab-ws bt-ptab-fixed"
           },
-          (0, import_react98.createElement)(
+          (0, import_react101.createElement)(
             "button",
             {
               type: "button",
@@ -87583,10 +91108,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 setTabMenu({ tabId: tab.id, index: tabIndex, closable, x: event.clientX, y: event.clientY });
               }
             },
-            tab.icon ? (0, import_react98.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react98.createElement)(tab.icon)) : null,
-            (0, import_react98.createElement)("span", { className: "bt-ptab-title" }, tab.label)
+            tab.icon ? (0, import_react101.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react101.createElement)(tab.icon)) : null,
+            (0, import_react101.createElement)("span", { className: "bt-ptab-title" }, tab.label)
           ),
-          closable ? (0, import_react98.createElement)("button", {
+          closable ? (0, import_react101.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close tab"),
@@ -87610,7 +91135,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           const Icon = typeof app.icon === "function" ? app.icon : FileIcon;
           const label = typeof app.label === "function" ? app.label({ subject }) : app.title ?? app.label ?? app.id;
           const on2 = view === app.id;
-          return (0, import_react98.createElement)(
+          return (0, import_react101.createElement)(
             "div",
             {
               key: `side-app:${app.id}`,
@@ -87619,7 +91144,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
               "data-selected": on2 || void 0,
               className: "bt-ptab-wrap bt-ptab-side"
             },
-            (0, import_react98.createElement)(
+            (0, import_react101.createElement)(
               "button",
               {
                 type: "button",
@@ -87636,10 +91161,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                   else actions.closePanel?.();
                 }
               },
-              (0, import_react98.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react98.createElement)(Icon)),
-              (0, import_react98.createElement)("span", { className: "bt-ptab-title" }, label)
+              (0, import_react101.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react101.createElement)(Icon)),
+              (0, import_react101.createElement)("span", { className: "bt-ptab-title" }, label)
             ),
-            (0, import_react98.createElement)("button", {
+            (0, import_react101.createElement)("button", {
               type: "button",
               className: "bt-ptab-x",
               "aria-label": t("Close tab"),
@@ -87653,7 +91178,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           );
         });
       })(),
-      (0, import_react98.createElement)("span", { ref: ind, className: "bt-ptab-ind", "aria-hidden": true })
+      (0, import_react101.createElement)("span", { ref: ind, className: "bt-ptab-ind", "aria-hidden": true })
     ),
     tabMenu ? (() => {
       const otherClosable = wsTabs.filter((item) => item.id !== tabMenu.tabId && item.closable !== false);
@@ -87670,7 +91195,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       };
       const left = typeof window !== "undefined" ? Math.max(8, Math.min(tabMenu.x, window.innerWidth - 180)) : tabMenu.x;
       const top = typeof window !== "undefined" ? Math.max(8, Math.min(tabMenu.y, window.innerHeight - 130)) : tabMenu.y;
-      const menuNode = (0, import_react98.createElement)(
+      const menuNode = (0, import_react101.createElement)(
         "div",
         {
           ref: tabMenuRef,
@@ -87679,7 +91204,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           "aria-label": t("Tab actions"),
           style: { left, top }
         },
-        (0, import_react98.createElement)("button", {
+        (0, import_react101.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
@@ -87689,30 +91214,30 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             setTabMenu(null);
             workspace?.onCloseTab?.(tabMenu.tabId);
           }
-        }, (0, import_react98.createElement)("span", { className: "bt-menu-label" }, t("Close"))),
-        (0, import_react98.createElement)("button", {
+        }, (0, import_react101.createElement)("span", { className: "bt-menu-label" }, t("Close"))),
+        (0, import_react101.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
           "data-tab-action": "close-others",
           disabled: otherClosable.length === 0,
           onClick: closeOthers
-        }, (0, import_react98.createElement)("span", { className: "bt-menu-label" }, t("Close Others"))),
-        (0, import_react98.createElement)("button", {
+        }, (0, import_react101.createElement)("span", { className: "bt-menu-label" }, t("Close Others"))),
+        (0, import_react101.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
           "data-tab-action": "close-right",
           disabled: rightClosable.length === 0,
           onClick: closeToRight
-        }, (0, import_react98.createElement)("span", { className: "bt-menu-label" }, t("Close to Right")))
+        }, (0, import_react101.createElement)("span", { className: "bt-menu-label" }, t("Close to Right")))
       );
       const portalTarget = typeof document !== "undefined" && document?.body ? document.body : null;
       return portalTarget ? (0, import_react_dom17.createPortal)(menuNode, portalTarget) : menuNode;
     })() : null,
     // `+` sits right after the tabs (and pins before Close on overflow); Close stays right-aligned.
-    items.length > 0 ? (0, import_react98.createElement)(PanelMenu, { items, className: "bt-ptab-new", "aria-label": t("New tab") }) : null,
-    (0, import_react98.createElement)("button", { type: "button", className: "bt-icon-btn bt-ptab-close", "aria-label": t("Close panel"), title: t("Close panel"), onClick: () => actions.closePanel() }, (0, import_react98.createElement)(CloseIcon3))
+    items.length > 0 ? (0, import_react101.createElement)(PanelMenu, { items, className: "bt-ptab-new", "aria-label": t("New tab") }) : null,
+    (0, import_react101.createElement)("button", { type: "button", className: "bt-icon-btn bt-ptab-close", "aria-label": t("Close panel"), title: t("Close panel"), onClick: () => actions.closePanel() }, (0, import_react101.createElement)(CloseIcon3))
   );
 }
 var OVERLAY_SELECTOR = '[role="dialog"],[role="menu"],[role="listbox"]';
@@ -87739,7 +91264,7 @@ function shouldCheckBrowserCover(records) {
   });
 }
 function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer, workspace }) {
-  (0, import_react98.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
+  (0, import_react101.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const bot = roster.byId[pane.id];
   const roomSubject = roster.roomsById?.[pane.id];
   const subjectId = bot?.id ?? roomSubject?.id ?? pane.id;
@@ -87753,8 +91278,8 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const sideChat = sideChats.find((chat) => chat?.id === pane.side);
   const registeredView = getSideApp(pane.view);
   const customSideApp = registeredView && (registeredView.source === "plugin" || registeredView.menu === true) && !registeredView.files && typeof registeredView.render === "function" && isSideAppAvailable(registeredView, { hasSubjectDetails }) ? registeredView : void 0;
-  const [openAppIds, setOpenAppIds] = (0, import_react98.useState)(() => customSideApp ? [customSideApp.id] : []);
-  (0, import_react98.useEffect)(() => {
+  const [openAppIds, setOpenAppIds] = (0, import_react101.useState)(() => customSideApp ? [customSideApp.id] : []);
+  (0, import_react101.useEffect)(() => {
     if (!customSideApp) return;
     setOpenAppIds((prev) => prev.includes(customSideApp.id) ? prev : [...prev, customSideApp.id]);
   }, [customSideApp?.id]);
@@ -87771,42 +91296,42 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const tabState = (useBrowserTabs ?? useEmptyMap)((map) => browserOwner ? map[browserOwner] ?? EMPTY_TABS : EMPTY_TABS);
   const active = tabState.active;
   const page = (useBrowserPages ?? useEmptyMap)((pages) => (active ? pages[active] : null) ?? EMPTY_PAGE);
-  const root = (0, import_react98.useRef)(null);
+  const root = (0, import_react101.useRef)(null);
   useInert(root, covered);
-  const [flight] = (0, import_react98.useState)(() => createFlight({ shape: SPRING_SHAPE }));
-  const intent = (0, import_react98.useRef)(null);
-  const [, setLanded] = (0, import_react98.useState)(false);
-  const [settling, setSettling] = (0, import_react98.useState)(false);
-  const [width, setWidth] = (0, import_react98.useState)(savedWidth);
-  const [dragging, setDragging] = (0, import_react98.useState)(false);
-  const [resizing, setResizing] = (0, import_react98.useState)(false);
+  const [flight] = (0, import_react101.useState)(() => createFlight({ shape: SPRING_SHAPE }));
+  const intent = (0, import_react101.useRef)(null);
+  const [, setLanded] = (0, import_react101.useState)(false);
+  const [settling, setSettling] = (0, import_react101.useState)(false);
+  const [width, setWidth] = (0, import_react101.useState)(savedWidth);
+  const [dragging, setDragging] = (0, import_react101.useState)(false);
+  const [resizing, setResizing] = (0, import_react101.useState)(false);
   const instant = dragging || resizing;
-  const [reading, setReading] = (0, import_react98.useState)(false);
+  const [reading, setReading] = (0, import_react101.useState)(false);
   const defaultWidth = defaultWidthOf(view);
   const fittedWidth = fitWidth(width ?? defaultWidth, widthRange(view, room2));
-  (0, import_react98.useLayoutEffect)(() => {
+  (0, import_react101.useLayoutEffect)(() => {
     if (width !== null) return;
     if (view !== "details" && view !== "side") setWidth(defaultWidthOf(view));
   }, [view, width]);
-  (0, import_react98.useLayoutEffect)(() => {
+  (0, import_react101.useLayoutEffect)(() => {
     chatRoom.hold(instant);
   }, [instant]);
-  const [last, setLast] = (0, import_react98.useState)({ view, width: fittedWidth });
+  const [last, setLast] = (0, import_react101.useState)({ view, width: fittedWidth });
   const panelWidth = leaving ? last.width : fittedWidth;
   if (last.view !== view || last.width !== panelWidth) {
     setLast({ view, width: panelWidth });
     if (last.view !== view) setSettling(last.width !== panelWidth && !instant && !overlay);
   }
-  const shownView = (0, import_react98.useRef)(view);
-  (0, import_react98.useLayoutEffect)(() => {
+  const shownView = (0, import_react101.useRef)(view);
+  (0, import_react101.useLayoutEffect)(() => {
     const switched = settling && shownView.current !== view;
     shownView.current = view;
     if (switched) chatRoom.hold(true);
     chatRoom.setRight(leaving || overlay ? null : panelWidth);
     if (switched) chatRoom.hold(false);
   }, [view, panelWidth, leaving, overlay]);
-  const reversing = (0, import_react98.useRef)(false);
-  (0, import_react98.useLayoutEffect)(() => {
+  const reversing = (0, import_react101.useRef)(false);
+  (0, import_react101.useLayoutEffect)(() => {
     const panel = root.current;
     if (!panel || overlay || instant || reducedMotion()) return;
     if (!reversing.current && !(leaving && panel.getAnimations?.().some((a) => a.animationName === "bt-pane-in"))) return;
@@ -87827,24 +91352,24 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     };
     return () => motion.cancel();
   }, [leaving, overlay, instant, panelWidth]);
-  const dragCleanup = (0, import_react98.useRef)(null);
+  const dragCleanup = (0, import_react101.useRef)(null);
   useEscape(() => actions.closeOverlay(), !leaving, { priority: ESCAPE_PRIORITY.PANEL });
-  const opener2 = (0, import_react98.useRef)(null);
-  (0, import_react98.useLayoutEffect)(() => {
+  const opener2 = (0, import_react101.useRef)(null);
+  (0, import_react101.useLayoutEffect)(() => {
     opener2.current = openerBeforeOpen({ panel: root.current, active: typeof document === "undefined" ? null : document.activeElement });
   }, []);
-  (0, import_react98.useLayoutEffect)(() => {
+  (0, import_react101.useLayoutEffect)(() => {
     if (!leaving || typeof document === "undefined") return;
     const target = focusTargetOnClose({ panel: root.current, active: document.activeElement, opener: opener2.current, find: (selector) => document.querySelector(selector) });
     target?.focus?.({ preventScroll: true });
   }, [leaving]);
-  (0, import_react98.useEffect)(() => () => {
+  (0, import_react101.useEffect)(() => () => {
     dragCleanup.current?.();
     chatRoom.setRight(null);
     chatRoom.hold(false);
   }, []);
-  const mounted = (0, import_react98.useRef)(false);
-  (0, import_react98.useEffect)(() => {
+  const mounted = (0, import_react101.useRef)(false);
+  (0, import_react101.useEffect)(() => {
     if (!mounted.current) {
       mounted.current = true;
       return void 0;
@@ -87854,29 +91379,29 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     const timer3 = setTimeout(() => setResizing(false), 160);
     return () => clearTimeout(timer3);
   }, [room2]);
-  (0, import_react98.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     if (!settling) return void 0;
     const timer3 = setTimeout(() => setSettling(false), SPRING_SHAPE.duration + 40);
     return () => clearTimeout(timer3);
   }, [settling, view]);
-  (0, import_react98.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     const timer3 = setTimeout(() => setLanded(true), 360);
     return () => clearTimeout(timer3);
   }, []);
-  (0, import_react98.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     if (canBrowse && browserOwner) actions.browserEnsure?.(browserOwner);
   }, [browserOwner, canBrowse]);
-  (0, import_react98.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     if (view === "browser" && (active === null || !tabState.ids.includes(active))) {
       if (workspace !== void 0 && hasWs) actions.setPanelView("workspace");
       else if (hasSubjectDetails) actions.setPanelView("details");
       else actions.closePanel?.();
     }
   }, [view, active, tabState.ids.length, workspace, hasWs, hasSubjectDetails]);
-  (0, import_react98.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     if (pane.view === "side" && sideChat === void 0) actions.setPanelView("details");
   }, [pane.view, sideChat]);
-  (0, import_react98.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     if (leaving) return;
     const hasBrowser = canBrowse && (pane.view === "browser" || tabState.ids.length > 0);
     if (workspace !== void 0 && !hasSubjectDetails && !hasWs && !hasBrowser && customSideApp === void 0) {
@@ -87888,13 +91413,13 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     else if (hasSubjectDetails) actions.setPanelView("details");
     else actions.closePanel?.();
   }, [leaving, workspace, pane.view, hasWs, hasSubjectDetails, canBrowse, tabState.ids.length, customSideApp]);
-  (0, import_react98.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     if (view !== "browser" || leaving) void actions.browserShow?.(null);
   }, [view, leaving]);
-  (0, import_react98.useEffect)(() => () => {
+  (0, import_react101.useEffect)(() => () => {
     void actions.browserShow?.(null);
   }, []);
-  (0, import_react98.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     if (!page.readAt || Date.now() - page.readAt > READ_FLASH_MS) return void 0;
     setReading(true);
     const timer3 = setTimeout(() => setReading(false), READ_FLASH_MS);
@@ -87941,11 +91466,11 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     beginSwitch(next);
     actions.setPanelView(next);
   };
-  const viewRef = (0, import_react98.useRef)(view);
+  const viewRef = (0, import_react101.useRef)(view);
   viewRef.current = view;
-  const beginSwitchRef = (0, import_react98.useRef)(beginSwitch);
+  const beginSwitchRef = (0, import_react101.useRef)(beginSwitch);
   beginSwitchRef.current = beginSwitch;
-  const panelActions = (0, import_react98.useMemo)(() => {
+  const panelActions = (0, import_react101.useMemo)(() => {
     const next = { ...actions };
     for (const name of ["openBrowser", "browserNewTab", "browserPick", "browserOpenUrl"]) {
       if (actions[name]) next[name] = (...args) => {
@@ -87967,7 +91492,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     }
     return next;
   }, [actions]);
-  (0, import_react98.useLayoutEffect)(() => {
+  (0, import_react101.useLayoutEffect)(() => {
     const note = intent.current;
     intent.current = null;
     const current = note !== null && note.next === view && note.id === subjectId && performance.now() - note.at < INTENT_MS && !instant && !leaving && !reducedMotion();
@@ -87982,10 +91507,10 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     }
     flight.begin({ panel: root.current, end: note.end, node: note.node, from: note.from });
   }, [view, subjectId]);
-  (0, import_react98.useLayoutEffect)(() => {
+  (0, import_react101.useLayoutEffect)(() => {
     if (instant || leaving) flight.finish();
   }, [instant, leaving]);
-  (0, import_react98.useEffect)(() => flight.finish, []);
+  (0, import_react101.useEffect)(() => flight.finish, []);
   const startResize = (event) => {
     if (event.button !== 0 || leaving || overlay) return;
     event.preventDefault();
@@ -88037,7 +91562,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const hasStrip = panelHasStrip(canBrowse, tabState.ids.length, sideChats.length, false, 0, wsTabs.length) || customSideApp !== void 0 || pinnedApps.length > 0 || workspace !== void 0 && (!hasSubjectDetails || leaving && (pane.view === "workspace" || pane.view === "browser"));
   const customAppLabel = customSideApp ? typeof customSideApp.label === "function" ? customSideApp.label({ subject: pane.id, roster }) : customSideApp.label ?? customSideApp.id : null;
   const viewLabel = view === "browser" ? bot ? t("{name}'s browser", { name: bot.name }) : t("Browser") : view === "side" ? t("Side chat") : customSideApp ? customAppLabel : view === "workspace" ? activeWsTab?.label || t("Workspace") : t("Conversation details");
-  return (0, import_react98.createElement)(
+  return (0, import_react101.createElement)(
     "aside",
     {
       ref: root,
@@ -88055,11 +91580,11 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
         if (event.target === event.currentTarget) setLanded(true);
       }
     },
-    leaving || overlay ? null : (0, import_react98.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
+    leaving || overlay ? null : (0, import_react101.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
     // Over the whole window while dragging: the cursor stays a resize cursor and the
     // pages underneath (the chat, the guest) see no pointer.
-    dragging ? (0, import_react_dom17.createPortal)((0, import_react98.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
-    hasStrip ? (0, import_react98.createElement)(PanelStrip, {
+    dragging ? (0, import_react_dom17.createPortal)((0, import_react101.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
+    hasStrip ? (0, import_react101.createElement)(PanelStrip, {
       bot,
       roomSubject,
       subject: pane.id,
@@ -88080,15 +91605,15 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       actions: panelActions,
       useBrowserPages
     }) : null,
-    hasWs ? (0, import_react98.createElement)(
+    hasWs ? (0, import_react101.createElement)(
       "div",
       { key: "workspace", className: "bt-panel-view bt-panel-workspace", hidden: view !== "workspace" },
       workspace.render(workspace.active, view === "workspace")
     ) : null,
-    view === "workspace" ? !hasWs ? (0, import_react98.createElement)("div", { key: "workspace-empty", className: "bt-panel-view bt-panel-workspace" }) : null : customSideApp ? (0, import_react98.createElement)("div", { key: `side-app:${customSideApp.id}`, className: "bt-panel-view" }, customSideApp.render({ subject: pane.id, roster, actions: panelActions, visible: !leaving, useSessions, useSessionStatus })) : view === "side" && sideChat ? (0, import_react98.createElement)("div", { key: `side:${sideChat.id}`, className: "bt-panel-view" }, (0, import_react98.createElement)(SideChatView, { subject: pane.id, chat: sideChat, roster, actions: panelActions })) : hasSubjectDetails || workspace === void 0 ? (0, import_react98.createElement)(
+    view === "workspace" ? !hasWs ? (0, import_react101.createElement)("div", { key: "workspace-empty", className: "bt-panel-view bt-panel-workspace" }) : null : customSideApp ? (0, import_react101.createElement)("div", { key: `side-app:${customSideApp.id}`, className: "bt-panel-view" }, customSideApp.render({ subject: pane.id, roster, actions: panelActions, visible: !leaving, useSessions, useSessionStatus })) : view === "side" && sideChat ? (0, import_react101.createElement)("div", { key: `side:${sideChat.id}`, className: "bt-panel-view" }, (0, import_react101.createElement)(SideChatView, { subject: pane.id, chat: sideChat, roster, actions: panelActions })) : hasSubjectDetails || workspace === void 0 ? (0, import_react101.createElement)(
       "div",
       { key: `details:${subjectId}:${pane.renaming ? "rename" : ""}:${pane.tab ?? ""}`, className: "bt-panel-view" },
-      (0, import_react98.createElement)(DetailsDrawer, {
+      (0, import_react101.createElement)(DetailsDrawer, {
         sessionId: pane.id,
         startRenaming: pane.renaming,
         startTab: pane.tab,
@@ -88438,7 +91963,7 @@ function openingModel({ pending, current, roster }) {
 }
 
 // src/client/opening.js
-var import_react99 = require("react");
+var import_react102 = require("react");
 init_i18n();
 var OPENING_WAIT_MS = 5e3;
 function openingPastWait(pending, target) {
@@ -88492,7 +92017,7 @@ function OpeningCover({ model: model2, column, onNewSession, onRetry, actions })
   const timedOut = model2.failed && model2.reason === "timeout";
   const buttons = [];
   if (timedOut && retry) {
-    buttons.push((0, import_react99.createElement)("button", {
+    buttons.push((0, import_react102.createElement)("button", {
       key: "retry",
       type: "button",
       className: "bt-soft bt-soft-sm bt-opening-retry",
@@ -88500,16 +92025,16 @@ function OpeningCover({ model: model2, column, onNewSession, onRetry, actions })
     }, t("Try again")));
   }
   if (model2.failed && model2.bot !== void 0) {
-    buttons.push((0, import_react99.createElement)("button", {
+    buttons.push((0, import_react102.createElement)("button", {
       key: "new",
       type: "button",
       className: "bt-soft bt-soft-sm bt-opening-new",
       onClick: () => recover?.(model2.bot.id)
     }, t("New session")));
   }
-  const controls2 = buttons.length === 0 ? null : buttons.length === 1 ? buttons[0] : (0, import_react99.createElement)("div", { className: "bt-opening-actions" }, buttons);
+  const controls2 = buttons.length === 0 ? null : buttons.length === 1 ? buttons[0] : (0, import_react102.createElement)("div", { className: "bt-opening-actions" }, buttons);
   const note = timedOut ? "This session is not available yet." : model2.failed ? "This session is no longer available." : model2.slow ? "Still opening…" : "Opening…";
-  return (0, import_react99.createElement)(
+  return (0, import_react102.createElement)(
     "div",
     {
       className: "bt-opening",
@@ -88517,12 +92042,12 @@ function OpeningCover({ model: model2, column, onNewSession, onRetry, actions })
       role: "status",
       "aria-live": "polite"
     },
-    (0, import_react99.createElement)(
+    (0, import_react102.createElement)(
       "div",
       { className: "bt-opening-card" },
-      (0, import_react99.createElement)("span", { className: "bt-opening-mark" }, model2.bot ? (0, import_react99.createElement)(BotMark, { bot: model2.bot, size: 44 }) : (0, import_react99.createElement)(PeopleIcon)),
-      model2.name ? (0, import_react99.createElement)("span", { className: "bt-opening-name" }, model2.name) : null,
-      (0, import_react99.createElement)("span", { className: "bt-opening-note" }, t(note)),
+      (0, import_react102.createElement)("span", { className: "bt-opening-mark" }, model2.bot ? (0, import_react102.createElement)(BotMark, { bot: model2.bot, size: 44 }) : (0, import_react102.createElement)(PeopleIcon)),
+      model2.name ? (0, import_react102.createElement)("span", { className: "bt-opening-name" }, model2.name) : null,
+      (0, import_react102.createElement)("span", { className: "bt-opening-note" }, t(note)),
       controls2
     )
   );
@@ -88540,9 +92065,9 @@ var OPENING_CSS = `
 `;
 
 // src/client/overlay-boundary.js
-var import_react100 = require("react");
+var import_react103 = require("react");
 init_i18n();
-var OverlayBoundary = class extends import_react100.Component {
+var OverlayBoundary = class extends import_react103.Component {
   state = { failed: false, wasActive: this.props.active !== false, reset: this.props.reset };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -88583,7 +92108,7 @@ var OverlayBoundary = class extends import_react100.Component {
 };
 
 // src/client/overlays.js
-var import_react101 = require("react");
+var import_react104 = require("react");
 var import_react_dom18 = require("react-dom");
 var DIALOG_EXIT_MS = 160;
 var MENU_EXIT_MS4 = 120;
@@ -88602,8 +92127,8 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   const frameSnap = useReadFrame((value) => value);
   const pref = useReadSidebarPref((value) => value);
   const current = useSessions((list) => Object.values(list.byId).find((session) => (session?.retainedBy?.mainView ?? 0) > 0)?.id ?? null);
-  const previous = (0, import_react101.useRef)(current);
-  (0, import_react101.useEffect)(() => {
+  const previous = (0, import_react104.useRef)(current);
+  (0, import_react104.useEffect)(() => {
     if (previous.current === current) return;
     previous.current = current;
     if (current) actions.followPanel?.(current);
@@ -88617,8 +92142,8 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     panel: open ? { view: open.view, yielded: ui.panelYield === true } : null
   });
   const shown = open !== null && layout.panel !== "folded" ? open : null;
-  const [kept, setKept] = (0, import_react101.useState)(shown);
-  (0, import_react101.useEffect)(() => {
+  const [kept, setKept] = (0, import_react104.useState)(shown);
+  (0, import_react104.useEffect)(() => {
     if (shown) {
       setKept(shown);
       return void 0;
@@ -88639,51 +92164,51 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   const [menu, menuLeaving] = useLinger(ui.menu, MENU_EXIT_MS4);
   const opening = openingModel({ pending: ui.pendingOpen ?? null, current, roster });
   const missingExtBot = ui.externalThread != null && !roster.byId[ui.externalThread.botId];
-  (0, import_react101.useEffect)(() => {
+  (0, import_react104.useEffect)(() => {
     if (missingExtBot) actions.closeExternalThread?.();
   }, [missingExtBot]);
   const cmdKey = ui.palette?.token;
   const roomKey = ui.groupSearch?.token;
-  return (0, import_react101.createElement)(
-    import_react101.Fragment,
+  return (0, import_react104.createElement)(
+    import_react104.Fragment,
     null,
-    opening ? (0, import_react101.createElement)(
+    opening ? (0, import_react104.createElement)(
       OverlayBoundary,
       { name: "opening", reset: opening.id, notify: false },
-      (0, import_react_dom18.createPortal)((0, import_react101.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
+      (0, import_react_dom18.createPortal)((0, import_react104.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
     ) : null,
-    pane ? (0, import_react101.createElement)(OverlayBoundary, {
+    pane ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "panel",
       active: shown !== null,
       notify: shown !== null,
       reset: `${roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id}:${pane.view}:${pane.tab ?? ""}:${pane.side ?? ""}:${pane.task?.botId ?? ""}:${pane.task?.taskId ?? ""}:${workspace?.active ?? ""}`,
       onDismiss: () => actions.closePanel?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace }), document.body)) : null,
-    ui.newChat ? (0, import_react101.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace }), document.body)) : null,
+    ui.newChat ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "new-chat",
       reset: `${ui.newChat}:${ui.newChatSection ?? ""}`,
       onDismiss: () => (actions.closeNewChat ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
-    ui.inbox === true && !ui.newChat ? (0, import_react101.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    ui.inbox === true && !ui.newChat ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "inbox",
       reset: "inbox",
       onDismiss: () => actions.closeInbox?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
-    ui.workers != null && !ui.newChat && !ui.inbox ? (0, import_react101.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
+    ui.workers != null && !ui.newChat && !ui.inbox ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "workers",
       reset: `workers:${ui.workers.botId ?? ""}`,
       onDismiss: () => actions.closeWorkers?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(WorkerPane, { key: `workers:${ui.workers.botId ?? ""}`, paneLeft: 0, modal: !ui.settings && !settings, roster, actions, initialBotId: ui.workers.botId ?? null }), document.body)) : null,
-    ui.externalThread != null && !ui.newChat && !ui.inbox && ui.workers == null && roster.byId[ui.externalThread.botId] ? (0, import_react101.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(WorkerPane, { key: `workers:${ui.workers.botId ?? ""}`, paneLeft: 0, modal: !ui.settings && !settings, roster, actions, initialBotId: ui.workers.botId ?? null }), document.body)) : null,
+    ui.externalThread != null && !ui.newChat && !ui.inbox && ui.workers == null && roster.byId[ui.externalThread.botId] ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "external-thread",
       reset: `${ui.externalThread.botId}:${ui.externalThread.threadId}`,
       onDismiss: () => actions.closeExternalThread?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(ExternalThreadPane, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(ExternalThreadPane, {
       key: `${ui.externalThread.botId}:${ui.externalThread.threadId}`,
       paneLeft: layout.column,
       modal: !ui.settings && !settings,
@@ -88694,54 +92219,54 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       useWork,
       readOnly: Boolean(roster.readOnly)
     }), document.body)) : null,
-    ui.palette ? (0, import_react101.createElement)(OverlayBoundary, {
+    ui.palette ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "palette",
       reset: cmdKey,
       onDismiss: () => actions.closePalette?.(cmdKey),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(CommandPalette, { key: cmdKey, start: ui.palette.query, token: cmdKey, roster, actions, useSessions }), document.body)) : null,
-    ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react101.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(CommandPalette, { key: cmdKey, start: ui.palette.query, token: cmdKey, roster, actions, useSessions }), document.body)) : null,
+    ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "group-search",
       reset: roomKey,
       onDismiss: () => actions.closeGroupSearch?.(roomKey),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(GroupSearch, { key: roomKey, room: roster.roomsById[ui.groupSearch.roomId], roster, token: roomKey, actions }), document.body)) : null,
-    ui.exchange ? (0, import_react101.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(GroupSearch, { key: roomKey, room: roster.roomsById[ui.groupSearch.roomId], roster, token: roomKey, actions }), document.body)) : null,
+    ui.exchange ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "exchange",
       reset: Array.isArray(ui.exchange) ? ui.exchange.join(":") : String(ui.exchange),
       onDismiss: () => (actions.closeExchange ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
-    activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react101.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "group-activity",
       reset: groupActivity,
       onDismiss: actions.closeGroupActivity,
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
-    menu ? (0, import_react101.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
+    menu ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "menu",
       active: !menuLeaving,
       notify: !menuLeaving,
       reset: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`,
       onDismiss: () => actions.closeMenu?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
-    settings ? (0, import_react101.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
+    settings ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "settings",
       active: !settingsLeaving,
       notify: !settingsLeaving,
       reset: `${settings.page}:${settings.id ?? ""}`,
       onDismiss: () => actions.closeSettings?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, dsh, leaving: settingsLeaving }), document.body)) : null,
-    owner ? (0, import_react101.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, dsh, leaving: settingsLeaving }), document.body)) : null,
+    owner ? (0, import_react104.createElement)(OverlayBoundary, {
       name: "memory",
       active: !memoryLeaving,
       notify: !memoryLeaving,
       reset: owner.id,
       onDismiss: () => actions.closeMemory?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react101.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving, readOnly: Boolean(roster.readOnly) }), document.body)) : null
+    }, (0, import_react_dom18.createPortal)((0, import_react104.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving, readOnly: Boolean(roster.readOnly) }), document.body)) : null
   );
 }
 
@@ -88918,7 +92443,7 @@ function createSessionHistory({
   let observed = null;
   let pending = null;
   const cloneEntry = (entry) => entry.kind === "inbox" ? { kind: "inbox", surface: "bot" } : { kind: "session", id: entry.id, surface: entry.surface === "agent" ? "agent" : "bot" };
-  const compact = (isReachable, pinnedIndex) => {
+  const compact2 = (isReachable, pinnedIndex) => {
     const kept = [];
     let nextIndex = -1;
     for (let i = 0; i < entries3.length; i += 1) {
@@ -88991,11 +92516,11 @@ function createSessionHistory({
     const targetIdx = findTargetIndex(direction, isReachable);
     if (targetIdx < 0) {
       const currentReachable = Boolean(isReachable(current));
-      compact(isReachable, currentReachable ? index : -1);
+      compact2(isReachable, currentReachable ? index : -1);
       return null;
     }
     const target = cloneEntry(entries3[targetIdx]);
-    compact(isReachable, targetIdx);
+    compact2(isReachable, targetIdx);
     if (observed !== null && sameNavigationTarget(observed, target)) {
       pending = null;
     } else {
@@ -89583,25 +93108,25 @@ function createSwitchWindow(settle) {
 }
 
 // src/client/error-toast.js
-var import_react102 = require("react");
+var import_react105 = require("react");
 init_i18n();
 var TOAST_MS = 6e3;
 function ErrorToast({ useUi, actions }) {
   const toast = useUi((state) => state.toast);
-  const [leaving, setLeaving] = (0, import_react102.useState)(false);
-  const [paused, setPaused] = (0, import_react102.useState)(false);
-  (0, import_react102.useEffect)(() => {
+  const [leaving, setLeaving] = (0, import_react105.useState)(false);
+  const [paused, setPaused] = (0, import_react105.useState)(false);
+  (0, import_react105.useEffect)(() => {
     if (!toast) return void 0;
     setLeaving(false);
     setPaused(false);
     return void 0;
   }, [toast?.token]);
-  (0, import_react102.useEffect)(() => {
+  (0, import_react105.useEffect)(() => {
     if (!toast || paused || leaving) return void 0;
     const fade = setTimeout(() => setLeaving(true), TOAST_MS);
     return () => clearTimeout(fade);
   }, [toast?.token, paused, leaving]);
-  (0, import_react102.useEffect)(() => {
+  (0, import_react105.useEffect)(() => {
     if (!toast || !leaving) return void 0;
     const gone = setTimeout(() => actions.dismissToast(toast.token), 190);
     return () => clearTimeout(gone);
@@ -89609,7 +93134,7 @@ function ErrorToast({ useUi, actions }) {
   if (!toast) return null;
   const tone = toast.tone ?? "error";
   const isError = tone === "error";
-  return (0, import_react102.createElement)(
+  return (0, import_react105.createElement)(
     "div",
     {
       className: "bt-toast",
@@ -89623,12 +93148,12 @@ function ErrorToast({ useUi, actions }) {
         if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
       }
     },
-    (0, import_react102.createElement)("span", { className: "bt-toast-text" }, toast.text),
-    toast.action && typeof toast.action.run === "function" ? (0, import_react102.createElement)("button", { type: "button", className: "bt-toast-link", onClick: () => {
+    (0, import_react105.createElement)("span", { className: "bt-toast-text" }, toast.text),
+    toast.action && typeof toast.action.run === "function" ? (0, import_react105.createElement)("button", { type: "button", className: "bt-toast-link", onClick: () => {
       actions.dismissToast(toast.token);
       toast.action.run();
     } }, toast.action.label) : null,
-    (0, import_react102.createElement)("button", { type: "button", className: "bt-icon-btn bt-toast-close", "aria-label": t("Dismiss"), onClick: () => setLeaving(true) }, (0, import_react102.createElement)(CloseIcon))
+    (0, import_react105.createElement)("button", { type: "button", className: "bt-icon-btn bt-toast-close", "aria-label": t("Dismiss"), onClick: () => setLeaving(true) }, (0, import_react105.createElement)(CloseIcon))
   );
 }
 var ERROR_TOAST_CSS = `
@@ -89753,7 +93278,7 @@ function installBotMentionRule(userText, roster) {
 }
 
 // src/client/queue-dock.js
-var import_react103 = require("react");
+var import_react106 = require("react");
 init_i18n();
 var OWN_QUEUE_KINDS = /* @__PURE__ */ new Set(["user", "schedule", "user-question-reply"]);
 var EMPTY_QUEUE = [];
@@ -89771,26 +93296,26 @@ function queueAttachments(content) {
 }
 var fileSizeText2 = (bytes) => typeof bytes !== "number" || !Number.isFinite(bytes) ? "" : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 function WithdrawIcon() {
-  return (0, import_react103.createElement)(
+  return (0, import_react106.createElement)(
     "svg",
     { width: 15, height: 15, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    (0, import_react103.createElement)("path", { d: "M7.5 6.5L4 10l3.5 3.5" }),
-    (0, import_react103.createElement)("path", { d: "M4.5 10h7a4 4 0 0 1 0 8H9" })
+    (0, import_react106.createElement)("path", { d: "M7.5 6.5L4 10l3.5 3.5" }),
+    (0, import_react106.createElement)("path", { d: "M4.5 10h7a4 4 0 0 1 0 8H9" })
   );
 }
 function QueueFile({ attachment, label }) {
   const size = fileSizeText2(attachment.bytes);
-  return (0, import_react103.createElement)(
+  return (0, import_react106.createElement)(
     "span",
     { className: "bt-queue-file", "aria-label": label, title: attachment.name },
-    (0, import_react103.createElement)("span", { className: "bt-queue-fileicon", "aria-hidden": true }, (0, import_react103.createElement)(PaperclipIcon)),
-    (0, import_react103.createElement)("span", { className: "bt-queue-filename" }, attachment.name),
-    size !== "" ? (0, import_react103.createElement)("span", { className: "bt-queue-filesize" }, size) : null
+    (0, import_react106.createElement)("span", { className: "bt-queue-fileicon", "aria-hidden": true }, (0, import_react106.createElement)(PaperclipIcon)),
+    (0, import_react106.createElement)("span", { className: "bt-queue-filename" }, attachment.name),
+    size !== "" ? (0, import_react106.createElement)("span", { className: "bt-queue-filesize" }, size) : null
   );
 }
 function QueueThumb({ attachment, loadImage, label }) {
-  const [url, setUrl] = (0, import_react103.useState)(null);
-  (0, import_react103.useEffect)(() => {
+  const [url, setUrl] = (0, import_react106.useState)(null);
+  (0, import_react106.useEffect)(() => {
     if (typeof loadImage !== "function") return void 0;
     let alive = true;
     Promise.resolve(loadImage(attachment)).then((resolved) => {
@@ -89801,23 +93326,23 @@ function QueueThumb({ attachment, loadImage, label }) {
       alive = false;
     };
   }, [attachment, loadImage]);
-  return url === null ? (0, import_react103.createElement)("span", { className: "bt-queue-thumb", "aria-hidden": true }) : (0, import_react103.createElement)("img", { className: "bt-queue-thumb", src: url, alt: label });
+  return url === null ? (0, import_react106.createElement)("span", { className: "bt-queue-thumb", "aria-hidden": true }) : (0, import_react106.createElement)("img", { className: "bt-queue-thumb", src: url, alt: label });
 }
 function Preview({ text, renderFactorySlot }) {
   const rendered = renderFactorySlot?.("conversation.user.text", { text, facts: QUEUE_TEXT_FACTS, interactive: false, ellipsis: true });
-  return (0, import_react103.createElement)("span", { className: "bt-queue-preview", title: rendered ? void 0 : maskSecrets(text) || void 0 }, rendered ?? maskSecrets(text));
+  return (0, import_react106.createElement)("span", { className: "bt-queue-preview", title: rendered ? void 0 : maskSecrets(text) || void 0 }, rendered ?? maskSecrets(text));
 }
 function EditField({ text, onChange, onSave, onCancel }) {
-  const field = (0, import_react103.useRef)(null);
+  const field = (0, import_react106.useRef)(null);
   useEscape(onCancel, true, { priority: 20 });
-  (0, import_react103.useEffect)(() => {
+  (0, import_react106.useEffect)(() => {
     const node = field.current;
     if (node === null) return;
     node.focus();
     node.style.height = "auto";
     node.style.height = `${node.scrollHeight}px`;
   }, [text]);
-  return (0, import_react103.createElement)("textarea", {
+  return (0, import_react106.createElement)("textarea", {
     ref: field,
     className: "bt-queue-edit",
     value: text,
@@ -89834,7 +93359,7 @@ function EditField({ text, onChange, onSave, onCancel }) {
   });
 }
 function RowButton({ label, title, disabled, onClick, children }) {
-  return (0, import_react103.createElement)("button", { type: "button", className: "bt-queue-action", "aria-label": label, title: title ?? label, disabled, onClick }, children);
+  return (0, import_react106.createElement)("button", { type: "button", className: "bt-queue-action", "aria-label": label, title: title ?? label, disabled, onClick }, children);
 }
 function QueueDockPresenter({
   queue: queue2,
@@ -89850,11 +93375,11 @@ function QueueDockPresenter({
   actionsClassName = "bt-queue-actions"
 }) {
   const rowCount = queue2.length + pendingQueue.length;
-  const [editing, setEditing] = (0, import_react103.useState)(null);
-  const [busy, setBusy] = (0, import_react103.useState)(null);
-  const [collapsed, setCollapsed] = (0, import_react103.useState)(true);
-  const listId = (0, import_react103.useId)();
-  (0, import_react103.useEffect)(() => {
+  const [editing, setEditing] = (0, import_react106.useState)(null);
+  const [busy, setBusy] = (0, import_react106.useState)(null);
+  const [collapsed, setCollapsed] = (0, import_react106.useState)(true);
+  const listId = (0, import_react106.useId)();
+  (0, import_react106.useEffect)(() => {
     if (rowCount === 0 && !collapsed) setCollapsed(true);
     if (editing !== null && (!queueMutable || !queue2.some((row) => row.id === editing.id))) setEditing(null);
   }, [collapsed, editing, queue2, queueMutable, rowCount]);
@@ -89890,21 +93415,21 @@ function QueueDockPresenter({
     const outcome = await applyAction(editing.id, { kind: "edit", content: [{ type: "text", text: editing.text }] }, t("Couldn’t edit the queued message — it may have started already."));
     if (outcome.settled) setEditing(null);
   };
-  return (0, import_react103.createElement)(
+  return (0, import_react106.createElement)(
     "div",
     { className, "data-queue-dock": "" },
-    (0, import_react103.createElement)(
+    (0, import_react106.createElement)(
       "div",
       { className: "bt-queue-panel" },
-      rowCount > 1 && (0, import_react103.createElement)(
+      rowCount > 1 && (0, import_react106.createElement)(
         "button",
         { type: "button", className: "bt-queue-head", "aria-controls": listId, "aria-expanded": expanded, disabled: interactionActive, onClick: () => setCollapsed((value) => !value) },
-        (0, import_react103.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react103.createElement)(QueueIcon)),
-        (0, import_react103.createElement)("span", { className: "bt-queue-count" }, t("{n} queued messages", { n: rowCount })),
-        !listVisible && pendingQueue.length > 0 && (0, import_react103.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
-        (0, import_react103.createElement)("span", { className: "bt-queue-chev", "aria-hidden": true }, expanded ? (0, import_react103.createElement)(ChevronDownIcon) : (0, import_react103.createElement)(ChevronUpIcon))
+        (0, import_react106.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react106.createElement)(QueueIcon)),
+        (0, import_react106.createElement)("span", { className: "bt-queue-count" }, t("{n} queued messages", { n: rowCount })),
+        !listVisible && pendingQueue.length > 0 && (0, import_react106.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
+        (0, import_react106.createElement)("span", { className: "bt-queue-chev", "aria-hidden": true }, expanded ? (0, import_react106.createElement)(ChevronDownIcon) : (0, import_react106.createElement)(ChevronUpIcon))
       ),
-      (0, import_react103.createElement)(
+      (0, import_react106.createElement)(
         "ul",
         { id: listId, className: "bt-queue-list", hidden: !listVisible },
         listVisible && queue2.map((row) => {
@@ -89912,65 +93437,65 @@ function QueueDockPresenter({
           const text = textOf2(row.content);
           const plain = queueRowText(row.content);
           const canWithdraw = plain.trim() !== "" && attachments.length === 0;
-          return (0, import_react103.createElement)(
+          return (0, import_react106.createElement)(
             "li",
             { key: row.id, className: "bt-queue-row", "data-queue-id": row.id },
-            rowCount === 1 && (0, import_react103.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react103.createElement)(QueueIcon)),
-            editing?.id === row.id ? (0, import_react103.createElement)(EditField, { text: editing.text, onChange: (next) => setEditing({ id: row.id, text: next }), onSave: saveEdit, onCancel: () => setEditing(null) }) : (0, import_react103.createElement)(
-              import_react103.Fragment,
+            rowCount === 1 && (0, import_react106.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react106.createElement)(QueueIcon)),
+            editing?.id === row.id ? (0, import_react106.createElement)(EditField, { text: editing.text, onChange: (next) => setEditing({ id: row.id, text: next }), onSave: saveEdit, onCancel: () => setEditing(null) }) : (0, import_react106.createElement)(
+              import_react106.Fragment,
               null,
-              attachments.length > 0 && (0, import_react103.createElement)(
+              attachments.length > 0 && (0, import_react106.createElement)(
                 "span",
                 { className: "bt-queue-attachments" },
-                attachments.map((item, index) => item.type === "image" ? (0, import_react103.createElement)(QueueThumb, { key: `${item.attachment.attachmentId ?? index}:${index}`, attachment: item.attachment, loadImage, label: t("Queued image") }) : (0, import_react103.createElement)(QueueFile, { key: `${item.attachment.attachmentId ?? item.attachment.name}:${item.attachment.name}:${index}`, attachment: item.attachment, label: t("Queued file {name}", { name: item.attachment.name }) }))
+                attachments.map((item, index) => item.type === "image" ? (0, import_react106.createElement)(QueueThumb, { key: `${item.attachment.attachmentId ?? index}:${index}`, attachment: item.attachment, loadImage, label: t("Queued image") }) : (0, import_react106.createElement)(QueueFile, { key: `${item.attachment.attachmentId ?? item.attachment.name}:${item.attachment.name}:${index}`, attachment: item.attachment, label: t("Queued file {name}", { name: item.attachment.name }) }))
               ),
-              (0, import_react103.createElement)(Preview, { text: plain, renderFactorySlot })
+              (0, import_react106.createElement)(Preview, { text: plain, renderFactorySlot })
             ),
-            queueMutable && (0, import_react103.createElement)(
+            queueMutable && (0, import_react106.createElement)(
               "div",
               { className: actionsClassName },
-              editing?.id === row.id ? (0, import_react103.createElement)(
-                import_react103.Fragment,
+              editing?.id === row.id ? (0, import_react106.createElement)(
+                import_react106.Fragment,
                 null,
-                (0, import_react103.createElement)(RowButton, { label: t("Save queued message"), disabled: busy !== null || editing.text.trim() === "", onClick: saveEdit }, (0, import_react103.createElement)(CheckIcon)),
-                (0, import_react103.createElement)(RowButton, { label: t("Cancel editing"), disabled: busy !== null, onClick: () => setEditing(null) }, (0, import_react103.createElement)(CloseIcon))
-              ) : (0, import_react103.createElement)(
-                import_react103.Fragment,
+                (0, import_react106.createElement)(RowButton, { label: t("Save queued message"), disabled: busy !== null || editing.text.trim() === "", onClick: saveEdit }, (0, import_react106.createElement)(CheckIcon)),
+                (0, import_react106.createElement)(RowButton, { label: t("Cancel editing"), disabled: busy !== null, onClick: () => setEditing(null) }, (0, import_react106.createElement)(CloseIcon))
+              ) : (0, import_react106.createElement)(
+                import_react106.Fragment,
                 null,
-                typeof onWithdraw === "function" && (0, import_react103.createElement)(RowButton, { label: t("Withdraw to input"), title: canWithdraw ? t("Withdraw to input") : t("Contains non-text content"), disabled: busy !== null || !canWithdraw, onClick: () => {
+                typeof onWithdraw === "function" && (0, import_react106.createElement)(RowButton, { label: t("Withdraw to input"), title: canWithdraw ? t("Withdraw to input") : t("Contains non-text content"), disabled: busy !== null || !canWithdraw, onClick: () => {
                   void withdrawRow(row);
-                } }, (0, import_react103.createElement)(WithdrawIcon)),
-                (0, import_react103.createElement)(RowButton, { label: t("Edit queued message"), title: text === null ? t("Contains non-text content, so editing is not supported yet") : void 0, disabled: busy !== null || text === null, onClick: () => {
+                } }, (0, import_react106.createElement)(WithdrawIcon)),
+                (0, import_react106.createElement)(RowButton, { label: t("Edit queued message"), title: text === null ? t("Contains non-text content, so editing is not supported yet") : void 0, disabled: busy !== null || text === null, onClick: () => {
                   if (text !== null) setEditing({ id: row.id, text });
-                } }, (0, import_react103.createElement)(PencilIcon)),
-                (0, import_react103.createElement)(RowButton, { label: t("Delete queued message"), disabled: busy !== null, onClick: () => {
+                } }, (0, import_react106.createElement)(PencilIcon)),
+                (0, import_react106.createElement)(RowButton, { label: t("Delete queued message"), disabled: busy !== null, onClick: () => {
                   void applyAction(row.id, { kind: "remove" }, t("Couldn’t delete the queued message — it may have started already."));
-                } }, (0, import_react103.createElement)(TrashIcon)),
-                (0, import_react103.createElement)(RowButton, { label: t("Steer queued message"), title: running ? void 0 : t("Only while a turn is running"), disabled: busy !== null || !running, onClick: () => {
+                } }, (0, import_react106.createElement)(TrashIcon)),
+                (0, import_react106.createElement)(RowButton, { label: t("Steer queued message"), title: running ? void 0 : t("Only while a turn is running"), disabled: busy !== null || !running, onClick: () => {
                   void applyAction(row.id, { kind: "steer" }, t("Couldn’t steer the queued message. Try again."));
-                } }, (0, import_react103.createElement)(ArrowUpIcon))
+                } }, (0, import_react106.createElement)(ArrowUpIcon))
               )
             )
           );
         }),
-        listVisible && pendingQueue.map((submission) => (0, import_react103.createElement)(
+        listVisible && pendingQueue.map((submission) => (0, import_react106.createElement)(
           "li",
           { key: submission.requestId, className: "bt-queue-row bt-queue-pending" },
-          rowCount === 1 && (0, import_react103.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react103.createElement)(QueueIcon)),
-          submission.attachments.length > 0 && (0, import_react103.createElement)(
+          rowCount === 1 && (0, import_react106.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react106.createElement)(QueueIcon)),
+          submission.attachments.length > 0 && (0, import_react106.createElement)(
             "span",
             { className: "bt-queue-attachments" },
-            submission.attachments.map((attachment, index) => attachment.type === "image" ? (0, import_react103.createElement)("img", { key: `${attachment.value.previewUrl}:${index}`, className: "bt-queue-thumb", src: attachment.value.previewUrl, alt: t("Queued image") }) : (0, import_react103.createElement)(QueueFile, { key: `${attachment.value.attachmentId ?? attachment.value.name}:${attachment.value.name}:${index}`, attachment: attachment.value, label: t("Queued file {name}", { name: attachment.value.name }) }))
+            submission.attachments.map((attachment, index) => attachment.type === "image" ? (0, import_react106.createElement)("img", { key: `${attachment.value.previewUrl}:${index}`, className: "bt-queue-thumb", src: attachment.value.previewUrl, alt: t("Queued image") }) : (0, import_react106.createElement)(QueueFile, { key: `${attachment.value.attachmentId ?? attachment.value.name}:${attachment.value.name}:${index}`, attachment: attachment.value, label: t("Queued file {name}", { name: attachment.value.name }) }))
           ),
-          (0, import_react103.createElement)(Preview, { text: submission.text, renderFactorySlot }),
-          (0, import_react103.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
-          queueMutable && (0, import_react103.createElement)(
+          (0, import_react106.createElement)(Preview, { text: submission.text, renderFactorySlot }),
+          (0, import_react106.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
+          queueMutable && (0, import_react106.createElement)(
             "div",
             { className: actionsClassName },
-            typeof onWithdraw === "function" && (0, import_react103.createElement)(RowButton, { label: t("Withdraw to input"), title: t("Sending…"), disabled: true }, (0, import_react103.createElement)(WithdrawIcon)),
-            (0, import_react103.createElement)(RowButton, { label: t("Edit queued message"), title: t("Sending…"), disabled: true }, (0, import_react103.createElement)(PencilIcon)),
-            (0, import_react103.createElement)(RowButton, { label: t("Delete queued message"), title: t("Sending…"), disabled: true }, (0, import_react103.createElement)(TrashIcon)),
-            (0, import_react103.createElement)(RowButton, { label: t("Steer queued message"), title: t("Sending…"), disabled: true }, (0, import_react103.createElement)(ArrowUpIcon))
+            typeof onWithdraw === "function" && (0, import_react106.createElement)(RowButton, { label: t("Withdraw to input"), title: t("Sending…"), disabled: true }, (0, import_react106.createElement)(WithdrawIcon)),
+            (0, import_react106.createElement)(RowButton, { label: t("Edit queued message"), title: t("Sending…"), disabled: true }, (0, import_react106.createElement)(PencilIcon)),
+            (0, import_react106.createElement)(RowButton, { label: t("Delete queued message"), title: t("Sending…"), disabled: true }, (0, import_react106.createElement)(TrashIcon)),
+            (0, import_react106.createElement)(RowButton, { label: t("Steer queued message"), title: t("Sending…"), disabled: true }, (0, import_react106.createElement)(ArrowUpIcon))
           )
         ))
       )
@@ -89980,19 +93505,19 @@ function QueueDockPresenter({
 function QueueDock({ useSession, useProjection, updateQueue, loadImage, renderFactorySlot, actions }) {
   const inbox = useProjection?.("inbox");
   const pendingSubmissions = useSession?.((s) => s.pendingSubmissions) ?? EMPTY_QUEUE;
-  const queue2 = (0, import_react103.useMemo)(() => {
+  const queue2 = (0, import_react106.useMemo)(() => {
     const rows2 = (inbox?.["next-turn"] ?? EMPTY_QUEUE).filter((row) => OWN_QUEUE_KINDS.has(row.source?.kind));
     const inChat = new Set(pendingSubmissions.filter((item) => item.placement === "transcript").map((item) => item.requestId));
     return inChat.size === 0 ? rows2 : rows2.filter(({ source }) => source === null || typeof source !== "object" || !("rpcId" in source) || !inChat.has(source.rpcId));
   }, [inbox, pendingSubmissions]);
-  const pendingQueue = (0, import_react103.useMemo)(() => {
+  const pendingQueue = (0, import_react106.useMemo)(() => {
     const admitted = new Set(queue2.flatMap(({ source }) => source !== null && typeof source === "object" && "rpcId" in source ? [source.rpcId] : []));
     return pendingSubmissions.filter((submission) => submission.placement === "queued" && !admitted.has(submission.requestId));
   }, [pendingSubmissions, queue2]);
   const running = useSession?.((s) => s.running) === true;
   const queueMutable = useSession?.((s) => s.subagent === null || s.subagent === void 0 || s.subagent.address?.mode === "continuable") ?? true;
   if (queue2.length + pendingQueue.length === 0) return null;
-  return (0, import_react103.createElement)(QueueDockPresenter, {
+  return (0, import_react106.createElement)(QueueDockPresenter, {
     queue: queue2,
     pendingQueue,
     running,
@@ -90017,9 +93542,9 @@ function SessionQueueDock(props) {
   const queue2 = useSessionQueues((queues) => queues?.[sessionId]) ?? EMPTY_QUEUE;
   const running = useSession((s) => s.running) === true;
   const queueMutable = useSession((s) => s.subagent == null || s.subagent.address?.mode === "continuable");
-  if (privateQueue) return (0, import_react103.createElement)(QueueDock, props);
+  if (privateQueue) return (0, import_react106.createElement)(QueueDock, props);
   if (queue2.length === 0) return null;
-  return (0, import_react103.createElement)(QueueDockPresenter, { queue: queue2, running, queueMutable, updateQueue, loadImage, renderFactorySlot, actions });
+  return (0, import_react106.createElement)(QueueDockPresenter, { queue: queue2, running, queueMutable, updateQueue, loadImage, renderFactorySlot, actions });
 }
 var QUEUE_CSS = `
 .bt-queue-dock{box-sizing:border-box;width:calc(100% - var(--bt-composer-side,0px) - var(--bt-composer-side,0px) - var(--bt-composer-dock-inset,0px) - var(--bt-composer-dock-inset,0px));max-width:calc(var(--bt-composer-max-w,748px) - var(--bt-composer-dock-inset,0px) - var(--bt-composer-dock-inset,0px));margin:0 auto calc(0px - var(--bt-composer-gap,8px) - 3px);padding:0 var(--bt-composer-dock-inset,0px);flex:none}
@@ -90053,7 +93578,7 @@ var QUEUE_CSS = `
 `;
 
 // src/client/paste-card-dsh.js
-var import_react104 = require("react");
+var import_react107 = require("react");
 var import_react_dom19 = require("react-dom");
 var NO_BLOCKS = [];
 var NO_IDS2 = [];
@@ -90089,8 +93614,8 @@ var isEditableOnly = (records) => records.length > 0 && records.every((record) =
   return typeof el?.closest === "function" && el.closest("[contenteditable=true]") !== null;
 });
 function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
-  const anchor = (0, import_react104.useRef)(null);
-  const hostRef = (0, import_react104.useRef)(null);
+  const anchor = (0, import_react107.useRef)(null);
+  const hostRef = (0, import_react107.useRef)(null);
   if (hostRef.current === null && typeof document !== "undefined") {
     const node = document.createElement("div");
     node.className = "bt-paste-host";
@@ -90098,21 +93623,21 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     hostRef.current = node;
   }
   const blocks2 = useUi((state) => state.paste?.[sessionId]) ?? NO_BLOCKS;
-  const idsRef = (0, import_react104.useRef)(NO_IDS2);
+  const idsRef = (0, import_react107.useRef)(NO_IDS2);
   const idsKey = useInput?.((state) => {
     const list2 = state.attachmentIds ?? NO_IDS2;
     idsRef.current = list2;
     return list2.length === 0 ? "" : list2.join("\0");
   }) ?? "";
   const ids = idsRef.current;
-  const draftRef = (0, import_react104.useRef)("");
+  const draftRef = (0, import_react107.useRef)("");
   useInput?.((state) => {
     draftRef.current = state.draft ?? "";
     return null;
   });
-  const latest = (0, import_react104.useRef)({ blocks: blocks2, ids });
+  const latest = (0, import_react107.useRef)({ blocks: blocks2, ids });
   latest.current = { blocks: blocks2, ids };
-  (0, import_react104.useLayoutEffect)(() => {
+  (0, import_react107.useLayoutEffect)(() => {
     const host = hostRef.current;
     if (!host) return void 0;
     const card = anchor.current?.closest?.("[data-composer-card]");
@@ -90126,7 +93651,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
       host.remove?.();
     };
   }, [sessionId]);
-  (0, import_react104.useEffect)(() => {
+  (0, import_react107.useEffect)(() => {
     if (!blocks2.some((block) => block.attachmentId === null)) return void 0;
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;
@@ -90142,18 +93667,18 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     observer2.observe(card, { childList: true, subtree: true });
     return () => observer2.disconnect();
   }, [idsKey, blocks2]);
-  const shown = (0, import_react104.useRef)(/* @__PURE__ */ new Set());
-  (0, import_react104.useEffect)(() => {
+  const shown = (0, import_react107.useRef)(/* @__PURE__ */ new Set());
+  (0, import_react107.useEffect)(() => {
     const stale = latest.current.blocks.filter((block) => block.attachmentId !== null && !latest.current.ids.includes(block.attachmentId));
     if (stale.length > 0) actions.unlinkPastes(sessionId, stale.map((block) => block.id));
   }, [sessionId]);
-  (0, import_react104.useEffect)(() => {
+  (0, import_react107.useEffect)(() => {
     const nowIds = latest.current.ids;
     const gone = latest.current.blocks.filter((block) => !blockLives(block, nowIds) && shown.current.has(block.attachmentId));
     for (const id of nowIds) shown.current.add(id);
     if (gone.length > 0) actions.removePaste(sessionId, gone.map((block) => block.id));
   }, [idsKey]);
-  (0, import_react104.useEffect)(() => {
+  (0, import_react107.useEffect)(() => {
     const waiting = blocks2.filter((block) => block.attachmentId === null);
     if (waiting.length === 0) return void 0;
     const timer3 = setTimeout(() => {
@@ -90167,7 +93692,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     }, ORPHAN_MS);
     return () => clearTimeout(timer3);
   }, [blocks2]);
-  (0, import_react104.useEffect)(() => {
+  (0, import_react107.useEffect)(() => {
     const names = /* @__PURE__ */ new Set();
     for (const block of blocks2) {
       if (block.attachmentId !== null && block.name) names.add(block.name);
@@ -90189,7 +93714,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     observer2.observe(card, { childList: true, subtree: true });
     return () => observer2.disconnect();
   }, [blocks2, idsKey]);
-  (0, import_react104.useEffect)(() => {
+  (0, import_react107.useEffect)(() => {
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;
     const onPaste = (event) => {
@@ -90203,7 +93728,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     actions.removePaste(sessionId, [block.id]);
   };
   const list = blocks2.length > 0 && hostRef.current ? (0, import_react_dom19.createPortal)(
-    (0, import_react104.createElement)("div", { className: "bt-paste-list" }, blocks2.map((block) => (0, import_react104.createElement)(PasteCard, {
+    (0, import_react107.createElement)("div", { className: "bt-paste-list" }, blocks2.map((block) => (0, import_react107.createElement)(PasteCard, {
       key: block.id,
       text: block.text,
       onPutBack: () => {
@@ -90213,10 +93738,10 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     }))),
     hostRef.current
   ) : null;
-  return (0, import_react104.createElement)(
-    import_react104.Fragment,
+  return (0, import_react107.createElement)(
+    import_react107.Fragment,
     null,
-    (0, import_react104.createElement)("span", { ref: anchor, className: "bt-paste-guard", "aria-hidden": true }),
+    (0, import_react107.createElement)("span", { ref: anchor, className: "bt-paste-guard", "aria-hidden": true }),
     list
   );
 }
@@ -90354,7 +93879,7 @@ function needsIdleSample(computer, settings) {
 }
 
 // src/client/text-annotation.js
-var import_react105 = require("react");
+var import_react108 = require("react");
 init_i18n();
 var quoteMarkdown = (text) => text.replace(/\r\n?/gu, "\n").split("\n").map((line) => `> ${line}`).join("\n");
 var annotatedMessage = (text, annotation) => [quoteMarkdown(text), annotation.trim()].filter(Boolean).join("\n\n");
@@ -90372,9 +93897,9 @@ function composeQuotedMessage(quotes, text = "") {
   return parts.join("\n\n");
 }
 function quotePreviewText(text, maxChars = 72) {
-  const compact = String(text ?? "").replace(/\s+/gu, " ").trim();
-  if (compact.length <= maxChars) return compact;
-  return `${compact.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
+  const compact2 = String(text ?? "").replace(/\s+/gu, " ").trim();
+  if (compact2.length <= maxChars) return compact2;
+  return `${compact2.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
 }
 function insertAnnotation(inputActions, text, annotation) {
   const note = annotation.trim();
@@ -90411,26 +93936,26 @@ function TextSelectionAction({
   const team = useRoster((state) => state.byId[sessionId] !== void 0 || state.roomsById[sessionId] !== void 0);
   const allowQuote = Boolean(canQuote && sessionEnabled);
   const allowAnnotate = Boolean(allowQuote && team);
-  const [editing, setEditing] = (0, import_react105.useState)(false);
-  const [excerpt, setExcerpt] = (0, import_react105.useState)(null);
-  const [annotation, setAnnotation] = (0, import_react105.useState)("");
-  const [sending, setSending] = (0, import_react105.useState)(false);
-  const [closing, setClosing] = (0, import_react105.useState)(false);
-  const [copied, setCopied] = (0, import_react105.useState)(false);
-  const field = (0, import_react105.useRef)(null);
-  const pending = (0, import_react105.useRef)(false);
-  const pendingSend = (0, import_react105.useRef)(null);
-  const closeTimer = (0, import_react105.useRef)(null);
-  const mountedRef = (0, import_react105.useRef)(true);
-  (0, import_react105.useEffect)(() => {
+  const [editing, setEditing] = (0, import_react108.useState)(false);
+  const [excerpt, setExcerpt] = (0, import_react108.useState)(null);
+  const [annotation, setAnnotation] = (0, import_react108.useState)("");
+  const [sending, setSending] = (0, import_react108.useState)(false);
+  const [closing, setClosing] = (0, import_react108.useState)(false);
+  const [copied, setCopied] = (0, import_react108.useState)(false);
+  const field = (0, import_react108.useRef)(null);
+  const pending = (0, import_react108.useRef)(false);
+  const pendingSend = (0, import_react108.useRef)(null);
+  const closeTimer = (0, import_react108.useRef)(null);
+  const mountedRef = (0, import_react108.useRef)(true);
+  (0, import_react108.useEffect)(() => {
     if (!sessionEnabled && !onCopy) dismiss();
   }, [sessionEnabled, onCopy, dismiss]);
-  (0, import_react105.useEffect)(() => {
+  (0, import_react108.useEffect)(() => {
     if (!allowAnnotate || !editing) return;
     field.current?.focus();
     if (typeof window !== "undefined") window.dispatchEvent(new Event("resize"));
   }, [allowAnnotate, editing]);
-  (0, import_react105.useEffect)(() => {
+  (0, import_react108.useEffect)(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
@@ -90537,10 +94062,10 @@ function TextSelectionAction({
     else void send();
   };
   if (!editing || !allowAnnotate) {
-    return (0, import_react105.createElement)(
+    return (0, import_react108.createElement)(
       "div",
       { className: "bt-selection-actions", role: "toolbar", "aria-label": allowQuote ? t("Quote") : t("Copy") },
-      (0, import_react105.createElement)("button", {
+      (0, import_react108.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-selection-copy",
         "aria-label": copied ? t("Copied") : t("Copy"),
@@ -90549,24 +94074,24 @@ function TextSelectionAction({
         onClick: () => {
           void copyOnly();
         }
-      }, copied ? (0, import_react105.createElement)(CheckIcon) : (0, import_react105.createElement)(CopyIcon), (0, import_react105.createElement)("span", null, copied ? t("Copied") : t("Copy"))),
-      allowQuote ? (0, import_react105.createElement)("button", {
+      }, copied ? (0, import_react108.createElement)(CheckIcon) : (0, import_react108.createElement)(CopyIcon), (0, import_react108.createElement)("span", null, copied ? t("Copied") : t("Copy"))),
+      allowQuote ? (0, import_react108.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-selection-quote",
         "aria-label": hostT("quote.add"),
         onPointerDown: (event) => event.preventDefault(),
         onClick: quoteOnly
-      }, (0, import_react105.createElement)(QuoteIcon), (0, import_react105.createElement)("span", null, hostT("quote.add"))) : null,
-      allowAnnotate ? (0, import_react105.createElement)("button", {
+      }, (0, import_react108.createElement)(QuoteIcon), (0, import_react108.createElement)("span", null, hostT("quote.add"))) : null,
+      allowAnnotate ? (0, import_react108.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-quote-annotate",
         "aria-label": t("Annotate"),
         onPointerDown: (event) => event.preventDefault(),
         onClick: startAnnotate
-      }, (0, import_react105.createElement)(PencilIcon), (0, import_react105.createElement)("span", null, t("Annotate"))) : null
+      }, (0, import_react108.createElement)(PencilIcon), (0, import_react108.createElement)("span", null, t("Annotate"))) : null
     );
   }
-  return (0, import_react105.createElement)(
+  return (0, import_react108.createElement)(
     "section",
     {
       className: "bt-annotation",
@@ -90581,13 +94106,13 @@ function TextSelectionAction({
         }
       }
     },
-    (0, import_react105.createElement)(
+    (0, import_react108.createElement)(
       "blockquote",
       { className: "bt-annotation-quote" },
-      (0, import_react105.createElement)("span", { className: "bt-annotation-mark", "aria-hidden": true }, "“"),
-      (0, import_react105.createElement)("span", { className: "bt-annotation-quote-text" }, quoteText())
+      (0, import_react108.createElement)("span", { className: "bt-annotation-mark", "aria-hidden": true }, "“"),
+      (0, import_react108.createElement)("span", { className: "bt-annotation-quote-text" }, quoteText())
     ),
-    (0, import_react105.createElement)("textarea", {
+    (0, import_react108.createElement)("textarea", {
       id: "bt-annotation-field",
       ref: field,
       value: annotation,
@@ -90598,11 +94123,11 @@ function TextSelectionAction({
       onChange: (event) => setAnnotation(event.target.value),
       onKeyDown
     }),
-    (0, import_react105.createElement)(
+    (0, import_react108.createElement)(
       "div",
       { className: "bt-annotation-actions" },
-      (0, import_react105.createElement)("button", { type: "button", className: "bt-annotation-add", disabled: sending || closing, onClick: add, title: t("Add quote and annotation to the composer · Enter") }, t("Add")),
-      (0, import_react105.createElement)("button", { type: "button", className: "bt-annotation-send", disabled: sending || closing, onClick: () => void send(), title: (() => {
+      (0, import_react108.createElement)("button", { type: "button", className: "bt-annotation-add", disabled: sending || closing, onClick: add, title: t("Add quote and annotation to the composer · Enter") }, t("Add")),
+      (0, import_react108.createElement)("button", { type: "button", className: "bt-annotation-send", disabled: sending || closing, onClick: () => void send(), title: (() => {
         const label = t("Send quote and annotation · Ctrl+Enter");
         return typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "") ? label.replace("Ctrl+Enter", "⌘↵") : label;
       })() }, sending ? t("Sending…") : t("Send"))
@@ -90813,12 +94338,12 @@ function createSessionStatusSource(ctx) {
 }
 
 // src/client/index.js
-var import_react106 = require("react");
+var import_react109 = require("react");
 init_text();
 init_i18n();
 var inject = ["sessions", "uiWorkspace", "uiConversation", "uiSession", "slots", "theme", "layout"];
 var WINDOWS = globalThis.navigator?.userAgentData?.platform === "Windows" || String(globalThis.navigator?.platform ?? "").startsWith("Win");
-var SuppressTakeover = () => (0, import_react106.createElement)("span", { "data-bt-suppress-takeover": "", hidden: true });
+var SuppressTakeover = () => (0, import_react109.createElement)("span", { "data-bt-suppress-takeover": "", hidden: true });
 function apply(ctx) {
   ctx.effect(() => {
     const initialLocale = ctx.get("locale");
@@ -91622,7 +95147,7 @@ ${rules.join("\n")}` : rules.join("\n");
   const pinActions = (Comp) => {
     let Bound = pinnedComponents.get(Comp);
     if (Bound === void 0) {
-      Bound = (props) => (0, import_react106.createElement)(Comp, { ...props, actions });
+      Bound = (props) => (0, import_react109.createElement)(Comp, { ...props, actions });
       Bound.displayName = `DsBot(${Comp.displayName || Comp.name || "Slot"})`;
       pinnedComponents.set(Comp, Bound);
     }
@@ -91633,13 +95158,13 @@ ${rules.join("\n")}` : rules.join("\n");
   ctx.effect(() => transition.dispose, "ds-bot: surface transition");
   const switchFromIcon = (mode, button) => transition.start(button, mode, effectsOf(roster.getSnapshot().prefs), () => actions.setSurface(mode));
   const SidebarSeat = (props) => {
-    (0, import_react106.useLayoutEffect)(() => {
+    (0, import_react109.useLayoutEffect)(() => {
       sidebarMounts += 1;
       return () => {
         sidebarMounts -= 1;
       };
     }, []);
-    return (0, import_react106.createElement)(TeamSidebar, { ...props, actions, switchFromIcon });
+    return (0, import_react109.createElement)(TeamSidebar, { ...props, actions, switchFromIcon });
   };
   SidebarSeat.displayName = "DsBot(TeamSidebar)";
   pinnedComponents.set(SidebarSeat, SidebarSeat);
@@ -91707,6 +95232,7 @@ ${rules.join("\n")}` : rules.join("\n");
     [SECRET_CSS + CONFIG_PROPOSAL_CSS + EXTENSION_REQUESTS_CSS + DSH_MODELS_CSS + EXTERNAL_ACCESS_CSS + EXTERNAL_THREADS_CSS, "secrets"],
     [MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + BOT_MODELS_CSS + GROUP_SETTINGS_CSS + AVATAR_LIBRARY_CSS, "models"],
     [TEAM_CAPABILITIES_CSS, "team-capabilities"],
+    [USAGE_CSS, "usage"],
     [SCHEDULE_CSS, "schedules"],
     [SHORTCUTS_PAGE_CSS, "shortcuts-page"],
     [ERROR_TOAST_CSS, "error-toast"],
@@ -91807,7 +95333,7 @@ ${rules.join("\n")}` : rules.join("\n");
         return english(dict[key] ?? en2 ?? key, params);
       };
       const sessionId = props.sessionId ?? props.session?.id ?? props.face?.sessionId;
-      return (0, import_react106.createElement)(DeepViewFence, { ...props, sessionId, t: fenceT, Markdown: import_dsh_client_ui_primitives.MarkdownText });
+      return (0, import_react109.createElement)(DeepViewFence, { ...props, sessionId, t: fenceT, Markdown: import_dsh_client_ui_primitives.MarkdownText });
     }))),
     ...DEEP_VIEW_HTML_FENCE_LANGUAGES.map((fenceLang) => () => ctx.slots.inject("conversation.chat.markdown.fence", () => ctx.slots.register({
       name: "conversation.chat.markdown.fence",
@@ -91825,7 +95351,7 @@ ${rules.join("\n")}` : rules.join("\n");
         const dict = /^zh\b/i.test(active) ? uiZh : uiEn;
         return english(dict[key] ?? en2 ?? key, params);
       };
-      return (0, import_react106.createElement)(DeepViewHtmlFence, { ...props, t: fenceT });
+      return (0, import_react109.createElement)(DeepViewHtmlFence, { ...props, t: fenceT });
     }))),
     ...canDrawUserMessages(hostDrawsUserText) ? [() => installUserBubble(ctx.slots, () => {
       const offs = ["user", "steering"].map((key) => shadow("conversation.chat.node", { key, priority: BOT_PRIORITY, locale: "chat", inject: face }, UserMessageCell));
