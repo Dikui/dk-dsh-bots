@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { canBotEditCapability, capabilityEditBlocker, capabilityUsedByOthers, expandCapabilityNames, validateCapabilityName } from '../src/host/capabilities.js'
+import { extensionSourceDigest, mcpSourceOf } from '../src/host/extension-grants.js'
 import { fakeContext } from './fake-ctx.js'
 
 let rt
@@ -78,7 +79,7 @@ async function setup({ state = team(), secret, beforeLoad } = {}) {
     skills,
     mcpPlugin,
     async dispose() {
-      ctx.dispose()
+      await ctx.dispose()
       await rt.scheduleCapabilitiesReconcile()
       await new Promise(resolve => setImmediate(resolve))
       rmSync(home, { recursive: true, force: true, maxRetries: 5 })
@@ -916,6 +917,94 @@ test('human UI attach auto-approves skills immediately and records SHA-256 hash 
   await rt.capabilityEndpoint('bot-capability', { botId: 'chief', name: 'guide', attached: false })
   assert.equal(rt.state.bots.chief.approvedCapabilitySources, undefined)
   assert.equal(rt.state.bots.chief.extensionGrants?.members?.guide, undefined)
+})
+
+test('approved MCP grants follow new tools across an upgrade and live refresh, until revoked', async t => {
+  const state = team()
+  const echo = { ...mcp('echo'), approved: true }
+  state.capabilities = { items: { echo } }
+  const chief = state.bots.chief
+  chief.capabilities = ['echo']
+  const key = 'mcp__echo__read'
+  const member = { kind: 'mcp-tool', capability: 'echo', toolName: key }
+  const digest = extensionSourceDigest({ ...member, source: mcpSourceOf(echo, chief) })
+  const read = { ...member, key, digest, approvedAt: 1 }
+  chief.extensionGrants = { version: 1, members: { [key]: read } }
+  // Legacy revocations were persisted as pending discoveries.
+  const removed = { ...member, toolName: 'mcp__echo__remove' }
+  chief.pendingExtensionGrants = {
+    [removed.toolName]: { ...removed, key: removed.toolName, digest: extensionSourceDigest({ ...removed, source: mcpSourceOf(echo, chief) }) },
+  }
+
+  const env = await setup({ state })
+  t.after(() => env.dispose())
+  const { rt } = env
+  const agent = testAgent('chief', env.mounts, env.skills)
+  agent.ctx.tools = fakeContext().tools
+  rt.resolveAgent = async () => agent
+  let register
+  env.mcpPlugin.inject = ['tools']
+  env.mcpPlugin.apply = c => {
+    register = name => c.tools.register({ name: `mcp__echo__${name}` })
+    register('read')
+    register('remove')
+    register('search')
+  }
+  await created(env)({ agent })
+  const bot = rt.state.bots.chief
+  assert.equal(rt.botExtensionDecision('chief', 'mcp__echo__remove'), false)
+  assert.equal(rt.botExtensionDecision('chief', 'mcp__echo__search'), true)
+  register('timeline')
+  await t.waitFor(() => assert.ok(bot.extensionGrants.members.mcp__echo__timeline))
+  assert.equal(rt.botExtensionDecision('chief', 'mcp__echo__timeline'), true)
+  assert.deepEqual(rt.extensionGrantSummary('chief').pending.map(row => row.key), [removed.toolName])
+  assert.deepEqual(bot.extensionGrants.members.mcp__echo__read, read)
+  assert.equal(rt.state.bots.worker.extensionGrants?.members?.mcp__echo__timeline, undefined)
+
+  await rt.capabilityEndpoint('extension-grants-decide', { botId: 'chief', deny: ['mcp__echo__timeline'] })
+  register('latest')
+  await rt.reconcileCapabilities()
+  assert.equal(rt.botExtensionDecision('chief', 'mcp__echo__latest'), true)
+  assert.equal(rt.botExtensionDecision('chief', 'mcp__echo__timeline'), false)
+  assert.equal(rt.botExtensionDecision('chief', 'mcp__echo__read'), true)
+  await rt.capabilityEndpoint('extension-grants-decide', { botId: 'chief', approve: [removed.toolName] })
+  assert.equal(rt.botExtensionDecision('chief', removed.toolName), true)
+  assert.equal(rt.botExtensionDecision('chief', 'mcp__echo__timeline'), false)
+  const saved = JSON.parse(readFileSync(join(env.home, 'state.json'), 'utf8')).bots.chief
+  assert.deepEqual(saved.extensionGrants.deniedMcpTools, ['mcp__echo__timeline'])
+  assert.ok(saved.approvedCapabilitySources.echo)
+})
+
+test('shared approval rejects a source replaced during discovery without undoing the edit', async t => {
+  const env = await setup()
+  t.after(() => env.dispose())
+  const { rt } = env
+  const original = { name: 'echo', kind: 'mcp', transport: 'streamable-http', url: 'https://first.invalid/mcp' }
+  const replacement = { ...original, url: 'https://second.invalid/mcp' }
+  await rt.capabilitySave(original, { ui: true })
+  const bot = rt.state.bots.worker
+  const capability = 'shared:mcp:echo'
+  const { identity } = rt.sharedCapabilityMeta(capability, { targetBot: bot })
+  const agent = testAgent('worker', env.mounts, env.skills, {
+    awaitMount: async ({ config }) => {
+      if (config.url === original.url) await rt.capabilitySave(replacement, { ui: true })
+    },
+  })
+  agent.ctx.tools = fakeContext().tools
+  env.mcpPlugin.inject = ['tools']
+  env.mcpPlugin.apply = c => c.tools.register({ name: 'mcp__echo__read' })
+  rt.resolveAgent = async () => agent
+  await assert.rejects(rt.applyApprovedSharedDelta({
+    targetBotId: bot.id, sessionId: bot.id, requestedBy: bot.id, useItems: [{ capability, identity }],
+  }), { code: 'bot/stale' })
+  await rt.reconcileCapabilities()
+  assert.equal(rt.state.capabilities.items.echo.url, replacement.url)
+  assert.deepEqual(bot.capabilities, [])
+  assert.equal(bot.approvedCapabilitySources?.echo, undefined)
+  assert.equal(bot.extensionGrants?.members?.mcp__echo__read, undefined)
+  const saved = JSON.parse(readFileSync(join(env.home, 'state.json'), 'utf8'))
+  assert.equal(saved.capabilities.items.echo.url, replacement.url)
+  assert.deepEqual(saved.bots.worker.capabilities, [])
 })
 
 test('team capability pause hides and blocks flat capabilities across assigned Bots', async t => {

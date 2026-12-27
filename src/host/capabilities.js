@@ -16,10 +16,14 @@ import {
   applyExtensionGrantDecision,
   botExtensionDecision,
   decideExtensionMember,
+  deniedMcpTools,
+  extensionGrantsWithMembers,
   extensionGrantSummary,
   extensionMemberDigest,
   extensionMemberKey,
   extensionSourceDigest,
+  mcpSourceHash,
+  mcpSourceOf,
 } from './extension-grants.js'
 
 const NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
@@ -507,6 +511,12 @@ export function install(rt) {
     }
     return savedItem
   }
+  const clearCapabilityGrants = (bot, name) => {
+    if (!bot.extensionGrants) return
+    const members = Object.fromEntries(Object.entries(bot.extensionGrants.members ?? {}).filter(([, entry]) => entry?.capability !== name))
+    const denied = deniedMcpTools(bot).filter(key => !key.startsWith(`mcp__${name}__`))
+    bot.extensionGrants = extensionGrantsWithMembers(bot, members, denied)
+  }
   const capabilityDelete = async (name, { botId, ui } = {}) => serializeMutation(async () => {
     await rt.load()
     writeCheck()
@@ -527,7 +537,9 @@ export function install(rt) {
             bot.capabilities,
             Object.hasOwn(bot, 'approvedCapabilitySources'),
             bot.approvedCapabilitySources,
+            bot.extensionGrants,
           ])
+          if (bot.capabilities?.includes(item.name)) clearCapabilityGrants(bot, item.name)
           bot.capabilities = (bot.capabilities ?? []).filter(attached => attached !== item.name)
           if (bot.approvedCapabilitySources && Object.hasOwn(bot.approvedCapabilitySources, item.name)) {
             const nextApproved = { ...bot.approvedCapabilitySources }
@@ -535,7 +547,7 @@ export function install(rt) {
             if (Object.keys(nextApproved).length > 0) bot.approvedCapabilitySources = nextApproved
             else delete bot.approvedCapabilitySources
           }
-          botAfter.set(bot, [bot.capabilities, bot.approvedCapabilitySources])
+          botAfter.set(bot, [bot.capabilities, bot.approvedCapabilitySources, bot.extensionGrants])
         }
         snapshot = { lib, botBefore, botAfter }
       },
@@ -543,9 +555,10 @@ export function install(rt) {
         if (!snapshot) return
         const { lib, botBefore, botAfter } = snapshot
         if (own(lib, item.name) === undefined) lib[item.name] = item
-        for (const [bot, [capabilities, hadApproved, prevApproved]] of botBefore) {
+        for (const [bot, [capabilities, hadApproved, prevApproved, prevGrants]] of botBefore) {
           const after = botAfter.get(bot)
           if (bot.capabilities === after?.[0]) bot.capabilities = capabilities
+          if (prevGrants && bot.extensionGrants === after?.[2]) bot.extensionGrants = prevGrants
           if (bot.approvedCapabilitySources === after?.[1]) {
             if (hadApproved) bot.approvedCapabilitySources = prevApproved
             else delete bot.approvedCapabilitySources
@@ -587,10 +600,6 @@ export function install(rt) {
       droppedSecrets.map(name => rt.secretEndpoint('secret-delete', { name }).catch(() => {})),
     )
   })
-  const mcpSourceHash = (item, bot) => {
-    const text = canonicalJson(mcpSourceOf(item, bot))
-    return text === undefined ? undefined : createHash('sha256').update(text).digest('hex')
-  }
   const snapshotBotGrantState = (bot) => ({
     bot,
     hadGrants: Object.hasOwn(bot, 'extensionGrants'),
@@ -638,7 +647,7 @@ export function install(rt) {
       const nextPending = bot.pendingExtensionGrants && typeof bot.pendingExtensionGrants === 'object' ? { ...bot.pendingExtensionGrants } : {}
       delete nextPending[key]
       return {
-        grants: { version: 1, members: prevMembers },
+        grants: extensionGrantsWithMembers(bot, prevMembers),
         pending: Object.keys(nextPending).length > 0 ? nextPending : undefined,
         approvedSources: undefined,
         updateGrants: true,
@@ -650,7 +659,9 @@ export function install(rt) {
       const hash = mcpSourceHash(item, bot)
       const prevApproved = bot.approvedCapabilitySources && typeof bot.approvedCapabilitySources === 'object' ? { ...bot.approvedCapabilitySources } : {}
       if (hash) prevApproved[item.name] = hash
-      const liveTools = extensionMembersForGrants(bot.id).filter(member => member.kind === 'mcp-tool' && member.capability === item.name)
+      const denied = new Set(deniedMcpTools(bot))
+      const liveTools = extensionMembersForGrants(bot.id).filter(member =>
+        member.kind === 'mcp-tool' && member.capability === item.name && !denied.has(member.toolName))
       if (liveTools.length === 0) {
         return {
           grants: undefined,
@@ -664,7 +675,7 @@ export function install(rt) {
       const nextPending = bot.pendingExtensionGrants && typeof bot.pendingExtensionGrants === 'object' ? { ...bot.pendingExtensionGrants } : {}
       const { members: prevMembers } = mergeMcpToolGrants(bot.extensionGrants?.members, item.name, liveTools, nextPending)
       return {
-        grants: { version: 1, members: prevMembers },
+        grants: extensionGrantsWithMembers(bot, prevMembers),
         pending: Object.keys(nextPending).length > 0 ? nextPending : undefined,
         approvedSources: Object.keys(prevApproved).length > 0 ? prevApproved : undefined,
         updateGrants: true,
@@ -695,44 +706,6 @@ export function install(rt) {
     else delete snap.bot.pendingExtensionGrants
     if (snap.hadApproved) snap.bot.approvedCapabilitySources = snap.prevApproved
     else delete snap.bot.approvedCapabilitySources
-  }
-  let autoGrantTail
-  const autoGrantMountedMcp = (botId, name, expectedHash) => {
-    if (stopped || rt.readOnly?.() !== undefined || typeof rt.save !== 'function') return Promise.resolve()
-    if (autoGrantTail) return autoGrantTail.then(() => autoGrantMountedMcp(botId, name, expectedHash))
-    // Reconciliation can itself be awaited by a capability mutation; never wait on mutationQueue.
-    const run = (async () => {
-      if (stopped || rt.readOnly?.() !== undefined || typeof rt.save !== 'function') return
-      const bot = rt.botOf?.(botId) ?? state.bots?.[botId]
-      const item = own(library(), name)
-      if (!bot || !item || item.kind !== 'mcp') return
-      if (!Array.isArray(bot.capabilities) || !bot.capabilities.includes(name)) return
-      const storedHash = bot.approvedCapabilitySources?.[name]
-      if (!storedHash || storedHash !== expectedHash || mcpSourceHash(item, bot) !== expectedHash) return
-      const liveTools = extensionMembersForGrants(bot.id).filter(member => member.kind === 'mcp-tool' && member.capability === name)
-      if (liveTools.length === 0) return
-      const snap = snapshotBotGrantState(bot)
-      const { members: mergedMembers } = mergeMcpToolGrants(bot.extensionGrants?.members, name, liveTools)
-      const nextGrants = { version: 1, members: mergedMembers }
-      const nextApproved = bot.approvedCapabilitySources && typeof bot.approvedCapabilitySources === 'object' ? { ...bot.approvedCapabilitySources } : {}
-      delete nextApproved[name]
-      await commitMutation({
-        apply: () => {
-          bot.extensionGrants = nextGrants
-          if (Object.keys(nextApproved).length > 0) bot.approvedCapabilitySources = nextApproved
-          else delete bot.approvedCapabilitySources
-          const fresh = pendingRecordFor(bot.id) ?? {}
-          if (Object.keys(fresh).length > 0) bot.pendingExtensionGrants = fresh
-          else if (Object.hasOwn(bot, 'pendingExtensionGrants')) delete bot.pendingExtensionGrants
-        },
-        rollback: () => restoreAutoApproveSnapshot(snap),
-      })
-      notifyExtensionGrantChange(bot)
-    })()
-      .catch(error => rt.warn?.('ds-bot: auto-approving mounted MCP %s for %s failed: %s', name, botId, error?.message ?? error))
-      .finally(() => { autoGrantTail = undefined })
-    autoGrantTail = run
-    return run
   }
   const autoApproveInitialCapabilities = async (bot) => {
     if (!bot || !Array.isArray(bot.capabilities) || bot.capabilities.length === 0) return
@@ -793,13 +766,7 @@ export function install(rt) {
               if (Object.keys(nextApproved).length > 0) bot.approvedCapabilitySources = nextApproved
               else delete bot.approvedCapabilitySources
             }
-            if (bot.extensionGrants?.members && Object.values(bot.extensionGrants.members).some(entry => entry?.capability === name)) {
-              const nextMembers = {}
-              for (const [k, v] of Object.entries(bot.extensionGrants.members)) {
-                if (v?.capability !== name) nextMembers[k] = v
-              }
-              bot.extensionGrants = { version: 1, members: nextMembers }
-            }
+            clearCapabilityGrants(bot, name)
             if (bot.pendingExtensionGrants && Object.values(bot.pendingExtensionGrants).some(entry => entry?.capability === name)) {
               const nextPending = {}
               for (const [k, v] of Object.entries(bot.pendingExtensionGrants)) {
@@ -986,31 +953,6 @@ export function install(rt) {
     await mount?.release?.()
     if (mount?.skill !== undefined && typeof mount.sessionId === 'string') rt.onBotSkillsChanged?.(mount.sessionId)
   }
-  // One source digest for one Bot-local MCP config (no secrets: hashes key names
-  // and values of env/headers alongside transport, endpoint identity, account and
-  // project scope). Exact connection changes (command/url/args/env/headers) or an
-  // account switch change the digest and stop existing member grants until approved again.
-  const mcpSourceOf = (item, bot) => {
-    const endpoint = item.transport === 'stdio'
-      ? {
-        command: item.command ?? '',
-        args: Array.isArray(item.args) ? item.args : [],
-        env: Object.entries(item.env ?? {}).sort(([a], [b]) => a.localeCompare(b)),
-      }
-      : {
-        url: item.url ?? '',
-        headers: Object.entries(item.headers ?? {}).sort(([a], [b]) => a.localeCompare(b)),
-      }
-    return {
-      capability: item.name,
-      transport: item.transport === 'streamable-http' ? 'streamable-http' : 'stdio',
-      endpoint,
-      ...(typeof item.account === 'string' && item.account !== '' ? { account: item.account } : {}),
-      ...(Array.isArray(item.projects) && item.projects.length > 0 ? { scope: [...new Set(item.projects)].sort() } : {}),
-      createdAt: item.createdAt ?? null,
-      createdBy: item.createdBy ?? bot.id,
-    }
-  }
   const skillSourceOf = (item, bot) => ({
     capability: item.name,
     name: item.name,
@@ -1127,7 +1069,8 @@ export function install(rt) {
       statusSet(bot.id, name, sessionId, { state: 'error', error: rt.redactSecrets(error.message).slice(0, 300) })
       return
     }
-    const key = `${name}:${createHash('sha256').update(JSON.stringify(config)).digest('hex')}`
+    const sourceHash = item.kind === 'mcp' ? mcpSourceHash(item, bot) : undefined
+    const key = `${name}:${sourceHash ?? ''}:${createHash('sha256').update(JSON.stringify(config)).digest('hex')}`
     if (agentMounts.get(name)?.key === key) return
     await drop()
     if (stopped || agents.get(sessionId)?.deref() !== agent || mounts.get(agent) !== agentMounts || !desiredFor(botOfSession(sessionId)).has(name)) return
@@ -1146,7 +1089,7 @@ export function install(rt) {
         await drop()
         return undefined
       }
-      return { liveBot, liveItem }
+      return { liveBot }
     }
     try {
       const register = create => {
@@ -1173,6 +1116,8 @@ export function install(rt) {
         const dispose = tools.register(def, ...args)
         mounted.tools.add(def.name)
         mounted.registeredTools.add(def.name)
+        // A running server can refresh its tool list after initial discovery.
+        if (mounted.sourceHash) void syncPendingExtensions()
         return () => {
           mounted.tools.delete(def.name)
           mounted.registeredTools.delete(def.name)
@@ -1191,14 +1136,10 @@ export function install(rt) {
       await fiber.await()
       const current = await ensureStillDesired()
       if (!current) return
-      const { liveBot, liveItem } = current
+      const { liveBot } = current
       statusSet(liveBot.id, name, sessionId, { state: 'ready' })
-      // Auto-grant MCP tools discovered on mount ONLY when a human UI assignment
-      // recorded the matching canonical source hash before mounting.
-      const liveHash = mcpSourceHash(liveItem, liveBot)
-      if (liveHash && liveBot.approvedCapabilitySources?.[name] === liveHash) {
-        await autoGrantMountedMcp(liveBot.id, name, liveHash)
-      }
+      mounted.sourceHash = sourceHash
+      if (sourceHash && liveBot.approvedCapabilitySources?.[name] === sourceHash) await syncPendingExtensions()
     } catch (error) {
       if (agentMounts.get(name) !== mounted) return
       await drop()
@@ -1489,12 +1430,25 @@ export function install(rt) {
     if (at !== -1) rt.teamTools[at] = wrapped
   }
 
-  // Live members seen attached but not yet approved, for the user to review later.
-  const pendingRecordFor = botId => {
+  // During discovery, collect new tools for approved MCPs in the same staged
+  // write as the pending list. Other callers only refresh the review list.
+  const pendingRecordFor = (botId, additions) => {
     const bot = rt.botOf?.(botId) ?? state.bots?.[botId]
     if (!bot) return undefined
     const entries = {}
     const approved = bot.extensionGrants?.members ?? {}
+    const denied = new Set(deniedMcpTools(bot))
+    const trustedMounts = []
+    if (additions && bot.approvedCapabilitySources) {
+      const lib = library()
+      for (const mount of activeMountsForBot(botId)) {
+        const hash = bot.approvedCapabilitySources[mount.name]
+        if (!hash || mount.sourceHash !== hash) continue
+        const item = own(lib, mount.name)
+        if (item?.kind !== 'mcp' || (item.transport === 'stdio' && item.approved !== true)) continue
+        if (mcpSourceHash(item, bot) === hash) trustedMounts.push(mount)
+      }
+    }
     for (const member of extensionMembersForGrants(botId)) {
       const key = extensionMemberKey(member)
       if (key === undefined) continue
@@ -1504,6 +1458,12 @@ export function install(rt) {
       const approvedNow = Boolean(stored && stored.digest === digest
         && stored.capability === (member.capability ?? '') && stored.kind === member.kind)
       if (approvedNow) continue
+      // Only real registrations from this Bot's approved mount inherit trust.
+      // A matching name in the shared plugin registry is insufficient.
+      if (member.kind === 'mcp-tool' && !denied.has(key) && trustedMounts.some(m => m.name === member.capability && m.tools.has(key))) {
+        additions[key] = { key, kind: member.kind, capability: member.capability, toolName: key, digest, approvedAt: Date.now() }
+        continue
+      }
       entries[key] = {
         key, kind: member.kind, capability: member.capability ?? '',
         digest, source: member.sourceType ?? 'capability',
@@ -1518,9 +1478,13 @@ export function install(rt) {
   const pendingDiff = () => {
     const out = []
     for (const bot of Object.values(state.bots ?? {})) {
-      const next = pendingRecordFor(bot.id) ?? {}
-      if (JSON.stringify(bot.pendingExtensionGrants ?? {}) === JSON.stringify(next)) continue
-      out.push({ bot, next, previous: bot.pendingExtensionGrants, had: Object.hasOwn(bot, 'pendingExtensionGrants') })
+      const additions = {}
+      const next = pendingRecordFor(bot.id, additions) ?? {}
+      const grants = Object.keys(additions).length
+        ? extensionGrantsWithMembers(bot, { ...bot.extensionGrants?.members, ...additions })
+        : undefined
+      if (!grants && JSON.stringify(bot.pendingExtensionGrants ?? {}) === JSON.stringify(next)) continue
+      out.push({ bot, next, grants, previous: bot.pendingExtensionGrants, previousGrants: bot.extensionGrants })
     }
     return out
   }
@@ -1531,15 +1495,24 @@ export function install(rt) {
     syncPendingTail = commitMutation({
       apply: () => {
         entries ??= pendingDiff()
-        for (const entry of entries) entry.bot.pendingExtensionGrants = entry.next
-      },
-      rollback: () => {
-        for (const entry of entries ?? []) {
-          if (entry.had) entry.bot.pendingExtensionGrants = entry.previous
-          else delete entry.bot.pendingExtensionGrants
+        for (const { bot, next, grants } of entries) {
+          if (grants) bot.extensionGrants = grants
+          if (Object.keys(next).length) bot.pendingExtensionGrants = next
+          else delete bot.pendingExtensionGrants
         }
       },
-    }).catch(error => rt.warn('ds-bot: recording pending extension grants failed: %s', error))
+      rollback: () => {
+        for (const { bot, previous, previousGrants, grants } of entries ?? []) {
+          if (previous) bot.pendingExtensionGrants = previous
+          else delete bot.pendingExtensionGrants
+          if (!grants) continue
+          if (previousGrants) bot.extensionGrants = previousGrants
+          else delete bot.extensionGrants
+        }
+      },
+    }).then(() => {
+      for (const { bot, grants } of entries) if (grants) notifyExtensionGrantChange(bot)
+    }).catch(error => rt.warn('ds-bot: recording extension grants failed: %s', error))
       .finally(() => { syncPendingTail = undefined })
     return syncPendingTail
   }
@@ -2023,47 +1996,30 @@ export function install(rt) {
       }
       const approve = Array.isArray(body.approve) ? body.approve : []
       const deny = Array.isArray(body.deny) ? body.deny : []
-      if (body.action === 'revoke-all') {
-        const current = plainExtensionGrants(bot.extensionGrants)
-        const previous = bot.extensionGrants
-        const had = Object.hasOwn(bot, 'extensionGrants')
-        const cleared = {}
-        const keep = Array.isArray(body.keep) ? body.keep : []
-        for (const [key, entry] of Object.entries(current.members)) {
-          if (keep.includes(key)) cleared[key] = entry
-        }
-        const next = { version: 1, members: cleared }
-        await commitMutation({
-          apply: () => { bot.extensionGrants = next },
-          rollback: () => { if (had) bot.extensionGrants = previous; else delete bot.extensionGrants },
-        })
-        await syncPendingExtensions()
-        notifyExtensionGrantChange(bot)
-        return { botId: bot.id, grants: publicExtensionGrants(next), summary: rt.extensionGrantSummary?.(bot.id) }
-      }
-      if (approve.length === 0 && deny.length === 0) {
+      const revokeAll = body.action === 'revoke-all'
+      if (!revokeAll && approve.length === 0 && deny.length === 0) {
         return { botId: bot.id, grants: publicExtensionGrants(bot.extensionGrants ?? { version: 1, members: {} }), summary: rt.extensionGrantSummary?.(bot.id) }
       }
-      const next = applyExtensionGrantDecision(extensionDecisionRt(), bot.id, { approve, deny })
-      const had = Object.hasOwn(bot, 'extensionGrants')
-      const previousGrants = bot.extensionGrants
-      const hadPending = Object.hasOwn(bot, 'pendingExtensionGrants')
-      const previousPending = bot.pendingExtensionGrants
+      const snap = snapshotBotGrantState(bot)
+      let next
+      if (revokeAll) {
+        const keep = new Set(Array.isArray(body.keep) ? body.keep : [])
+        const members = Object.entries(plainExtensionGrants(bot.extensionGrants).members)
+        next = extensionGrantsWithMembers(bot, Object.fromEntries(members.filter(([key]) => keep.has(key))))
+      } else {
+        next = applyExtensionGrantDecision(extensionDecisionRt(), bot.id, { approve, deny })
+      }
       await commitMutation({
         apply: () => {
           // Apply then refresh the pending map synchronously: a grant change
           // can never leave a stale pending row behind (and vice versa).
+          if (revokeAll) delete bot.approvedCapabilitySources
           bot.extensionGrants = next
           const fresh = pendingRecordFor(bot.id) ?? {}
           if (Object.keys(fresh).length > 0) bot.pendingExtensionGrants = fresh
           else if (Object.hasOwn(bot, 'pendingExtensionGrants')) delete bot.pendingExtensionGrants
         },
-        rollback: () => {
-          if (had) bot.extensionGrants = previousGrants
-          else delete bot.extensionGrants
-          if (hadPending) bot.pendingExtensionGrants = previousPending
-          else delete bot.pendingExtensionGrants
-        },
+        rollback: () => restoreAutoApproveSnapshot(snap),
       })
       notifyExtensionGrantChange(bot)
       return { botId: bot.id, grants: publicExtensionGrants(next), summary: rt.extensionGrantSummary?.(bot.id) }
@@ -2366,8 +2322,25 @@ export function install(rt) {
       itemSnapshots.set(name, { had, value })
     }
     const createdSecrets = []
-    const mountedCapNames = new Set()
-    const grantCapNames = new Set()
+    // Pin the reviewed MCP before yielding to asynchronous tool discovery.
+    const reviewed = new Map()
+    const stale = name => Object.assign(new Error(`The source of ${name} changed during approval.`), { code: 'bot/stale', status: 409 })
+    const rememberSource = item => {
+      const hash = item.kind === 'mcp' ? mcpSourceHash(item, targetBot) : undefined
+      if (item.kind === 'mcp' && !hash) throw stale(item.name)
+      reviewed.set(item.name, hash)
+    }
+    const checkSources = () => {
+      const lib = library()
+      const blocked = teamDisabledNames()
+      for (const [name, hash] of reviewed) {
+        if (!hash) continue
+        const item = own(lib, name)
+        if (item?.kind !== 'mcp' || mcpSourceHash(item, targetBot) !== hash
+          || !targetBot.capabilities?.includes(name) || blocked.has(name)
+          || (item.transport === 'stdio' && item.approved !== true)) throw stale(name)
+      }
+    }
     const leafStdioSet = new Set()
     let rolledBack = false
 
@@ -2376,18 +2349,26 @@ export function install(rt) {
       else delete targetBot.capabilities
       restoreAutoApproveSnapshot(botSnap)
     }
-    const rollback = async () => {
+    const rollback = async ({ staleSource = false } = {}) => {
       if (rolledBack) return
       rolledBack = true
       await serializeMutation(async () => {
-        const currentSnapshots = [...itemSnapshots.entries()]
+        // An edit during discovery belongs to the editor, not this approval.
+        const currentSnapshots = [...itemSnapshots].filter(([name, snap]) => snap.written && own(ensureLibrary(), name) === snap.written)
         const restoreAll = () => {
           const lib = ensureLibrary()
           for (const [name, snap] of currentSnapshots) {
             if (snap.had) lib[name] = structuredClone(snap.value)
             else delete lib[name]
           }
-          restoreBotSnap()
+          if (staleSource) {
+            // No grants were committed yet. Keep concurrent revocations and
+            // undo only the attachments added by this approval.
+            targetBot.capabilities = (targetBot.capabilities ?? []).filter(name =>
+              !reviewed.has(name) || botSnap.prevCapabilities?.includes(name))
+          } else {
+            restoreBotSnap()
+          }
         }
         try {
           await commitMutation({ apply: restoreAll, rollback: () => {} })
@@ -2396,6 +2377,7 @@ export function install(rt) {
         }
       })
       for (const secretName of createdSecrets) {
+        if (Object.values(ensureLibrary()).some(item => item?.ownedSecrets?.includes(secretName))) continue
         await rt.secretEndpoint('secret-delete', { name: secretName }).catch(() => {})
       }
       rt.syncScopedSession?.(sessionId)
@@ -2422,13 +2404,11 @@ export function install(rt) {
           botId: draft.requestedBy ?? requestedBy,
           humanApproved: true,
         })
+        itemSnapshots.get(saveName).written = savedItem
         for (const secretName of savedItem?.ownedSecrets ?? []) {
           if (!prevOwned.includes(secretName)) createdSecrets.push(secretName)
         }
-        if (attach) {
-          grantCapNames.add(savedItem.name)
-          mountedCapNames.add(savedItem.name)
-        }
+        if (attach) rememberSource(savedItem)
       }
 
       // Stage 2: atomically flip approved=true on leaf stdio MCPs and attach use items.
@@ -2444,13 +2424,14 @@ export function install(rt) {
             if (!parsed) throw new Error(`Invalid shared capability id: ${entry.capability}`)
             const item = own(lib, parsed.name)
             if (!item || item.kind !== parsed.sharedKind) throw new Error(`No capability named ${parsed.name}.`)
+            if (entry.identity !== undefined && sharedCapabilityDigest(item, { action: 'use' }) !== entry.identity) throw stale(item.name)
             const savedLeaf = own(savedLib, item.name)
             if (savedLeaf?.kind === 'mcp' && savedLeaf.transport === 'stdio' && savedLeaf.approved !== true) {
               snapItem(item.name)
+              itemSnapshots.get(item.name).written = savedLeaf
               leafStdioSet.add(item.name)
             }
-            grantCapNames.add(item.name)
-            mountedCapNames.add(item.name)
+            rememberSource(item)
             resolvedUse.push(item)
           }
           const now = Date.now()
@@ -2488,7 +2469,7 @@ export function install(rt) {
 
       // Stage 3: synchronously mount & discover tools on the calling session (and foreground if needed).
       let stage3TimedOut = false
-      if (mountedCapNames.size > 0) {
+      if (reviewed.size > 0) {
         await trackBotAgents(targetBot, { liveOnly: true })
         const targetAgents = new Map()
         const tryAddAgent = async (sid, allowResolve) => {
@@ -2525,12 +2506,14 @@ export function install(rt) {
       // Stage 4: auto-grant extensionGrants ONLY for newly approved leaf capabilities.
       const grantedTools = []
       const grantedSkills = []
-      if (grantCapNames.size > 0) {
+      if (reviewed.size > 0) {
         await serializeMutation(async () => {
           await rt.load()
           writeCheck()
+          checkSources()
+          const denied = new Set(deniedMcpTools(targetBot))
           const candidates = extensionMembersForGrants(targetBot.id)
-            .filter(member => grantCapNames.has(member.capability))
+            .filter(member => reviewed.has(member.capability) && !denied.has(member.toolName))
           const approveEntries = []
           for (const member of candidates) {
             const key = extensionMemberKey(member)
@@ -2546,48 +2529,44 @@ export function install(rt) {
             if (member.kind === 'mcp-tool') grantedTools.push(key)
             else if (member.kind === 'skill') grantedSkills.push(key)
           }
-          const hadGrants = Object.hasOwn(targetBot, 'extensionGrants')
-          const prevGrants = targetBot.extensionGrants
-          const hadPending = Object.hasOwn(targetBot, 'pendingExtensionGrants')
-          const prevPending = targetBot.pendingExtensionGrants
+          const snap = snapshotBotGrantState(targetBot)
+          const sources = { ...targetBot.approvedCapabilitySources }
+          for (const [name, hash] of reviewed) if (hash) sources[name] = hash
           let nextGrants = targetBot.extensionGrants
           if (approveEntries.length > 0) {
             const computed = applyExtensionGrantDecision(extensionDecisionRt(), targetBot.id, { approve: approveEntries })
             const attachedLeaves = expandCapabilityNames(targetBot.capabilities ?? [], library())
-            const prevMembers = prevGrants && typeof prevGrants.members === 'object' ? prevGrants.members : {}
+            const prevMembers = snap.prevGrants?.members ?? {}
             const mergedMembers = { ...computed.members }
             for (const [k, v] of Object.entries(prevMembers)) {
-              if (!Object.hasOwn(mergedMembers, k) && v && !grantCapNames.has(v.capability) && attachedLeaves.has(v.capability)) {
+              if (!Object.hasOwn(mergedMembers, k) && v && !reviewed.has(v.capability) && attachedLeaves.has(v.capability)) {
                 mergedMembers[k] = v
               }
             }
-            nextGrants = { version: computed.version, members: mergedMembers }
+            nextGrants = extensionGrantsWithMembers(targetBot, mergedMembers)
           }
           await commitMutation({
+            beforeCommit: checkSources,
             apply: () => {
+              if (Object.keys(sources).length) targetBot.approvedCapabilitySources = sources
               if (approveEntries.length > 0) targetBot.extensionGrants = nextGrants
               const fresh = pendingRecordFor(targetBot.id) ?? {}
               if (Object.keys(fresh).length > 0) targetBot.pendingExtensionGrants = fresh
               else if (Object.hasOwn(targetBot, 'pendingExtensionGrants')) delete targetBot.pendingExtensionGrants
             },
-            rollback: () => {
-              if (hadGrants) targetBot.extensionGrants = prevGrants
-              else delete targetBot.extensionGrants
-              if (hadPending) targetBot.pendingExtensionGrants = prevPending
-              else delete targetBot.pendingExtensionGrants
-            },
+            rollback: () => restoreAutoApproveSnapshot(snap),
           })
         })
       }
 
       const mountErrors = []
       const byItem = sessionStatuses.get(targetBot.id)
-      for (const leaf of mountedCapNames) {
+      for (const leaf of reviewed.keys()) {
         const statuses = [...(byItem?.get(leaf)?.values() ?? [])]
         const err = statuses.find(st => st.state === 'error')
         if (err) mountErrors.push(`${leaf}: ${err.error || 'error'}`)
         else if (statuses.some(st => st.state === 'connecting') || (stage3TimedOut && !statuses.some(st => st.state === 'ready'))) {
-          mountErrors.push(`${leaf}: still connecting (timed out waiting for tool discovery; approve discovered tools in Capabilities once ready)`)
+          mountErrors.push(`${leaf}: still connecting (timed out waiting for tool discovery)`)
         }
       }
       if (typeof sessionId === 'string' && sessionId !== '') {
@@ -2606,7 +2585,7 @@ export function install(rt) {
         rollback,
       }
     } catch (error) {
-      await rollback()
+      await rollback({ staleSource: error?.code === 'bot/stale' })
       throw error
     }
   }

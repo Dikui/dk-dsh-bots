@@ -21,6 +21,75 @@ export function extensionDigest(value) {
   return createHash('sha256').update(text).digest('hex')
 }
 
+// One source digest for one Bot-local MCP config (no secrets: hashes key names
+// and values of env/headers alongside transport, endpoint identity, account and
+// project scope). Exact connection changes (command/url/args/env/headers) or an
+// account switch change the digest and stop existing member grants until approved again.
+export function mcpSourceOf(item, bot) {
+  const endpoint = item.transport === 'stdio'
+    ? {
+      command: item.command ?? '',
+      args: Array.isArray(item.args) ? item.args : [],
+      env: Object.entries(item.env ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    }
+    : {
+      url: item.url ?? '',
+      headers: Object.entries(item.headers ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    }
+  return {
+    capability: item.name,
+    transport: item.transport === 'streamable-http' ? 'streamable-http' : 'stdio',
+    endpoint,
+    ...(typeof item.account === 'string' && item.account !== '' ? { account: item.account } : {}),
+    ...(Array.isArray(item.projects) && item.projects.length > 0 ? { scope: [...new Set(item.projects)].sort() } : {}),
+    createdAt: item.createdAt ?? null,
+    createdBy: item.createdBy ?? bot.id,
+  }
+}
+
+export function mcpSourceHash(item, bot) {
+  const text = canonicalJson(mcpSourceOf(item, bot))
+  return text === undefined ? undefined : createHash('sha256').update(text).digest('hex')
+}
+
+export function deniedMcpTools(bot) {
+  const keys = bot.extensionGrants?.deniedMcpTools
+  return Array.isArray(keys) ? keys : []
+}
+
+export function extensionGrantsWithMembers(bot, members, denied = deniedMcpTools(bot)) {
+  return { version: EXTENSION_GRANTS_VERSION, members, ...(denied.length ? { deniedMcpTools: denied } : {}) }
+}
+
+// Older versions consumed the source approval on first mount. Recover it
+// only from a tool whose stored grant proves this exact MCP configuration.
+export function migrateMcpSourceApprovals(state) {
+  const lib = state.capabilities.items
+  for (const bot of Object.values(state.bots)) {
+    for (const [key, grant] of Object.entries(bot.extensionGrants?.members ?? {})) {
+      const name = grant?.capability
+      if (grant?.kind !== 'mcp-tool' || !key.startsWith(`mcp__${name}__`)) continue
+      if (!bot.capabilities?.includes(name) || bot.approvedCapabilitySources?.[name]) continue
+      const item = Object.hasOwn(lib, name) ? lib[name] : undefined
+      if (item?.kind !== 'mcp' || item.name !== name) continue
+      const source = mcpSourceOf(item, bot)
+      const member = { kind: 'mcp-tool', capability: name, toolName: key, source, account: source.account, scope: source.scope }
+      if (decideExtensionMember(bot, member) !== true) continue
+      const hash = mcpSourceHash(item, bot)
+      if (hash) (bot.approvedCapabilitySources ??= {})[name] = hash
+    }
+    // Old versions stored revocations and unreviewed discoveries identically.
+    // Never treat an existing pending entry as a newly discovered tool.
+    const denied = new Set(deniedMcpTools(bot))
+    for (const [key, entry] of Object.entries(bot.pendingExtensionGrants ?? {})) {
+      const name = entry?.capability
+      if (entry?.kind !== 'mcp-tool' || !key.startsWith(`mcp__${name}__`)) continue
+      if (bot.capabilities?.includes(name) && lib[name]?.kind === 'mcp') denied.add(key)
+    }
+    if (denied.size) bot.extensionGrants = extensionGrantsWithMembers(bot, grantsOf(bot) ?? {}, [...denied])
+  }
+}
+
 /** Member key of one capability member: MCP runtime tool, or skill name. */
 export function extensionMemberKey(member) {
   if (!plain(member)) return undefined
@@ -338,7 +407,14 @@ export function applyExtensionGrantDecision(rt, botId, { approve = [], deny = []
     const { digest: _presented, ...rest } = clean
     next[clean.key] = { ...rest, digest: liveDigest, approvedAt: Date.now() }
   }
-  return { version: EXTENSION_GRANTS_VERSION, members: next }
+  const denied = new Set(deniedMcpTools(bot))
+  for (const key of denySet) {
+    const member = byKey.get(key) ?? previous[key] ?? pendingStored[key]
+    if (member?.kind === 'mcp-tool' && member.capability && key.startsWith(`mcp__${member.capability}__`)) denied.add(key)
+  }
+  // Only a successful, source-checked decision can remove an exception.
+  for (const key of decideSet) if (next[key]?.kind === 'mcp-tool') denied.delete(key)
+  return extensionGrantsWithMembers(bot, next, [...denied])
 }
 
 /**

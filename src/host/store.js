@@ -19,6 +19,7 @@ import { CATALOG_SKILLS, LEGACY_CATALOG_PACK } from './catalog-skills.js'
 import { DEFAULT_NEW_BOT_DSH_TOOLS } from '../shared/default-dsh-tools.js'
 import { LEGACY_SHA256_RE, grantIdentity, isValidGlobalToolGrantValue, parseGrantId } from './grant-records.js'
 import { parseMcpToolServer } from './bot-mcp.js'
+import { migrateMcpSourceApprovals } from './extension-grants.js'
 
 // A table read that sees only the keys the table holds itself. Ids that come from
 // outside (a request body, a tool argument, a name a model gives) go through this, so
@@ -1355,6 +1356,12 @@ export function install(rt) {
     // Unnamed groups from before names followed their members may still list old names.
     const stale = Object.values(state.rooms).filter(room => !room.named && room.name !== rt.autoRoomName(room.members))
     for (const room of stale) room.name = rt.autoRoomName(room.members)
+    // Run once so a later explicit revocation cannot be undone on restart.
+    if (writer && state.mcpSourcesMigrated !== true) {
+      migrateMcpSourceApprovals(state)
+      state.mcpSourcesMigrated = true
+      migrated = true
+    }
     const migratedDshAccess = migrateLegacyOffFor(writer)
     if (migratedDshAccess) migrated = true
     // Capture the old roster before a Bot can be created, even if the preset
