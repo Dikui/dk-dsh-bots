@@ -118,7 +118,7 @@ test('group prompt sends full <group_goal> once per epoch, emits compact unchang
     sessionController: {
       resolveAgent: async id => ({ agent: { id, session: { id, seq: 1, header: {} }, followup: () => {} } }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessions: { messageProjections: [], flush: async () => {} },
     workspaceRegistry: { archiveSession: async () => {} },

@@ -85,7 +85,7 @@ function makeLlmAndSessionMocks({ history = {}, responder } = {}) {
       return { agent: { model: { select() {} }, session: { id: sessionId, seq: lastSeq + 1 } } }
     },
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, maxMessages }) => {
+    events: async ({ address, beforeSeq, maxMessages }) => {
       const all = (history[address.sessionId] ?? []).filter(record => beforeSeq === undefined || record.event.seq < beforeSeq)
       const records = maxMessages === undefined ? all : all.slice(-maxMessages)
       return { records, hasMore: records.length < all.length }

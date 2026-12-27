@@ -225,8 +225,8 @@ test('bare HTTP 413 / byte-payload errors never poison learned token-window ceil
     }
     installParts(rt)
     const fireRequestError = async (failure) => {
-      const reqErrListeners = ctx.listeners.get('agent/request-error') ?? []
-      const payload = { agent, failure }
+      const reqErrListeners = ctx.listeners.get('agent/request-finish') ?? []
+      const payload = { agent, reason: { kind: 'error', failure } }
       const dispatch = i => (i < reqErrListeners.length ? reqErrListeners[i](payload, () => dispatch(i + 1)) : Promise.resolve(undefined))
       await dispatch(0)
     }
@@ -453,10 +453,10 @@ test('parts.js agent/request-error learns overflow ceiling on CONTEXT_WINDOW_EXC
   assert.equal(before.window, 1_000_000)
 
   // Trigger CONTEXT_WINDOW_EXCEEDED reporting 32,768 limit.
-  const reqErrListeners = ctx.listeners.get('agent/request-error') ?? []
+  const reqErrListeners = ctx.listeners.get('agent/request-finish') ?? []
   const payload = {
     agent,
-    failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: "This model's maximum context length is 32768 tokens." },
+    reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: "This model's maximum context length is 32768 tokens." } },
   }
   const dispatch = i => (i < reqErrListeners.length ? reqErrListeners[i](payload, () => dispatch(i + 1)) : Promise.resolve(undefined))
   await dispatch(0)
@@ -608,8 +608,8 @@ test('real DSH pi-ai adapter HTTP 413 (mapped to CONTEXT_WINDOW_EXCEEDED) and by
       roomProgress: new Map(),
     }
     installParts(rt)
-    const reqErrListeners = ctx.listeners.get('agent/request-error') ?? []
-    const payload = { agent, failure }
+    const reqErrListeners = ctx.listeners.get('agent/request-finish') ?? []
+    const payload = { agent, reason: { kind: 'error', failure } }
     const dispatch = i => (i < reqErrListeners.length ? reqErrListeners[i](payload, () => dispatch(i + 1)) : Promise.resolve(undefined))
     await dispatch(0)
 
@@ -742,10 +742,10 @@ test('stale in-flight request from old endpoint is discarded after provider swit
   for (const fn of ctx.listeners.get('settings/document-updated') ?? []) fn('llm-pi-ai', revision)
 
   // 3) Late overflow error from the old endpoint arrives on agent/request-error.
-  const reqErrListeners = ctx.listeners.get('agent/request-error') ?? []
+  const reqErrListeners = ctx.listeners.get('agent/request-finish') ?? []
   const payload = {
     agent,
-    failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: "This model's maximum context length is 32768 tokens." },
+    reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: "This model's maximum context length is 32768 tokens." } },
   }
   const dispatchErr = i => (i < reqErrListeners.length ? reqErrListeners[i](payload, () => dispatchErr(i + 1)) : Promise.resolve(undefined))
   await dispatchErr(0)
@@ -1350,10 +1350,10 @@ test('local CLI overflow never learns a DSH-log heuristic ceiling and keeps cli-
   installParts(rt)
 
   // 1) Numberless overflow on local CLI session with 30k DSH log tokens must NOT learn a 27k route ceiling.
-  const reqErrListeners = ctx.listeners.get('agent/request-error') ?? []
+  const reqErrListeners = ctx.listeners.get('agent/request-finish') ?? []
   const payload = {
     agent: agent1,
-    failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'prompt is too long' },
+    reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'prompt is too long' } },
   }
   const dispatch = i => (i < reqErrListeners.length ? reqErrListeners[i](payload, () => dispatch(i + 1)) : Promise.resolve(undefined))
   await dispatch(0)

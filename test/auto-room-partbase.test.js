@@ -139,7 +139,7 @@ async function bootBot(t, { provider, model, contextWindow, defaultMaxTokens, on
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     create: async ({ cwd }) => {
       const id = `part-${++partCounter}`
       const created = await agents.create({

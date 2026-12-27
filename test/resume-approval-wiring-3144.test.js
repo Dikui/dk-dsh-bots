@@ -23,7 +23,7 @@ function host(t, { home }) {
     },
     effect: (fn) => { disposers.push(fn()) },
     get: () => undefined,
-    sessionController: { page: async () => ({ records: [], hasMore: false }) },
+    sessionController: { events: async () => ({ records: [], hasMore: false }) },
     sessions: { flush: async () => {} },
   }
   const bot = { id: 'dm-appr', name: 'ApprovalBot', sessionId: 'dm-appr', permission: 'ask' }

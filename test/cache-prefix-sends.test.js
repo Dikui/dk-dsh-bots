@@ -113,7 +113,7 @@ test('the session release and deletion hooks drop everything for permanent remov
   noteSentRequest('sends-hook-alive', request('p', 'm', 2), { now: 1_000 })
   assert.ok(releaseListeners.length >= 1, 'usage subscribes to the session release hook')
   for (const listener of releaseListeners) listener('sends-hook-archived', { reason: 'archived' })
-  ctx.emit('session-manager/session-deleted', { sessionId: 'sends-hook-deleted' })
+  ctx.emit('workspace/session-deleted', { sessionIds: ['sends-hook-deleted'] })
   const after = sentRequestFootprint()
   assert.equal(after.sends - before.sends, 1, 'only the live session keeps its send')
   assert.equal(after.bytes - before.bytes, ENTRY_BYTES + SEND_BYTES(2))
@@ -170,8 +170,7 @@ test('a recoverable unload clears only pending sends and keeps the answered base
   assert.equal(sentRequestFootprint().sends - before.sends, 0)
   // The same paths drop nothing of other sessions, and the baseline-only entry
   // leaves whole on a permanent deletion.
-  ctx.emit('session-manager/session-deleted', { sessionId: 'sends-unload-idle' })
-  ctx.emit('session-manager/session-deleted', { sessionId: 'sends-unload-dsh' })
+  ctx.emit('workspace/session-deleted', { sessionIds: ['sends-unload-idle', 'sends-unload-dsh'] })
   assert.deepEqual(sentRequestFootprint(), before)
 })
 

@@ -1,20 +1,13 @@
-// Safe Cordis service member access across DSH versions.
+// Safe Cordis service member access for DSH 0.4 / Cordis 4.3.
 //
-// A Cordis `Service` instance is wrapped in a traceable proxy whose `get` trap redirects
-// `service.<prop>` to the associated service whenever its key is registered in
-// `ctx.reflect.props`. Reading `ctx.get('uiSession')?.sessionStatus` therefore throws
-// `cannot get property "uiSession.sessionStatus" without inject` on DSH hosts where
-// `uiSession.sessionStatus` is its own dotted service, even though `ctx.get('uiSession')`
-// itself bypasses inject. Conversely, declaring `uiSession.sessionStatus` in top-level
-// `inject` would prevent `ds-bot` from activating on DSH hosts where `sessionStatus` is a
-// plain property on `uiSession` (such as 0.2.2-rc.5).
+// Cordis 4.3 normalizes dotted service names to colon keys in `reflect.props`.
 
 const EMPTY_SESSION_STATUS = new Map()
 
 export function hasContextProperty(ctx, name) {
   const props = ctx?.reflect?.props
   // DSH 0.4 accepts dotted keys in inject/get, but reflect.props stores colon keys only.
-  return Boolean(props && (Object.hasOwn(props, name) || Object.hasOwn(props, name.replaceAll('.', ':'))))
+  return Boolean(props && Object.hasOwn(props, name.replaceAll('.', ':')))
 }
 
 export function readServiceMember(ctx, serviceName, propName) {
@@ -34,60 +27,42 @@ export function callServiceMethod(ctx, serviceName, methodName, ...args) {
   return typeof service?.[methodName] === 'function' ? service[methodName](...args) : undefined
 }
 
-// Reactive `HostObservable` bridge for `uiSession.sessionStatus`.
-// Reading `ctx.uiSession` directly enforces the top-level `uiSession` inject declaration.
-// Supports both DSH layouts: a plain `uiSession.sessionStatus` property (0.2.2-rc.5) and a
-// split dotted Cordis service `'uiSession.sessionStatus'` (0.2.3-alpha.2+), subscribing to
-// the dotted service through a child `ctx.inject` fiber so hosts without it never block.
+// Reactive `HostObservable` bridge for DSH 0.4's split `uiSession:sessionStatus`
+// service, subscribed through a child `ctx.inject` fiber so late arrival and
+// reloads never block plugin activation.
 export function createSessionStatusSource(ctx) {
-  const uiSession = ctx.uiSession
   const listeners = new Set()
   let disposed = false
   let active = null
   let unsubActive = null
-  let dottedSource = null
-  let fallbackSource = null
 
   const emit = () => {
     if (disposed) return
     for (const listener of Array.from(listeners)) listener()
   }
 
-  const rebind = () => {
+  const bind = (next) => {
     if (disposed) return
-    const next = dottedSource ?? fallbackSource ?? null
-    if (next === active) return
+    const normalized = next && typeof next.getSnapshot === 'function' ? next : null
+    if (normalized === active) return
     unsubActive?.()
     unsubActive = null
-    active = next
+    active = normalized
     if (active && typeof active.subscribe === 'function') {
       unsubActive = active.subscribe(emit)
     }
     emit()
   }
 
-  const dottedFiber = typeof ctx.inject === 'function'
-    ? ctx.inject(['uiSession.sessionStatus'], (scope) => {
+  const fiber = typeof ctx.inject === 'function'
+    ? ctx.inject(['uiSession:sessionStatus'], (scope) => {
       scope.effect(() => {
         if (disposed) return () => {}
-        const status = scope['uiSession.sessionStatus']
-        dottedSource = status && typeof status.getSnapshot === 'function' ? status : null
-        rebind()
-        return () => {
-          dottedSource = null
-          rebind()
-        }
-      }, 'ds-bot: uiSession.sessionStatus')
+        bind(scope['uiSession:sessionStatus'])
+        return () => { bind(null) }
+      }, 'ds-bot: uiSession:sessionStatus')
     })
     : null
-
-  if (!hasContextProperty(ctx, 'uiSession.sessionStatus')) {
-    const direct = uiSession?.sessionStatus
-    if (direct && typeof direct.getSnapshot === 'function') {
-      fallbackSource = direct
-      rebind()
-    }
-  }
 
   return {
     source: {
@@ -104,10 +79,8 @@ export function createSessionStatusSource(ctx) {
       unsubActive?.()
       unsubActive = null
       active = null
-      dottedSource = null
-      fallbackSource = null
       listeners.clear()
-      dottedFiber?.dispose?.()
+      fiber?.dispose?.()
     },
   }
 }

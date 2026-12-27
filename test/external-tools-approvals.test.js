@@ -998,7 +998,7 @@ test('desktop main chat read_own_chat inspects own root external threads read-on
   ])
   ctx.sessionController = {
     ...(ctx.sessionController ?? {}),
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 100 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 100 }) => {
       const all = sessions.get(address.sessionId) ?? []
       const upper = throughSeq === undefined ? all : all.filter(r => r.event.seq <= throughSeq)
       const filtered = beforeSeq === undefined ? upper : upper.filter(r => r.event.seq < beforeSeq)

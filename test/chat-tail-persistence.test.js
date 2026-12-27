@@ -103,7 +103,7 @@ function makeHost({ home, bots, history, readOnly = false, failPage = false, pro
     }
   }
   ctx.sessionController = {
-    async page(args) {
+    async events(args) {
       pageCalls += 1
       if (shouldFailPage) throw new Error('transient read error')
       if (pageImpl) return pageImpl(args, pageCalls)

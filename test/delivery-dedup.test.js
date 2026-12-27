@@ -7,7 +7,7 @@ import { setTimeout as realDelay } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createRuntime } from '../index.js'
 import { openCoordinationDb } from '../src/host/coordination-db.js'
 import { answerSender } from '../src/host/turns.js'
@@ -113,7 +113,7 @@ async function createLoopRig(t, seed = baseSeed()) {
     const bot = seed.bots[id]
     const sessions = [bot.sessionId, ...(bot.openParts ?? []).map(part => part.sessionId)]
     for (const sessionId of sessions) {
-      agents.set(sessionId, await root.agentLoop.create(SessionId(sessionId), { provider: 'dedup-test', model: 'test' }))
+      agents.set(sessionId, await createTestAgent(root, SessionId(sessionId), { provider: 'dedup-test', model: 'test' }))
     }
   }
 
@@ -129,7 +129,7 @@ async function createLoopRig(t, seed = baseSeed()) {
         resolveAgent: async sessionId => ({ agent: agents.get(sessionId) }),
         create: async () => ({ sessionId: 's-unused' }),
         selectModel: async () => {},
-        page: async ({ address }) => {
+        events: async ({ address }) => {
           const sid = address?.sessionId ?? address?.childSessionId
           const events = agents.get(sid)?.session.snapshotEvents() ?? []
           return { records: events.map((event, idx) => ({ event: { seq: idx + 1, ...event } })), hasMore: false }
@@ -221,7 +221,7 @@ async function createRestartHost(t, home, logs, services, { pageOverride, agentS
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: pageOverride ?? (async function ({ address }) {
+      events: pageOverride ?? (async function ({ address }) {
         const sid = address?.sessionId ?? address?.childSessionId
         const records = (logs.get(sid) ?? []).map((event, idx) => ({ event: { seq: idx + 1, ...event } }))
         return { records, hasMore: false }

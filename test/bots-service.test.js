@@ -76,7 +76,7 @@ test('bots-service provides dkBots Cordis service, strips sensitive fields, and 
       },
       on: () => () => {},
       sessionController: {
-        page: async () => ({ hasMore: false, records: [{ event: { seq: 5, type: 'assistant/message' } }] }),
+        events: async () => ({ hasMore: false, records: [{ event: { seq: 5, type: 'assistant/message' } }] }),
       },
       effect: (fn) => { cleanups.push(fn()) },
       logger: { info: () => {}, warn: () => {} },
@@ -142,7 +142,7 @@ function createPagedFakeRt(partSpecs, { errorBySession = {} } = {}) {
     ctx: {
       on: () => () => {},
       sessionController: {
-        page: async ({ address, throughSeq, beforeSeq, maxMessages = 100 }) => {
+        events: async ({ address, throughSeq, beforeSeq, maxMessages = 100 }) => {
           const err = errorBySession[address.sessionId]
           if (err) throw err
           const all = eventsBySession.get(address.sessionId) ?? []
@@ -1084,7 +1084,7 @@ test('listMessagesAfter passes externalView and real displayItems projects exter
     ctx: {
       on: () => () => {},
       sessionController: {
-        page: async () => ({
+        events: async () => ({
           hasMore: false,
           records: [
             { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
@@ -1219,7 +1219,7 @@ test('listMessagesAfter passes externalView and real displayItems projects exter
     ctx: {
       on: () => () => {},
       sessionController: {
-        page: async () => ({
+        events: async () => ({
           hasMore: false,
           records: [
             { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },

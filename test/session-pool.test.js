@@ -242,7 +242,7 @@ async function createRealDshHost(t, {
     return origCommandsFork.apply(this, args)
   }
 
-  const workspace = await root.workspaceRegistry.resolveByPath(teamDir) ?? await root.workspaceRegistry.create(teamDir, 'DS Bot')
+  const workspace = (await root.workspaceRegistry.findByMainDirectory(teamDir))[0] ?? await root.workspaceRegistry.create(teamDir, 'DS Bot')
   await beforeMount?.(root)
 
   const mountPlugin = async (opts = {}) => {
@@ -522,7 +522,7 @@ test('real DSH SessionController: workspace/session-archived yields outside regi
   assert.deepEqual(events.slice(removedIdx), [{ type: 'removed', id: sid }], 'archived unload does NOT re-emit api-session/added after api-session/removed')
 })
 
-test('real DSH SessionPool: workspace/session-stop { sessionIds } releases every owned Session while the 0.3 { sessionId } shape is ignored', { timeout: 45_000 }, async (t) => {
+test('real DSH SessionPool: workspace/session-stop { sessionIds } releases every owned Session', { timeout: 45_000 }, async (t) => {
   const { root, rt, teamDir } = await createRealDshHost(t, {
     idleUnloadMs: 60_000,
     beforeMount: host => host.provide('schedule', { catalog: async () => [], list: async () => [] }),
@@ -536,13 +536,6 @@ test('real DSH SessionPool: workspace/session-stop { sessionIds } releases every
     SETTLE_MS,
     'both managed Sessions live and owned',
   )
-  // DSH 0.3 archives with stopActivity deliver this legacy single-id shape. It must
-  // stay untouched so an archive does not dispose a current Session before revival.
-  await root.parallel('workspace/session-stop', { sessionId: first })
-  await delay(25)
-  assert.ok(root.agents.get(first), 'legacy stop shape does not release a live owned Agent')
-  assert.ok(rt.sessionPoolStats().ownedIds.includes(first))
-
   await root.parallel('workspace/session-stop', {
     sessionIds: [first, second, first, '', null, 'not-owned'],
   })
@@ -875,7 +868,7 @@ test('real DSH SessionController: idle unload restores cold SessionSummary via a
   assert.deepEqual(evictedChild.evicted, [forked.sessionId], 'forked child unloads cleanly')
 
   // Even a legacy source attached to a native project cannot pass membership to a fork.
-  const ws = await root.workspaceRegistry.resolveByPath(rt.teamFolder()) ?? await root.workspaceRegistry.create(rt.teamFolder(), 'Legacy Native')
+  const ws = (await root.workspaceRegistry.findByMainDirectory(rt.teamFolder()))[0] ?? await root.workspaceRegistry.create(rt.teamFolder(), 'Legacy Native')
   assert.ok(ws)
   assert.ok(!ws.sessionIds.includes(sid))
   assert.ok(!ws.sessionIds.includes(forked.sessionId))
@@ -1982,4 +1975,58 @@ test('real DSH SessionController: in-place hot reload normalizes surviving legac
   } finally {
     reloaded.rt.readOnly = origReadOnly
   }
+})
+
+test('forkManagedSession caps cold fork boundary at persistedEventCount when observeSession adds virtual turn/end', async (t) => {
+  const host1 = await createRealDshHost(t, { idleUnloadMs: 60_000 })
+  await host1.rt.load()
+  const created = await host1.rt.createManagedSession({ cwd: host1.teamDir })
+  const sid = created.sessionId
+  await sendUser(host1.rt, sid, 'completed turn one')
+  await settle(
+    () => {
+      const a = host1.root.agents.get(sid)
+      return a?.status === 'idle' && a.session.snapshotEvents().some(ev => ev.type === 'turn/end')
+    },
+    10_000,
+    'turn 1 did not complete before simulated crash',
+  )
+  const liveAgent = host1.root.agents.get(sid)
+  const storedTurnEnd = liveAgent.session.snapshotEvents().findLast(ev => ev.type === 'turn/end')
+  assert.ok(storedTurnEnd !== undefined)
+  // Persist an unclosed Turn 2 directly into the log so a cold observeSession appends
+  // an in-memory virtual turn/end closer past persistedEventCount.
+  liveAgent.session.append('turn/start', { turn: (storedTurnEnd.data?.turn ?? 1) + 1 })
+  await host1.root.sessions.flush(liveAgent.session)
+  await host1.root.fiber.dispose()
+
+  const host2 = await createRealDshHost(t, {
+    idleUnloadMs: 60_000,
+    existingHome: host1.home,
+    existingRootDir: host1.baseDir,
+  })
+  await host2.rt.load()
+  const coldObs = await host2.root.sessionQuery.observeSession(sid)
+  let virtualCloserSeq
+  try {
+    assert.ok(Number.isInteger(coldObs.persistedEventCount), 'DSH 0.4 must report persistedEventCount')
+    assert.ok(coldObs.events.length > coldObs.persistedEventCount, 'cold observation must include virtual closer')
+    const lastEv = coldObs.events.at(-1)
+    assert.equal(lastEv?.type, 'turn/end')
+    assert.ok(lastEv.seq >= coldObs.persistedEventCount)
+    virtualCloserSeq = lastEv.seq
+  } finally {
+    coldObs[Symbol.dispose]?.()
+  }
+
+  const forked = await host2.rt.forkManagedSession({ sessionId: sid })
+  assert.ok(typeof forked.sessionId === 'string' && forked.sessionId !== '')
+  const child = host2.root.agents.get(forked.sessionId)
+  assert.ok(child !== undefined)
+  assert.equal(child.session.inheritedEventCount, storedTurnEnd.seq + 1)
+
+  await assert.rejects(
+    () => host2.rt.forkManagedSession({ sessionId: sid, atSeq: virtualCloserSeq }),
+    err => err?.code === 'session/fork-unavailable',
+  )
 })

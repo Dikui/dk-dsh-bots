@@ -153,3 +153,35 @@ test('#3959: clearLostUserPrompt and dismissBlocked drop lost prompts cleanly an
   await waitAgentIdle(host, chief.sessionId)
   assert.equal(seenFollowups.includes(imReq), false, 'im: prompt must never be replayed by resumeBot')
 })
+
+test('DSH 0.4 pre-step generic Error stops without infinite wakeFailedTurnInbox retry loop', async (t) => {
+  const host = await createRealDshWebHost(t)
+  const chief = await chiefOf(host)
+
+  let preStepCalls = 0
+  const reqId = `req-prestep-generic-${randomUUID()}`
+  const off = host.root.on('agent/pre-step', async (payload, next) => {
+    if (payload.messages?.some(msg => msg?.source?.rpcId === reqId)) {
+      preStepCalls += 1
+      throw new Error('SQLite disk I/O error')
+    }
+    return next()
+  })
+  t.after(off)
+
+  const res = await host.postBot('send', {
+    sessionId: chief.id,
+    requestId: reqId,
+    text: 'Generic pre-step failure must not spin',
+  })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.ok, true)
+  await waitAgentIdle(host, chief.sessionId)
+  await delay(150)
+
+  assert.equal(preStepCalls, 1, 'wakeFailedTurnInbox must not retry a turn that failed before opening any step')
+  const agent = host.root.get('agents')?.get(chief.sessionId)
+  assert.equal(agent.inbox.nextTurn.some(msg => msg?.source?.rpcId === reqId), true, 'prompt stays safely pending in next-turn')
+  const inspected = await host.rt.inspectBurnedPrompt(chief.sessionId, reqId)
+  assert.deepEqual(inspected, { burned: false }, 'pending returned prompt must not be classified as burned')
+})

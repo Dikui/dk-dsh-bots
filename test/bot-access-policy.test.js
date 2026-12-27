@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createRuntime } from '../index.js'
 import {
   DEFAULT_NEW_BOT_DSH_TOOLS,
@@ -601,9 +601,9 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     },
   }
 
-  const stdAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'policy-test', model: 'test' })
-  const taskAgent = await root.agentLoop.create(SessionId('std-task'), { provider: 'policy-test', model: 'test' })
-  const relayAgent = await root.agentLoop.create(SessionId('r1-relay'), { provider: 'policy-test', model: 'test' })
+  const stdAgent = await createTestAgent(root, SessionId('std-s'), { provider: 'policy-test', model: 'test' })
+  const taskAgent = await createTestAgent(root, SessionId('std-task'), { provider: 'policy-test', model: 'test' })
+  const relayAgent = await createTestAgent(root, SessionId('r1-relay'), { provider: 'policy-test', model: 'test' })
 
   // Register agent-scoped disallowed tools directly on agent.ctx.tools (bypassing tools.restrict).
   stdAgent.ctx.tools.register(makeTool('agent_direct_secret'))
@@ -1195,7 +1195,7 @@ test('plugin_manager enforces direct local human approval on Full-access Bot ses
     root.on('tools/execute', fn)
   }
 
-  const stdAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'test', model: 'test' })
+  const stdAgent = await createTestAgent(root, SessionId('std-s'), { provider: 'test', model: 'test' })
   for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
     await fn({ agent: stdAgent })
   }

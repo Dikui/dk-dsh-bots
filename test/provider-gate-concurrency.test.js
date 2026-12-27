@@ -517,7 +517,7 @@ test('repeated restart interruption breaks infinite auto-resume loop for foregro
     effect: () => {},
     get: () => undefined,
     sessionController: {
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessions: { flush: async () => {} },
   }

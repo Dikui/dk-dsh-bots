@@ -158,8 +158,6 @@ export function install(rt) {
     idleUnloadedSessions.delete(sessionId)
     releaseSentRequests(sessionId)
   }
-  // 0.3: session-manager/session-deleted { sessionId }. 0.4: workspace/session-deleted { sessionIds }.
-  ctx.on?.('session-manager/session-deleted', ({ sessionId } = {}) => sessionDeleted(sessionId))
   ctx.on?.('workspace/session-deleted', ({ sessionIds } = {}) => {
     if (Array.isArray(sessionIds)) for (const sessionId of sessionIds) sessionDeleted(sessionId)
   })

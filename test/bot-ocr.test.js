@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { createRuntime } from '../index.js'
@@ -98,7 +98,7 @@ test('read_document is mounted exclusively in Bot sessions via rt.teamTools and 
     'read_document must be registered in rt.teamTools',
   )
   assert.equal(
-    root.tools.registered('read_document', undefined),
+    root.tools.getRegistration('read_document', undefined),
     undefined,
     'read_document must never be registered on global ctx.tools',
   )
@@ -108,8 +108,8 @@ test('read_document is mounted exclusively in Bot sessions via rt.teamTools and 
     'dk-dsh-bots must not provide a global ocr service',
   )
 
-  const nativeAgent = await root.agentLoop.create(SessionId('native-session'), { provider: 'ocr-test', model: 'chat' })
-  const botAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'ocr-test', model: 'chat' })
+  const nativeAgent = await createTestAgent(root, SessionId('native-session'), { provider: 'ocr-test', model: 'chat' })
+  const botAgent = await createTestAgent(root, SessionId('std-s'), { provider: 'ocr-test', model: 'chat' })
   for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
     await fn({ agent: nativeAgent })
     await fn({ agent: botAgent })

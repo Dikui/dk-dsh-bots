@@ -358,9 +358,9 @@ export function toolNamesOf(ctx, agent) {
 // PTC-rooted host whose bulk list exposes only `run_code`), preserving per-Agent
 // scoping and restrictions (#2553). `tools.get(name, scope)` reads only the
 // entries of the scope's selected root (a PTC root: only `run_code`), while the
-// scope's registrations resolve through `registered(name, scope)` (#2624 P1).
+// scope's registrations resolve through `getRegistration(name, scope)` (#2624 P1).
 export function toolSchemasByName(ctx, agent, names) {
-  const lookup = (tools) => typeof tools?.registered === 'function' ? name => tools.registered(name, agent)
+  const lookup = (tools) => typeof tools?.getRegistration === 'function' ? name => tools.getRegistration(name, agent)
     : typeof tools?.get === 'function' ? name => tools.get(name, agent)
       : undefined
   const get = lookup(ctx?.tools) ?? lookup(agent?.ctx?.tools)
@@ -3751,13 +3751,13 @@ export function install(rt) {
   }
 
   const supportsDirectGlobalLookup = () => (
-    typeof ctx?.tools?.registered === 'function' || typeof ctx?.tools?.get === 'function'
+    typeof ctx?.tools?.getRegistration === 'function' || typeof ctx?.tools?.get === 'function'
   )
   const isDirectGlobalTool = (name) => {
     const tools = ctx?.tools
     if (!tools || typeof name !== 'string' || name === '') return false
-    if (typeof tools.registered === 'function') {
-      try { if (tools.registered(name, undefined) !== undefined) return true } catch { /* fall through */ }
+    if (typeof tools.getRegistration === 'function') {
+      try { if (tools.getRegistration(name, undefined) !== undefined) return true } catch { /* fall through */ }
     }
     if (typeof tools.get === 'function') {
       try { if (tools.get(name, undefined) !== undefined) return true } catch { /* fall through */ }

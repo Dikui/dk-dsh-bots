@@ -1,6 +1,6 @@
 {
   "name": "dk-dsh-bots",
-  "version": "0.0.123",
+  "version": "0.0.124",
   "description": "DK Bots — isolated DS Bot fork for DeepSeek Harness",
   "keywords": [
     "dsh-plugin",
@@ -61,29 +61,35 @@
     "precheck": "node scripts/ensure-harness.mjs"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "*",
-    "@deepseek-ai/dsh-fs-patch": "*",
-    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-ptc-runtime": "*",
-    "@deepseek-ai/dsh-sandbox": "*",
-    "@deepseek-ai/dsh-sandbox-policy": "*",
-    "@deepseek-ai/dsh-scope": "*",
-    "@deepseek-ai/dsh-skill": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-web": "*",
-    "@deepseek-ai/schemastery": "*",
-    "@deepseek-ai/dsh-llm-pi-ai": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-web": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-schedule": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-schedule": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-storage-domain": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-storage-json": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-registry-native": ">=0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-registry-ptc": ">=0.3.0-rc.2"
+    "@deepseek-ai/cordis": ">=4.3.0",
+    "@deepseek-ai/dsh-fs-patch": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-llm": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-ptc-runtime": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-sandbox": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-sandbox-policy": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-scope": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-skill": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-tools": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-web": ">=0.4.0-rc.1",
+    "@deepseek-ai/schemastery": ">=3.21.0",
+    "@deepseek-ai/dsh-llm-pi-ai": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-tool-web": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-schedule": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-tool-schedule": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-storage-domain": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-storage-json": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-tool-registry-native": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-tool-registry-ptc": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-agent": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-session": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-mcp-client": ">=0.4.0-rc.1",
+    "@deepseek-ai/dsh-app-boot": ">=0.4.0-rc.1"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-skill": { "optional": true },
+    "@deepseek-ai/dsh-skill": {
+      "optional": true
+    },
     "@deepseek-ai/dsh-fs-patch": {
       "optional": true
     },
@@ -139,6 +145,18 @@
       "optional": true
     },
     "@deepseek-ai/dsh-tool-registry-ptc": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-agent": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-mcp-client": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-app-boot": {
       "optional": true
     }
   },

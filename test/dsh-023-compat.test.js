@@ -38,7 +38,7 @@ test('resolveExecutionDefinition uses exec.definition on 0.2.3 without falling b
   const shadowedRoot023 = {
     getAll: () => [{ name: 'bash', from: 'root-shadow' }],
     get: () => ({ name: 'bash', from: 'root-shadow' }),
-    registered: (name) => (name === 'bash' ? directDef : undefined),
+    getRegistration: (name) => (name === 'bash' ? directDef : undefined),
   }
   assert.equal(resolveExecutionDefinition(shadowedRoot023, {
     name: 'bash',
@@ -52,7 +52,7 @@ test('resolveExecutionDefinition uses exec.definition on 0.2.3 without falling b
   const ptc023 = {
     getAll: () => [{ name: 'run_code' }],
     get: (name) => (name === 'run_code' ? { name: 'run_code' } : undefined),
-    registered: (name) => (name === 'bash' ? directDef : undefined),
+    getRegistration: (name) => (name === 'bash' ? directDef : undefined),
   }
   const parentExec = { name: 'run_code', callId: 'rc-1', rootCallId: 'rc-1' }
   assert.equal(resolveExecutionDefinition(ptc023, {
@@ -156,10 +156,10 @@ test('INVALID_TOOL_ARGUMENTS triggers single-tool retry hint and retries in asse
       llm: fakeLlm,
     },
   })
-  let reqErrorHandler
+  let reqFinishHandler
   const prevOn = ctx.on
   ctx.on = (event, fn, opts) => {
-    if (event === 'agent/request-error') reqErrorHandler = fn
+    if (event === 'agent/request-finish') reqFinishHandler = fn
     return prevOn.call(ctx, event, fn, opts)
   }
   const rt = {
@@ -170,12 +170,12 @@ test('INVALID_TOOL_ARGUMENTS triggers single-tool retry hint and retries in asse
   }
   installModels(rt)
   const signal = new AbortController().signal
-  const decided = await reqErrorHandler({
+  const decided = await reqFinishHandler({
     agent: { id: 'bot-1' },
     turn: 1,
     step: 1,
     signal,
-    failure: { code: 'INVALID_TOOL_ARGUMENTS', message: 'Invalid JSON arguments' },
+    reason: { kind: 'error', failure: { code: 'INVALID_TOOL_ARGUMENTS', message: 'Invalid JSON arguments' } },
     retryPolicy: { mode: 'normal', maxRetries: 2, retryableCodes: ['TRANSPORT'], initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 },
   }, async () => undefined)
   assert.deepEqual(decided, { kind: 'retry' })
@@ -250,7 +250,7 @@ test('lookupExecutableTool honors toolStep on DSH 0.2.3, vault_shell works on 0.
   const v023Direct = {
     getAll: () => [shellDef, readDef, shadowedDef, nonProgramDef],
     get: (name) => (name === nativeName ? shellDef : name === 'read' ? readDef : name === 'custom_non_program' ? nonProgramDef : undefined),
-    registered: (name) => (name === 'grep' ? shadowedDef : undefined),
+    getRegistration: (name) => (name === 'grep' ? shadowedDef : undefined),
   }
   // Direct call outside a model step (toolStep omitted) resolves live selected root.
   assert.equal(lookupExecutableTool(v023Direct, nativeName, { agent, callId: 'c1', rootCallId: 'c1' }), shellDef)

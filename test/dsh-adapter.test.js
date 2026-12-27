@@ -25,7 +25,6 @@ function makeFakeCtx({
   sessionEvents = new Map(),
   sessionErrors = new Map(),
   remoteAllowed = true,
-  nativeDeliveryStatus,
   admitPromptContent,
 } = {}) {
   const listeners = new Map()
@@ -44,9 +43,6 @@ function makeFakeCtx({
       if (!agent) return { error: { code: 'session/not-found', message: `missing ${sessionId}` } }
       return { agent }
     },
-  }
-  if (typeof nativeDeliveryStatus === 'function') {
-    sessionController.deliveryStatus = nativeDeliveryStatus
   }
 
   const ctx = {
@@ -250,46 +246,7 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     assert.equal(canceled.consumed, false)
   })
 
-  it('D2 native deliveryStatus uses flat { sessionId, ...query }, disposes observeSession, and propagates I/O errors', async () => {
-    const home = makeHome()
-    const seenReqs = []
-    const ctxNative = makeFakeCtx({
-      sessionEvents: new Map([['sess-valid-b1', []]]),
-      nativeDeliveryStatus: async (req) => {
-        seenReqs.push(req)
-        if (req.sessionId === 'sess-native') {
-          return { status: 'completed', consumed: true, toolCalls: 0, interruptedTools: [] }
-        }
-        return { status: 'not_found', consumed: false, toolCalls: 0, interruptedTools: [] }
-      },
-    })
-    const rtNative = { ctx: ctxNative, home, readOnly: () => undefined, warn: () => {} }
-    installCoordDb(rtNative)
-    installAdapter(rtNative)
-
-    const res = await rtNative.queryDeliveryStatus('sess-native', { idempotencyKey: 'k1' })
-    assert.equal(res.status, 'completed')
-    assert.deepEqual(seenReqs[0], { sessionId: 'sess-native', idempotencyKey: 'k1' })
-
-    // Native D2 returning `not_found` for a valid indexed session on disk (B1) stays `not_found` (and disposes probe lease).
-    const validDir = join(home, 'sessions', 'cwd1', 'sess-valid-b1')
-    mkdirSync(validDir, { recursive: true })
-    writeFileSync(join(validDir, 'session.v4.jsonl'), '{"type":"header"}\n', 'utf8')
-    const b1Res = await rtNative.queryDeliveryStatus('sess-valid-b1', { idempotencyKey: 'unsent' })
-    assert.equal(b1Res.status, 'not_found')
-    assert.deepEqual(ctxNative.disposedObservations, ['sess-valid-b1'])
-
-    // Native D2 returning `not_found` when persisted file exists on disk but observeSession throws not-found (B6a corrupt header) -> fails closed!
-    const corruptDir = join(home, 'sessions', 'cwd1', 'sess-native-corrupt')
-    mkdirSync(corruptDir, { recursive: true })
-    writeFileSync(join(corruptDir, 'session.v4.jsonl'), '{corrupt-header\n', 'utf8')
-    await assert.rejects(
-      () => rtNative.queryDeliveryStatus('sess-native-corrupt', { idempotencyKey: 'k-corrupt' }),
-      err => err.code === 'session/log_unreadable',
-    )
-    ctxNative.dispose()
-
-    // Fallback observeSession disposes lease and propagates non-not-found errors.
+  it('D2 observeSession disposes lease, distinguishes valid vs corrupt disk logs, and propagates I/O errors', async () => {
     const ctxFallback = makeFakeCtx({
       sessionEvents: new Map([['sess-ok', []]]),
       sessionErrors: new Map([['sess-io-err', Object.assign(new Error('EIO disk error'), { code: 'EIO' })]]),
@@ -301,6 +258,14 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     const okStatus = await rtFallback.queryDeliveryStatus('sess-ok', { idempotencyKey: 'missing' })
     assert.equal(okStatus.status, 'not_found')
     assert.deepEqual(ctxFallback.disposedObservations, ['sess-ok'])
+
+    // A valid indexed session on disk returning not_found stays not_found (B1) and disposes lease.
+    const validDir = join(rtFallback.home, 'sessions', 'cwd1', 'sess-ok')
+    mkdirSync(validDir, { recursive: true })
+    writeFileSync(join(validDir, 'session.v4.jsonl'), '{"type":"header"}\n', 'utf8')
+    const b1Res = await rtFallback.queryDeliveryStatus('sess-ok', { idempotencyKey: 'unsent' })
+    assert.equal(b1Res.status, 'not_found')
+    assert.deepEqual(ctxFallback.disposedObservations, ['sess-ok', 'sess-ok'])
 
     const notFoundStatus = await rtFallback.queryDeliveryStatus('sess-absent', { idempotencyKey: 'missing' })
     assert.equal(notFoundStatus.status, 'not_found')
@@ -381,8 +346,12 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     if (process.platform !== 'win32') {
       chmodSync(blocked, 0)
       try {
-        const blockedResult = await errorProbe('blocked-session')
-        if (process.getuid?.() !== 0) assert.equal(blockedResult, false)
+        if (process.getuid?.() !== 0) {
+          await assert.rejects(
+            () => errorProbe('blocked-session'),
+            err => err?.code === 'EACCES' || err?.code === 'EPERM',
+          )
+        }
       } finally {
         chmodSync(blocked, 0o700)
       }
@@ -566,62 +535,6 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     })
     assert.equal(rt.coordDb.listInbox(work.workId, { unreadOnly: true }).length, 0)
     ctx.dispose()
-  })
-
-  it('D3 native session/before-prompt gate supports handled, redirect, and reject, while 0.2.2-rc.5 never wraps sessionController.prompt', async () => {
-    const home = makeHome()
-    let admittedCalled = false
-    const ctxNative = makeFakeCtx({
-      capabilities: { beforePrompt: true },
-      admitPromptContent: async content => {
-        admittedCalled = true
-        return [...content, { type: 'admitted' }]
-      },
-    })
-    const rtNative = { ctx: ctxNative, home, readOnly: () => undefined, warn: () => {} }
-    installCoordDb(rtNative)
-    installAdapter(rtNative)
-
-    rtNative.registerPromptGate(async ({ sessionId, admitContent }) => {
-      if (sessionId === 'sess-handled') {
-        const blocks = await admitContent()
-        assert.equal(blocks.at(-1).type, 'admitted')
-        return { kind: 'handled' }
-      }
-      if (sessionId === 'sess-redirect-ok') return { kind: 'redirect', sessionId: 'sess-allowed', mode: 'followup' }
-      if (sessionId === 'sess-reject') return { kind: 'reject', code: 'bot/stale', message: 'rejected' }
-      return { kind: 'pass' }
-    })
-
-    const r1 = await ctxNative.runHook('session/before-prompt', {
-      request: { sessionId: 'sess-handled', content: [{ type: 'text', text: 'hi' }] },
-      admitContent: async () => {
-        admittedCalled = true
-        return [{ type: 'text', text: 'hi' }, { type: 'admitted' }]
-      },
-    }, async () => ({ kind: 'pass' }))
-    assert.deepEqual(r1, { kind: 'handled' })
-    assert.equal(admittedCalled, true)
-
-    const r2 = await ctxNative.runHook('session/before-prompt', {
-      request: { sessionId: 'sess-redirect-ok', content: [] },
-    }, async () => ({ kind: 'pass' }))
-    assert.deepEqual(r2, { kind: 'redirect', sessionId: 'sess-allowed', mode: 'followup' })
-
-    const r3 = await ctxNative.runHook('session/before-prompt', {
-      request: { sessionId: 'sess-reject', content: [] },
-    }, async () => ({ kind: 'pass' }))
-    assert.equal(r3.kind, 'reject')
-    ctxNative.dispose()
-
-    // Official 0.2.2-rc.5 (beforePrompt: false): never monkey-patches sessionController.prompt.
-    const ctxFallback = makeFakeCtx({ capabilities: { beforePrompt: false } })
-    const originalPrompt = ctxFallback.sessionController.prompt
-    const rtFallback = { ctx: ctxFallback, home, readOnly: () => undefined, warn: () => {} }
-    installCoordDb(rtFallback)
-    installAdapter(rtFallback)
-    assert.equal(ctxFallback.sessionController.prompt, originalPrompt)
-    ctxFallback.dispose()
   })
 
   it('D4 fallback yieldToolTurn concludes turn and breaks step > 1 cleanly with enter []', async () => {
@@ -917,7 +830,7 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
       ]],
     ])
     const ctx = makeFakeCtx({ sessionEvents: history })
-    ctx.sessionController.page = async () => ({ records: [], hasMore: false })
+    ctx.sessionController.events = async () => ({ records: [], hasMore: false })
     const bots = Object.fromEntries(['chat', 'stopped', 'uncertain'].map(id => [id, { id, sessionId: id }]))
     const rt = {
       ctx,
@@ -957,69 +870,8 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     ctx.dispose()
   })
 
-  it('B2a adoptLiveWork wakes parked queued delivery without duplicating and settles on turn/ended (native & fallback)', async () => {
-    // 1. Native D2 mode (`agent.send` with `idempotencyKey`)
-    {
-      const home = makeHome()
-      const fgAgent = makeFakeAgent('sess-fg-b2a')
-      const parkedAgent = makeFakeAgent('sess-b2a-native', { status: 'idle' })
-      const sentNative = []
-      parkedAgent.capabilities = { idempotency: true }
-      parkedAgent.send = (msg, target, wake, opts) => { sentNative.push({ msg, target, wake, opts }) }
-      parkedAgent.inbox.nextTurn.push({
-        id: 'm-parked-1',
-        content: [{ type: 'text', text: 'Parked native task' }],
-        source: { kind: SOURCE_KIND, idempotencyKey: 'dlv-b2a-native', coordWorkId: 'w-b2a-native' },
-      })
-      const ctx = makeFakeCtx({
-        capabilities: { idempotency: true },
-        agentsMap: new Map([
-          ['sess-fg-b2a', fgAgent],
-          ['sess-b2a-native', parkedAgent],
-        ]),
-        nativeDeliveryStatus: async () => ({ status: 'queued', consumed: false, messageId: 'm-parked-1', toolCalls: 0, interruptedTools: [] }),
-      })
-      const rt = {
-        ctx,
-        home,
-        state: { bots: { botA: { id: 'botA', name: 'Alpha', sessionId: 'sess-fg-b2a' } }, rooms: {}, works: {} },
-        load: async () => {},
-        readOnly: () => undefined,
-        warn: () => {},
-        chatOf: id => rt.state.bots[id]?.sessionId,
-        resolveAgent: async id => ctx.get('agents').get(id),
-      }
-      installCoordDb(rt)
-      installAdapter(rt)
-      installResume(rt)
-
-      const { work: parent } = rt.coordDb.ensureForegroundWork({ botId: 'botA', sessionId: 'sess-fg-b2a' })
-      const { work: childWork } = rt.coordDb.createWork({ workId: 'w-b2a-native', botId: 'botA', kind: 'task', parentWorkId: parent.workId, sessionId: 'sess-b2a-native' })
-      rt.coordDb.createCall({ parentWorkId: parent.workId, childWorkId: childWork.workId, callerBotId: 'botA', calleeBotId: 'botA', returnAddress: parent.logicalAddress, initialMessage: { bodyPreview: 'Parked native task' } })
-      const claim = rt.coordDb.claimReady({ workId: childWork.workId })
-      rt.coordDb.beginDeliveryAttempt({ workId: childWork.workId, claimToken: claim.claimToken, throughSeq: claim.claimedInboxSeq, sessionId: 'sess-b2a-native', idempotencyKey: 'dlv-b2a-native' })
-
-      await rt.adoptLiveWork()
-      assert.equal(await eventually(() => sentNative.length === 1), true, 'background adoption wakes the parked native delivery')
-
-      assert.equal(sentNative.length, 1)
-      assert.equal(sentNative[0].target, 'next-turn')
-      assert.equal(sentNative[0].wake, true)
-      assert.equal(sentNative[0].opts.idempotencyKey, 'dlv-b2a-native')
-      assert.equal(parkedAgent.followups.length, 0)
-
-      // Claim was re-registered so turn/ended settles child and wakes parent!
-      rt.notifyTurnLifecycle({ type: 'turn/user-message', sessionId: 'sess-b2a-native', turn: 1, source: sentNative[0].msg.source })
-      rt.notifyTurnLifecycle({ type: 'turn/ended', sessionId: 'sess-b2a-native', turn: 1, reasonKind: 'completed', text: 'B2a native done' })
-      await new Promise(resolve => setImmediate(resolve))
-      await rt.kickScheduler()
-      assert.equal(rt.coordDb.getWork(childWork.workId).status, 'done')
-      assert.equal(fgAgent.followups.length, 1)
-      assert.match(fgAgent.followups[0].msg.content[0].text, /B2a native done/)
-      ctx.dispose()
-    }
-
-    // 2. Fallback 0.2.2-rc.5 mode (removes parked inbox entry then re-enqueues once via followup)
+  it('B2a adoptLiveWork wakes parked queued delivery without duplicating and settles on turn/ended', async () => {
+    // Removes parked inbox entry then re-enqueues once via followup (DSH 0.4 path).
     {
       const home = makeHome()
       const fgAgent = makeFakeAgent('sess-fg-b2a-fb')
@@ -1841,7 +1693,7 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
             return { agent: agentsMap.get(sessionId) ?? makeFakeAgent(sessionId, { zeroWakeNote: true }) }
           },
           selectModel: async () => {},
-          page: async () => ({ records: [], hasMore: false }),
+          events: async () => ({ records: [], hasMore: false }),
         },
         sessionTitle: { rename: async () => {} },
         sessions: { flush: async () => {}, messageProjections: [], get: id => agentsMap.get(id)?.session },
@@ -2112,14 +1964,6 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     const releaseStatus = Promise.withResolvers()
     const ctx = makeFakeCtx({
       agentsMap: new Map([['sess-adopt-overwrite', agent]]),
-      nativeDeliveryStatus: async ({ idempotencyKey }) => {
-        if (idempotencyKey === 'dk-old-overwrite') {
-          statusEntered.resolve()
-          await releaseStatus.promise
-          return { status: 'queued', consumed: false, toolCalls: 0, interruptedTools: [] }
-        }
-        return { status: 'not_found', consumed: false, toolCalls: 0, interruptedTools: [] }
-      },
     })
     const rt = {
       ctx,
@@ -2132,6 +1976,14 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     }
     installCoordDb(rt)
     installAdapter(rt)
+    rt.queryDeliveryStatus = async (_sessionId, { idempotencyKey } = {}) => {
+      if (idempotencyKey === 'dk-old-overwrite') {
+        statusEntered.resolve()
+        await releaseStatus.promise
+        return { status: 'queued', consumed: false, toolCalls: 0, interruptedTools: [] }
+      }
+      return { status: 'not_found', consumed: false, toolCalls: 0, interruptedTools: [] }
+    }
 
     rt.coordDb.createWork({ workId: 'w-old-overwrite', botId: 'botA', kind: 'task', sessionId: 'sess-adopt-overwrite' })
     rt.coordDb.receiveMessage({ workId: 'w-old-overwrite', kind: 'request', bodyPreview: 'old', payload: { role: 'request', text: 'old' }, wake: true })
@@ -2177,13 +2029,6 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     const releaseStatus = Promise.withResolvers()
     const ctx = makeFakeCtx({
       agentsMap: new Map([['sess-healthy-startup-kick', healthyAgent]]),
-      nativeDeliveryStatus: async ({ sessionId }) => {
-        if (sessionId === 'sess-stuck-bind-test') {
-          stuckStatusEntered.resolve()
-          await releaseStatus.promise
-        }
-        return { status: 'not_found', consumed: false, toolCalls: 0, interruptedTools: [] }
-      },
     })
     const rt = {
       ctx,
@@ -2198,6 +2043,13 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     }
     installCoordDb(rt)
     installAdapter(rt)
+    rt.queryDeliveryStatus = async (sessionId) => {
+      if (sessionId === 'sess-stuck-bind-test') {
+        stuckStatusEntered.resolve()
+        await releaseStatus.promise
+      }
+      return { status: 'not_found', consumed: false, toolCalls: 0, interruptedTools: [] }
+    }
     installResume(rt)
     rt.settleRoomBatches = async () => {}
     rt.reconcileApiRuns = async () => {}
@@ -2243,13 +2095,6 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     const stuckStatusEntered = Promise.withResolvers()
     const ctx = makeFakeCtx({
       agentsMap: new Map([['sess-healthy', healthyAgent]]),
-      nativeDeliveryStatus: async ({ sessionId }) => {
-        if (sessionId === 'sess-stuck') {
-          stuckStatusEntered.resolve()
-          return new Promise(() => {})
-        }
-        return { status: 'not_found', consumed: false, toolCalls: 0, interruptedTools: [] }
-      },
     })
     const rt = {
       ctx,
@@ -2263,6 +2108,13 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     }
     installCoordDb(rt)
     installAdapter(rt)
+    rt.queryDeliveryStatus = async (sessionId) => {
+      if (sessionId === 'sess-stuck') {
+        stuckStatusEntered.resolve()
+        return new Promise(() => {})
+      }
+      return { status: 'not_found', consumed: false, toolCalls: 0, interruptedTools: [] }
+    }
     installResume(rt)
     let settledRoomBatches = false
     rt.settleRoomBatches = async () => {
@@ -2289,6 +2141,89 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     assert.equal(settledRoomBatches, true, 'post-delivery startup settlement runs after interrupted-delivery reconciliation completes')
     assert.equal(rt.coordDb.getWork('w-stuck-startup').status, 'needs_verification', 'the hung first query is bounded and isolated')
     ctx.dispose()
+  })
+
+  it('readSessionEvidence classifies corrupt not-found logs, EACCES probe failures, and virtual closers on preferPersisted', async (t) => {
+    const home = makeHome()
+    const sessionsDir = join(home, 'sessions')
+    mkdirSync(sessionsDir, { recursive: true })
+    const corruptDir = join(sessionsDir, 'cwd-1', 'sess-ev-corrupt')
+    mkdirSync(corruptDir, { recursive: true })
+    writeFileSync(join(corruptDir, 'session.v4.jsonl'), '{corrupt-header\n', 'utf8')
+
+    const obsMap = new Map()
+    const errMap = new Map([
+      ['sess-ev-corrupt', Object.assign(new Error('not found'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' })],
+      ['sess-ev-eacces', Object.assign(new Error('not found'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' })],
+    ])
+    obsMap.set('sess-ev-prepared', {
+      source: 'prepared',
+      persistedEventCount: 3,
+      events: [
+        { seq: 0, type: 'turn/start', data: { turn: 1 } },
+        { seq: 1, type: 'user/message', data: { role: 'user', content: [] } },
+        { seq: 2, type: 'turn/start', data: { turn: 2 } },
+        { seq: 3, type: 'turn/end', data: { turn: 2, reason: { kind: 'interrupted' } } },
+      ],
+      [Symbol.dispose]() {},
+    })
+
+    const ctx = {
+      ...makeFakeCtx({ sessionErrors: errMap }),
+      get(service) {
+        if (service === 'agents') return { get: () => undefined, list: () => [] }
+        if (service === 'sessionPersistence') return { root: sessionsDir }
+        if (service === 'sessionQuery') {
+          return {
+            async observeSession(sessionId) {
+              if (errMap.has(sessionId)) throw errMap.get(sessionId)
+              if (obsMap.has(sessionId)) return obsMap.get(sessionId)
+              throw Object.assign(new Error('missing'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' })
+            },
+          }
+        }
+        return undefined
+      },
+    }
+    const rt = {
+      ctx,
+      home,
+      state: { bots: {}, rooms: {}, works: {} },
+      load: async () => {},
+      readOnly: () => undefined,
+      warn: () => {},
+    }
+    installCoordDb(rt)
+    installAdapter(rt)
+    t.after(() => ctx.dispose())
+
+    const corrupt = await rt.readSessionEvidence('sess-ev-corrupt')
+    assert.equal(corrupt.status, 'error')
+    assert.equal(corrupt.error?.code, 'session/log_unreadable')
+
+    const persistedOnly = await rt.readSessionEvidence('sess-ev-prepared', undefined, { preferPersisted: true })
+    assert.equal(persistedOnly.status, 'ok')
+    assert.equal(persistedOnly.persisted, true)
+    assert.equal(persistedOnly.persistedEventCount, 3)
+    assert.equal(persistedOnly.events.length, 3)
+
+    const logicalView = await rt.readSessionEvidence('sess-ev-prepared')
+    assert.equal(logicalView.status, 'ok')
+    assert.equal(logicalView.persistedEventCount, 3)
+    assert.equal(logicalView.events.length, 4)
+
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      const blocked = join(sessionsDir, 'blocked-ev')
+      mkdirSync(blocked, { recursive: true })
+      chmodSync(blocked, 0)
+      try {
+        const unreadable = await rt.readSessionEvidence('sess-ev-eacces')
+        assert.equal(unreadable.status, 'error')
+        assert.ok(unreadable.error?.code === 'EACCES' || unreadable.error?.code === 'EPERM')
+      } finally {
+        chmodSync(blocked, 0o700)
+      }
+    }
   })
 
 })

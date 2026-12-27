@@ -96,7 +96,7 @@ async function start(seed = team()) {
       create: async () => ({ sessionId: `ext-sub-${nextSession++}` }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {}, messageProjections: [], get: id => agentOf(id).session },

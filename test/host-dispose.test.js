@@ -54,7 +54,7 @@ async function startHost(t, { listDelayMs, model, llm } = {}) {
     resolveAgent: async id => ({ agent: { session: { id, seq: 1 }, followup() {}, status: 'idle' } }),
     selectModel: async () => {},
     prompt: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   })
   root.provide('sessionTitle', { rename: async () => {} })
   root.provide('sessions', { flush: async () => {} })

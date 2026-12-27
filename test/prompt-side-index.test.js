@@ -263,7 +263,7 @@ test('P1-2: capabilities feature-packs catalog stays byte-identical across MCP m
 // -----------------------------------------------------------------------------
 // P1-3 + P2-2: Cold chat-index reads, messages_session_time index, CJK fallback
 // -----------------------------------------------------------------------------
-test('P1-3: eventsBackwards reads archived multi-page sessions cold via sessionController.page without calling resolveAgent, and handles session/not-found cleanly', async (t) => {
+test('P1-3: eventsBackwards reads archived multi-page sessions cold via sessionController.events without calling resolveAgent, and handles session/not-found cleanly', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-p13-cold-'))
   const allEvents = Array.from({ length: 450 }, (_, seq) => ({
     seq,
@@ -283,7 +283,7 @@ test('P1-3: eventsBackwards reads archived multi-page sessions cold via sessionC
       get: name => (name === 'agents' ? liveAgents : undefined),
       effect: fn => dispose.push(fn()),
       sessionController: {
-        page: async (req) => {
+        events: async (req) => {
           pageCalls.push({ ...req })
           const sid = req.address.sessionId
           if (sid === 's-missing') throw Object.assign(new Error('session "s-missing" not found'), { code: 'session/not-found' })
@@ -412,7 +412,7 @@ test('P1-3 + P2-2: short (<3-char) termQuery uses messages_session_time index (n
     ctx: {
       effect: fn => dispose.push(fn()),
       sessionController: {
-        page: async ({ address }) => {
+        events: async ({ address }) => {
           const list = address.sessionId === 's1' ? s1Events : []
           return { cursor: list.length - 1, records: list.map(event => ({ event })), hasMore: false }
         },

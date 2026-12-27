@@ -157,17 +157,18 @@ async function bootRealBotRuntime(t, {
   root.provide('workspaceRegistry', {
     archiveSession: async id => { archived.push(String(id)) },
     unarchiveSession: async () => {},
-    resolveByPath: async () => ({ id: 'ws-1', path: home }),
-    create: async () => ({ id: 'ws-1', path: home }),
-    get: () => ({ id: 'ws-1', path: home }),
-    list: () => [{ id: 'ws-1', path: home }],
-    listAll: async () => [{ id: 'ws-1', path: home }],
+    environments: { mainDirectory: id => (id === 'env-ws-1' ? home : undefined) },
+    findByMainDirectory: async () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
+    create: async () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    get: () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    list: () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
+    listAll: async () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
   })
   root.provide('connection', { fetch: { register: () => () => {} } })
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)
@@ -1058,7 +1059,7 @@ test('Layer 2 concurrent switch (P2-1): orphan tool_use 400 while a switch is al
     message: '400 INVALID_REQUEST: messages.5.1: tool_use ids were found without tool_result blocks immediately after: call_concurrent',
   }
   try {
-    const decision = await root.waterfall('agent/request-error', { agent: dmAgent, failure: orphanFailure }, () => undefined)
+    const decision = await root.waterfall('agent/request-finish', { agent: dmAgent, reason: { kind: 'error', failure: orphanFailure } }, () => undefined)
     assert.equal(decision, undefined, 'must short-circuit without retrying when a switch is already in flight')
     assert.equal(entry.switched, true, 'must mark entry.switched = true so turns.js suppresses spurious turnFailure')
 

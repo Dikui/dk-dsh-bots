@@ -53,8 +53,8 @@ function hasSkillsRegistry(ctx) {
 export function hasGlobalSkillTool(rt) {
   const tools = serviceOf(rt?.ctx, 'tools')
   if (!tools) return false
-  if (typeof tools.registered === 'function') {
-    try { if (tools.registered('skill', undefined) !== undefined) return true } catch { /* ignore */ }
+  if (typeof tools.getRegistration === 'function') {
+    try { if (tools.getRegistration('skill', undefined) !== undefined) return true } catch { /* ignore */ }
   }
   if (typeof tools.get === 'function') {
     try { if (tools.get('skill', undefined) !== undefined) return true } catch { /* ignore */ }

@@ -399,7 +399,7 @@ test('displayItems emits a pending show_view inline for visible turns, and omits
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId }, followup() {} } }),
       selectModel: async () => {},
-      page: async ({ address }) => ({
+      events: async ({ address }) => ({
         records: (eventsByPart[address.sessionId] ?? []).map(event => ({ event })),
       }),
     },

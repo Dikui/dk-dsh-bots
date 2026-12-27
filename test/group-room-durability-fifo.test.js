@@ -2056,7 +2056,7 @@ test('PR #3128 R32 P1-3: second stop-room-work cancels confirmed user message al
       await goClaimed.promise
     }
     return next()
-  }, true)
+  }, { prepend: true })
   t.after(() => {
     goOld.resolve()
     goClaimed.resolve()
@@ -2294,7 +2294,7 @@ test('PR #3128 R33 P1-2: claimed pre-step stripped while cancel tombstone write 
       await preGo.promise
     }
     return next()
-  }, true)
+  }, { prepend: true })
   t.after(() => {
     maintGo.resolve()
     preGo.resolve()
@@ -2368,7 +2368,7 @@ test('PR #3128 R33 P2: stop-room-work during DSH agent/request prevents cancelle
         await reqGo.promise
       }
       return next()
-    }, true)
+    }, { prepend: true })
     t.after(() => { reqGo.resolve(); maintGo.resolve(); offReq() })
 
     const maintenance = agent.runMaintenance(() => { maintAt.resolve(); return maintGo.promise })

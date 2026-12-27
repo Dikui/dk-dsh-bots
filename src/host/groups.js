@@ -626,14 +626,14 @@ export function install(rt) {
 
   const backfilled = new Set()
   const backfilling = new Map()
-  async function sessionEvents(sessionId, signal) {
+  async function sessionEvents(sessionId, signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)) {
     const agent = await rt.resolveAgent(sessionId).catch(() => undefined)
     const throughSeq = agent?.session?.seq !== undefined ? Number(agent.session.seq) - 1 : undefined
     if (throughSeq !== undefined && throughSeq < 0) return []
     const pages = []
     let beforeSeq
     for (;;) {
-      const page = await ctx.sessionController.page({
+      const page = await ctx.sessionController.events({
         address: { kind: 'session', sessionId },
         ...(throughSeq === undefined ? {} : { throughSeq }),
         ...(beforeSeq === undefined ? {} : { beforeSeq }),
@@ -663,7 +663,7 @@ export function install(rt) {
       }
       if (oldestSeq !== undefined && oldestSeq <= since + 1) return
       if (oldestSeq === undefined && room.seq <= since) return
-      if (typeof ctx.sessionController?.page !== 'function') return
+      if (typeof ctx.sessionController?.events !== 'function') return
       const partIds = [...(room.parts ?? []).map(segment => segment.sessionId), rt.sessionOfRoom(room)].filter(Boolean)
       const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
       const botNameOf = botId => rt.botOf(botId)?.name
@@ -6131,18 +6131,13 @@ export function install(rt) {
       return false
     }
     const msg = createUserMessage({ content: parked.content, source: parked.source })
-    const caps = rt.dshCapabilities?.(agent)
-    if (caps?.idempotency && typeof agent.send === 'function') {
-      agent.send(msg, target, true, { idempotencyKey: key })
-    } else {
-      if (typeof agent.inbox?.remove !== 'function') return false
-      const removed = typeof rt.removeInboxMessageForMove === 'function'
-        ? rt.removeInboxMessageForMove(agent, parked)
-        : agent.inbox.remove(parked.id)
-      if (!removed) return false
-      if (target === 'next-step' && typeof agent.steer === 'function') agent.steer(msg)
-      else agent.followup(msg)
-    }
+    if (typeof agent.inbox?.remove !== 'function') return false
+    const removed = typeof rt.removeInboxMessageForMove === 'function'
+      ? rt.removeInboxMessageForMove(agent, parked)
+      : agent.inbox.remove(parked.id)
+    if (!removed) return false
+    if (target === 'next-step' && typeof agent.steer === 'function') agent.steer(msg)
+    else agent.followup(msg)
     if (typeof ctx.sessions?.flush === 'function') {
       const flushed = await ctx.sessions.flush(agent.session)
       if (flushed === false) throw new Error(`session flush returned false for ${agent.id ?? agent.session?.id ?? 'unknown'}`)
@@ -13866,7 +13861,7 @@ export function install(rt) {
       const roundId = `${Date.now()}-${randomUUID()}`
       const liveAgentCtx = serviceOf(ctx, 'agents')?.get?.(options.sessionId)?.ctx
       const ptcRuntime = (liveAgentCtx ? serviceOf(liveAgentCtx, 'ptcRuntime') : undefined) ?? serviceOf(ctx, 'ptcRuntime')
-      const ptcFormat = ptcRuntime?.programFormat ?? 'function-body'
+      const ptcFormat = ptcRuntime?.programFormat ?? 'scoped-repl'
       const relayCode = buildRelayRunCode(roundId, ptcFormat)
       const [name, args] = declared.has('run_code') && !declared.has('group_relay')
         ? ['run_code', JSON.stringify({ description: `Relay the group chat to its Bots (${roundId})`, code: relayCode, timeoutMs: 600_000 })]

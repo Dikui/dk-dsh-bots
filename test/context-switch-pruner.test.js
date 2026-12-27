@@ -72,7 +72,7 @@ async function bootRealDshBot(t, {
 
   class RealContractAdapter extends LlmAdapter {
     providerInfo() { return { id: 'mock', name: 'mock' } }
-    async listModels() { return [{ id: 'm', name: 'm', inputModalities: ['text'] }] }
+    async listModels(provider) { return [{ provider, id: 'm', name: 'm', inputModalities: ['text'] }] }
     async resolveModel(provider, id) {
       return {
         provider,
@@ -158,17 +158,18 @@ async function bootRealDshBot(t, {
   root.provide('workspaceRegistry', {
     archiveSession: async id => { archived.push(String(id)) },
     unarchiveSession: async () => {},
-    resolveByPath: async path => (!localCodex || path === workspace ? { id: 'ws-1', path: workspace } : undefined),
-    create: async () => ({ id: 'ws-1', path: workspace }),
-    get: () => ({ id: 'ws-1', path: workspace }),
-    list: () => [{ id: 'ws-1', path: workspace }],
-    listAll: async () => [{ id: 'ws-1', path: workspace }],
+    environments: { mainDirectory: id => (id === 'env-ws-1' ? workspace : undefined) },
+    findByMainDirectory: async path => (!localCodex || path === workspace ? [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }] : []),
+    create: async () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    get: () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    list: () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
+    listAll: async () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
   })
   root.provide('connection', { fetch: { register: () => () => {} } })
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)
@@ -519,7 +520,7 @@ test('P1-1: writeCheckpoint spreads extra route config fields (temperature, stop
     sessions: { messageProjections: [], flush: async () => {} },
     sessionController: {
       resolveAgent: async id => ({ agent: { id, session: { id, seq: 0 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -950,12 +951,13 @@ test('P1-4: mid-turn condense prunes oversized tool result in retained tail befo
     sessions: { messageProjections: [], flush: async () => {} },
     sessionController: {
       resolveAgent: async id => ({ agent: { id, session: { id, seq: events.length } } }),
-      page: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
+      events: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
     },
     workspaceRegistry: {
-      get: () => ({ id: 'ws-1', path: home }),
-      list: () => [{ id: 'ws-1', path: home }],
-      resolveByPath: async () => ({ id: 'ws-1', path: home }),
+      environments: { mainDirectory: id => (id === 'env-ws-1' ? home : undefined) },
+      get: () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+      list: () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
+      findByMainDirectory: async () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
       archiveSession: async () => {},
     },
   })
@@ -1281,10 +1283,11 @@ test('F7: part switch keeps state.switching and defers archiving while schedules
   ctx.sessionTitle = { rename: async () => {} }
   ctx.llm = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) }
   ctx.workspaceRegistry = {
-    get: () => ({ id: 'w1', path: teamDir }),
-    list: () => [{ id: 'w1', path: teamDir }],
-    resolveByPath: async () => ({ id: 'w1', path: teamDir }),
-    create: async path => ({ id: 'w2', path }),
+    environments: { mainDirectory: id => (id === 'env-w1' ? teamDir : undefined) },
+    get: () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
+    list: () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+    findByMainDirectory: async () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+    create: async () => ({ id: 'w2', defaultEnvironmentId: 'env-w2' }),
     archiveSession: async id => { archived.push(id) },
   }
   ctx.sessionController = {
@@ -1294,7 +1297,7 @@ test('F7: part switch keeps state.switching and defers archiving while schedules
     },
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   const rt = createRuntime(ctx, { home, scheduleAttachWaitMs: 30_000 }, undefined, privateSchedule(ctx))
@@ -1369,10 +1372,11 @@ test('F7: when schedule service never attaches (automation disabled), grace time
   ctx.sessionTitle = { rename: async () => {} }
   ctx.llm = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) }
   ctx.workspaceRegistry = {
-    get: () => ({ id: 'w1', path: teamDir }),
-    list: () => [{ id: 'w1', path: teamDir }],
-    resolveByPath: async () => ({ id: 'w1', path: teamDir }),
-    create: async path => ({ id: 'w2', path }),
+    environments: { mainDirectory: id => (id === 'env-w1' ? teamDir : undefined) },
+    get: () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
+    list: () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+    findByMainDirectory: async () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+    create: async () => ({ id: 'w2', defaultEnvironmentId: 'env-w2' }),
     archiveSession: async id => { archived.push(id) },
   }
   ctx.sessionController = {
@@ -1382,7 +1386,7 @@ test('F7: when schedule service never attaches (automation disabled), grace time
     },
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   // Drive the grace window with fake Date + setTimeout so slow I/O on loaded CI runners
@@ -1484,10 +1488,11 @@ test('handOnHeld skips active switches (no duplicate forwards or premature archi
   ctx.sessionTitle = { rename: async () => {} }
   ctx.llm = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) }
   ctx.workspaceRegistry = {
-    get: () => ({ id: 'w1', path: teamDir }),
-    list: () => [{ id: 'w1', path: teamDir }],
-    resolveByPath: async () => ({ id: 'w1', path: teamDir }),
-    create: async path => ({ id: 'w2', path }),
+    environments: { mainDirectory: id => (id === 'env-w1' ? teamDir : undefined) },
+    get: () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
+    list: () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+    findByMainDirectory: async () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+    create: async () => ({ id: 'w2', defaultEnvironmentId: 'env-w2' }),
     archiveSession: async id => { archived.push(id) },
   }
   ctx.sessionController = {
@@ -1499,7 +1504,7 @@ test('handOnHeld skips active switches (no duplicate forwards or premature archi
     },
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   const rt = createRuntime(ctx, { home, scheduleAttachWaitMs: 30_000 }, undefined, privateSchedule(ctx))
@@ -1583,10 +1588,11 @@ test('joinSwitch-promoted mid-turn job restores PAUSE_NOTE and routing metadata 
   ctx.sessionTitle = { rename: async () => {} }
   ctx.llm = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) }
   ctx.workspaceRegistry = {
-    get: () => ({ id: 'w1', path: teamDir }),
-    list: () => [{ id: 'w1', path: teamDir }],
-    resolveByPath: async () => ({ id: 'w1', path: teamDir }),
-    create: async path => ({ id: 'w2', path }),
+    environments: { mainDirectory: id => (id === 'env-w1' ? teamDir : undefined) },
+    get: () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
+    list: () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+    findByMainDirectory: async () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+    create: async () => ({ id: 'w2', defaultEnvironmentId: 'env-w2' }),
     archiveSession: async () => {},
   }
   ctx.sessionController = {
@@ -1596,7 +1602,7 @@ test('joinSwitch-promoted mid-turn job restores PAUSE_NOTE and routing metadata 
     },
     resolveAgent: async () => ({ agent: s1 }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   const rt = createRuntime(ctx, { home })
@@ -1678,10 +1684,11 @@ test('startSwitch .finally kicks heldBack when schedule attaches right after sch
   ctx.sessionTitle = { rename: async () => {} }
   ctx.llm = { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) }
   ctx.workspaceRegistry = {
-    get: () => ({ id: 'w1', path: teamDir }),
-    list: () => [{ id: 'w1', path: teamDir }],
-    resolveByPath: async () => ({ id: 'w1', path: teamDir }),
-    create: async path => ({ id: 'w2', path }),
+    environments: { mainDirectory: id => (id === 'env-w1' ? teamDir : undefined) },
+    get: () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
+    list: () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+    findByMainDirectory: async () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+    create: async () => ({ id: 'w2', defaultEnvironmentId: 'env-w2' }),
     archiveSession: async id => { archived.push(id) },
   }
   ctx.sessionController = {
@@ -1691,7 +1698,7 @@ test('startSwitch .finally kicks heldBack when schedule attaches right after sch
     },
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   const rt = createRuntime(ctx, { home, scheduleAttachWaitMs: 30_000 }, undefined, privateSchedule(ctx))

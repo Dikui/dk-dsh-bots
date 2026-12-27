@@ -233,7 +233,7 @@ test('B14: read_own_chat recalls tool output by call_id and queries own group pa
   ])
 
   ctx.sessionController = {
-    async page({ address, throughSeq, beforeSeq }) {
+    async events({ address, throughSeq, beforeSeq }) {
       const all = sessionEvents.get(address.sessionId) ?? []
       const filtered = all.filter(ev => (throughSeq === undefined || ev.seq <= throughSeq) && (beforeSeq === undefined || ev.seq < beforeSeq))
       return { records: filtered.map(event => ({ event })), hasMore: false, cursor: filtered.at(-1)?.seq }
@@ -324,7 +324,7 @@ test('B14 regressions: pruned replacement never overwrites original tool output,
   ])
 
   ctx.sessionController = {
-    async page({ address, throughSeq, beforeSeq }) {
+    async events({ address, throughSeq, beforeSeq }) {
       const all = sessionEvents.get(address.sessionId) ?? []
       const filtered = all.filter(ev => (throughSeq === undefined || ev.seq <= throughSeq) && (beforeSeq === undefined || ev.seq < beforeSeq))
       return { records: filtered.map(event => ({ event })), hasMore: false, cursor: filtered.at(-1)?.seq }
@@ -389,7 +389,7 @@ test('B14: normal part switch includes omitted-image notice when previous part h
     ]],
   ])
   ctx.sessionController = {
-    async page({ address }) {
+    async events({ address }) {
       const all = eventsByPart.get(address.sessionId) ?? []
       return { records: all.map(event => ({ event })), hasMore: false, cursor: all.at(-1)?.seq }
     },

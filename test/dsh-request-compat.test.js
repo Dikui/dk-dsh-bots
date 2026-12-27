@@ -13,14 +13,12 @@ function capture() {
   return { ctx, listeners }
 }
 
-test('request compatibility registers the same recovery listener on 0.3 error and 0.4 finish', () => {
+test('request compatibility registers the recovery listener on DSH 0.4 agent/request-finish only', () => {
   const { ctx, listeners } = capture()
   const options = { prepend: true }
   const listener = async () => undefined
   onRequestFailure(ctx, listener, options)
-  assert.deepEqual([...listeners.keys()], ['agent/request-error', 'agent/request-finish'])
-  assert.equal(listeners.get('agent/request-error').listener, listener)
-  assert.equal(listeners.get('agent/request-error').options, options)
+  assert.deepEqual([...listeners.keys()], ['agent/request-finish'])
   assert.equal(listeners.get('agent/request-finish').options, options)
   onRequestFailure(undefined, listener)
   onRequestFailure({}, listener)
@@ -92,8 +90,8 @@ test('request compatibility skips user cancellation but dispatches provider abor
 
 test('request compatibility adapts failure and provider as a plain object with write-through mutation', async () => {
   const { ctx, listeners } = capture()
-  const original = { code: 'INVALID_REQUEST', status: 400, message: 'bad' }
-  const normalized = { ...original, code: 'SERVER' }
+  const original = Object.freeze({ code: 'INVALID_REQUEST', status: 400, message: 'bad' })
+  const normalized = Object.freeze({ ...original, code: 'SERVER' })
   let dispatchCount = 0
   onRequestFailure(ctx, async (payload, next) => {
     assert.equal(Object.getPrototypeOf(payload), Object.prototype)
@@ -106,7 +104,7 @@ test('request compatibility adapts failure and provider as a plain object with w
     payload.failure = normalized
     try {
       // The DSH retry policy downstream reads the original finish payload, not the
-      // adapted spread, so the normalized failure must be visible on reason.failure.
+      // adapted spread, so the normalized failure must be visible on payload.reason.failure.
       const action = await next()
       return action
     } finally {
@@ -114,7 +112,7 @@ test('request compatibility adapts failure and provider as a plain object with w
     }
   })
   const finish = listeners.get('agent/request-finish').listener
-  const reason = { kind: 'error', failure: original }
+  const reason = Object.freeze({ kind: 'error', failure: original })
   const payload = {
     agent: { id: 'a1' },
     turn: 2,
@@ -124,24 +122,26 @@ test('request compatibility adapts failure and provider as a plain object with w
     provider: 'old-provider',
   }
   const action = await finish(payload, async () => {
-    assert.equal(reason.failure, normalized)
+    assert.equal(payload.reason.failure, normalized)
+    assert.equal(reason.failure, original)
     return { kind: 'retry' }
   })
   assert.deepEqual(action, { kind: 'retry' })
   assert.equal(dispatchCount, 1)
+  assert.equal(payload.reason, reason)
   assert.equal(reason.failure, original)
   assert.equal(payload.provider, 'old-provider')
   assert.equal(Object.hasOwn(payload, 'failure'), false)
 })
 
-test('request compatibility falls back to legacy provider only when finish config has none', async () => {
+test('request compatibility reads provider strictly from finish config', async () => {
   const { ctx, listeners } = capture()
   const providers = []
   onRequestFailure(ctx, async payload => { providers.push(payload.provider) })
   const finish = listeners.get('agent/request-finish').listener
   const failure = { code: 'SERVER' }
   await finish({ reason: { kind: 'error', failure }, config: { provider: 'hello' } })
-  await finish({ reason: { kind: 'error', failure }, config: {}, provider: 'fallback' })
+  await finish({ reason: { kind: 'error', failure }, config: {}, provider: 'legacy' })
   await finish({ reason: { kind: 'error', failure } })
-  assert.deepEqual(providers, ['hello', 'fallback', undefined])
+  assert.deepEqual(providers, ['hello', undefined, undefined])
 })

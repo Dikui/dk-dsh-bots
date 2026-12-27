@@ -165,6 +165,7 @@ export async function buildCheckpointPack({
   number = 1,
   includeRecent = false,
   tailText = '',
+  skipMessageIds,
   clock = () => '',
   clip = clipHeadTail,
   estimateTokens = defaultEstimateTokens,
@@ -205,6 +206,7 @@ export async function buildCheckpointPack({
       recentFull = true
     }
     if (line.who === 'you') continue
+    if (line.messageId !== undefined && skipMessageIds?.has?.(line.messageId)) continue
     const text = `${stamp(line)} ${clip(line.text, recentLineMax, 'read_own_chat shows all of it')}`
     const cost = estimateTokens(text)
     if ((kept.length > 0 || recent.length > 0) && keptUsed + cost > keptBudget) {

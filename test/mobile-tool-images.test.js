@@ -33,7 +33,7 @@ test('image endpoint loads tool/result images (event.data.message.content) and s
     },
   })
   ctx.sessionController = {
-    page: async ({ address }) => {
+    events: async ({ address }) => {
       pagedAddresses.push(address)
       if (address.kind === 'session' && address.sessionId === 'b1') {
         return {

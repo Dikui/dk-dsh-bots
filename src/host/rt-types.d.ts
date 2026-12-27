@@ -1210,8 +1210,6 @@ export interface HostRuntime {
   registerBotExtensionToolMembers: any
   /** @owner src/host/channel.js */
   registerChannelRoutes: any
-  /** @owner src/host/dsh-adapter.js */
-  registerPromptGate: any
   /** @owner src/host/turns.js */
   releaseBot: any
   /** @owner src/host/roster.js */

@@ -17,20 +17,14 @@ export function serviceOf(ctx, name) {
 const CORDIS_ROOT = Symbol.for('cordis.root')
 const CORDIS_ORIGINAL = Symbol.for('cordis.original')
 
-// In Cordis 4.2 (DSH 0.2.3+), the application root is exposed via the public symbol
+// In Cordis 4.3 (DSH 0.4), the application root is exposed via the public symbol
 // `Context.root` (`Symbol.for('cordis.root')`), while reading the legacy string property
 // `ctx.root` throws `cannot get property "root" without inject` synchronously.
-// Check the symbol key first (never hits the string-property inject guard), then fall
-// back to guarded `ctx.root` for Cordis <= 4.1 hosts and synthetic test doubles.
 export function rootOf(ctx) {
   if (ctx === null || typeof ctx !== 'object') return undefined
   try {
     const symRoot = ctx[CORDIS_ROOT]
-    if (symRoot !== null && typeof symRoot === 'object') return symRoot
-  } catch { /* fall through to legacy string lookup */ }
-  try {
-    const root = ctx.root
-    return root !== null && typeof root === 'object' ? root : undefined
+    return symRoot !== null && typeof symRoot === 'object' ? symRoot : undefined
   } catch {
     return undefined
   }

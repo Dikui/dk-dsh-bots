@@ -72,9 +72,10 @@ test('rootOf returns undefined instead of throwing when ctx.root throws, and the
   assert.equal(rootOf(null), undefined)
   assert.equal(rootOf({}), undefined, 'a context without any root yields undefined')
   const root = { rootish: true }
-  assert.equal(rootOf({ root }), root, 'a present root is returned unchanged')
-  assert.equal(rootOf({ root: 'root' }), undefined, 'a non-object root is ignored')
-  assert.equal(rootOf({ root: null }), undefined)
+  assert.equal(rootOf({ root }), undefined, 'string ctx.root is ignored on Cordis 4.3 / DSH 0.4')
+  assert.equal(rootOf({ [CORDIS_ROOT]: root }), root, 'Symbol.for("cordis.root") resolves the root')
+  assert.equal(rootOf({ [CORDIS_ROOT]: 'root' }), undefined, 'a non-object symbol root is ignored')
+  assert.equal(rootOf({ [CORDIS_ROOT]: null }), undefined)
   // Cordis 4.2 exposes the application root on `ctx[Symbol.for("cordis.root")]`
   // (`Context.root`) while throwing on string `ctx.root`: `rootOf` must resolve it.
   const strictWithSymbolRoot = strictProxyOf({ [CORDIS_ROOT]: root }, { fullStrict: true })
@@ -408,7 +409,7 @@ test('full createRuntime boots cleanly on a full-strict context that throws on c
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agents.get(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
       inspect: async () => ({ events: [] }),
     },
     sessionTitle: { rename: async () => {} },

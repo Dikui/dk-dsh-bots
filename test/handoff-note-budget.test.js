@@ -153,7 +153,7 @@ async function switchPart({ replies, info = {}, fallback, route = {}, oldNote, r
   if (history !== undefined) {
     session.seq = history.length
     ctx.sessionController = {
-      page: async ({ beforeSeq, maxMessages }) => {
+      events: async ({ beforeSeq, maxMessages }) => {
         const end = beforeSeq ?? history.length
         const start = Math.max(0, end - maxMessages)
         return { records: history.slice(start, end).map(event => ({ event })), hasMore: start > 0 }

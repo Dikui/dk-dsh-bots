@@ -164,7 +164,7 @@ async function setup({ state = team(), scripts = [], gate = false, messages, seq
     },
     list: async () => ({ items: [] }),
     projections: async () => null,
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     selectModel: async () => {},
     prompt: async () => {},
   }

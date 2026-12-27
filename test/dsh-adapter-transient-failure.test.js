@@ -398,7 +398,7 @@ describe('dsh-adapter transient turn failure retry', () => {
   it('late D2 ownership proof never overwrites a manual pause', async () => {
     const { agent, ctx, rt, settled } = makeHarness()
     let resolveDeliveryStatus
-    ctx.sessionController.deliveryStatus = () => new Promise((resolve) => { resolveDeliveryStatus = resolve })
+    rt.queryDeliveryStatus = () => new Promise((resolve) => { resolveDeliveryStatus = resolve })
     try {
       const work = createDelegatedWork(rt)
       await rt.kickScheduler({ workId: work.workId })
@@ -1332,7 +1332,7 @@ describe('dsh-adapter transient turn failure retry', () => {
       const sent = agent.followups[0]
 
       // Simulate D2 returning `status: 'claimed', consumed: false` for the failed turn.
-      ctx.sessionController.deliveryStatus = async () => ({
+      rt.queryDeliveryStatus = async () => ({
         status: 'claimed',
         consumed: false,
         turn: 1,
@@ -1508,7 +1508,7 @@ async function makeFullProductionRuntime({ home = makeHome(), preserveState = fa
       resolveAgent: async (sessionId) => ({ agent: agentMap.get(sessionId) ?? makeProdAgent(sessionId) }),
       selectModel: async () => {},
       inspect: async (sessionId) => ({ events: agentMap.get(sessionId)?.session.snapshotEvents() ?? [] }),
-      page: async (sessionId) => ({ records: agentMap.get(sessionId)?.session.snapshotEvents() ?? [], hasMore: false }),
+      events: async (sessionId) => ({ records: agentMap.get(sessionId)?.session.snapshotEvents() ?? [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => true },

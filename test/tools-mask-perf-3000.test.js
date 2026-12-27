@@ -1,7 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -148,7 +148,7 @@ function createFakeHost(botCount) {
       create: async () => ({ sessionId: 'extra' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -275,7 +275,7 @@ test('#3000 real DSH ToolsService 50-bot startup & 50-tool burst eliminate O(N_b
   // Phase 1: Create and scope 50 real DSH ReactLoopAgents with 0 connectors off (exact #3000 scenario).
   const agents = []
   for (let i = 0; i < BOT_COUNT; i++) {
-    agents.push(await root.agentLoop.create(SessionId(`b${i}`), { provider: 'perf-test', model: 'test' }))
+    agents.push(await createTestAgent(root, SessionId(`b${i}`), { provider: 'perf-test', model: 'test' }))
   }
 
   realSchemasCalls = 0
@@ -555,7 +555,7 @@ test('#3000 overlapping mask lift keeps tools masked by earlier masks in one pas
     for (const fn of host.ctx.listeners.get('tools/change') ?? []) fn()
   })
 
-  const a0 = await root.agentLoop.create(SessionId('b0'), { provider: 'overlap-test', model: 'test' })
+  const a0 = await createTestAgent(root, SessionId('b0'), { provider: 'overlap-test', model: 'test' })
   const visible = () => new Set(root.tools.getAll(a0).map(d => d.name))
 
   // Case 1: dshAccess hides mcp__notion__* and acme_ping -> narrows to acme_ping -> clears -> restrict mode.
@@ -648,8 +648,8 @@ test('#3000 re-entrant external global tools/change during withToolMutation mask
     rt.notifyLocalAgentToolsChanged = (sessionId) => { notifiedTargets.push(sessionId) }
     rt.state.bots.b1.dshAccess = { deny: ['mcp__notion__*'] }
 
-    const agentA = await root.agentLoop.create(SessionId('b0'), { provider: 'reentrant-test', model: 'test' })
-    const agentB = await root.agentLoop.create(SessionId('b1'), { provider: 'reentrant-test', model: 'test' })
+    const agentA = await createTestAgent(root, SessionId('b0'), { provider: 'reentrant-test', model: 'test' })
+    const agentB = await createTestAgent(root, SessionId('b1'), { provider: 'reentrant-test', model: 'test' })
 
     // Scope Bot B first with mcp__notion__ connector off.
     rt.hideBotUnusedTools(agentB)
@@ -758,7 +758,7 @@ test('#3000 real Cordis plugin fork.dispose() and root.fiber.dispose() suppress 
               create: async () => ({ sessionId: 'extra' }),
               resolveAgent: async () => ({ agent: undefined }),
               selectModel: async () => {},
-              page: async () => ({ records: [], hasMore: false }),
+              events: async () => ({ records: [], hasMore: false }),
             },
           },
           sessionTitle: { configurable: true, value: { rename: async () => {} } },
@@ -770,7 +770,7 @@ test('#3000 real Cordis plugin fork.dispose() and root.fiber.dispose() suppress 
     await fork.await()
     await rt.load()
 
-    const agent = await root.agentLoop.create(SessionId('b0'), { provider: 'cordis-dispose-test', model: 'test' })
+    const agent = await createTestAgent(root, SessionId('b0'), { provider: 'cordis-dispose-test', model: 'test' })
     rt.hideBotUnusedTools(agent)
 
     let shellRefreshCalls = 0
@@ -828,7 +828,7 @@ test('#3000 unscope prompt context cleanup does not consume self-tool budget for
         create: async () => ({ sessionId: 'extra' }),
         resolveAgent: async () => ({ agent: undefined }),
         selectModel: async () => {},
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
     },
     sessionTitle: { configurable: true, value: { rename: async () => {} } },
@@ -850,8 +850,8 @@ test('#3000 unscope prompt context cleanup does not consume self-tool budget for
     }]
   }
 
-  const a0 = await root.agentLoop.create(SessionId('b0'), { provider: 'unscope-ctx-test', model: 'test' })
-  const a1 = await root.agentLoop.create(SessionId('b1'), { provider: 'unscope-ctx-test', model: 'test' })
+  const a0 = await createTestAgent(root, SessionId('b0'), { provider: 'unscope-ctx-test', model: 'test' })
+  const a1 = await createTestAgent(root, SessionId('b1'), { provider: 'unscope-ctx-test', model: 'test' })
   rt.hideBotUnusedTools(a0)
   rt.hideBotUnusedTools(a1)
 

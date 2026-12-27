@@ -45,11 +45,11 @@ function patchMethod(target, method, buildWrapper, restores) {
 }
 
 // The stable host object that keys cross-reload shared state: the application root
-// context when DSH exposes it (0.2.2), else the unwrapped DSH `sessionController`
+// context when DSH exposes it, else the unwrapped DSH `sessionController`
 // or `agents` service — both survive in-place plugin reloads — else the context
 // itself (synthetic test stubs, where state simply does not cross fibers).
-// Reading `ctx.root` goes through `rootOf` because Cordis strict inject (DSH
-// 0.2.3+) throws `cannot get property "root" without inject` on that read alone.
+// Reading `ctx.root` goes through `rootOf` because Cordis strict inject (DSH 0.4)
+// throws `cannot get property "root" without inject` on that read alone.
 function sharedHostOf(ctx) {
   const root = rootOf(ctx)
   if (root !== undefined) return root
@@ -89,7 +89,7 @@ function routeLabel(route, other) {
   return route.provider === other.provider ? route.model : `${route.provider}/${route.model}`
 }
 
-// Fallback parity with `@deepseek-ai/dsh-agent`'s 0.2.2 `installModelSelection`
+// Fallback parity with `@deepseek-ai/dsh-agent`'s `installModelSelection`
 // when the package is not directly importable in minimal or isolated plugin hosts.
 function fallbackInstallModelSelection(agentCtx) {
   return agentCtx.on('agent/pre-step', async ({ agent, messages, signal, step, modelSelection }, next) => {
@@ -140,11 +140,10 @@ const selectionOfHeader = (header) => {
   return selected
 }
 
-// DSH before 0.2.2 owns Session model routing in `ApiSessionAgentController`'s
-// mutable selection hook, not in the loop's durable `agent.model` API. SessionPool
-// bypasses that controller when it owns a resume, so the resumed Agent's initial
-// options must carry the Session's recorded route: without it the loop falls back
-// to the profile default even though the conversation header names another model.
+// SessionPool bypasses `ApiSessionAgentController` when it owns a resume, so the
+// resumed Agent's initial options must carry the Session's recorded route: without
+// it the loop falls back to the profile default even though the conversation header
+// names another model.
 function recordedModelSelection(projection, events) {
   const projected = selectionOf(projection?.next) ?? selectionOf(projection?.pending) ?? selectionOf(projection?.lastUsed)
   if (projected !== undefined) return projected
@@ -1041,8 +1040,14 @@ export function install(rt) {
     }
     try {
       assertActiveContext()
-      const boundary = atSeq ?? latestCompletedPrefixBoundary(source.events)
-      if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
+      const storedCount = Number.isInteger(source.persistedEventCount) && source.persistedEventCount >= 0
+        ? source.persistedEventCount
+        : (Number.isInteger(source.cursor) && source.cursor >= 0 ? source.cursor + 1 : source.events.length)
+      const storedEvents = typeof source.data?.readEvents === 'function'
+        ? await source.data.readEvents(0, storedCount)
+        : source.events.slice(0, storedCount)
+      const boundary = atSeq ?? latestCompletedPrefixBoundary(storedEvents)
+      if (!Number.isInteger(boundary) || boundary < 0 || boundary >= storedEvents.length || storedEvents[boundary]?.seq !== boundary) {
         throw new RemoteError(
           'session/fork-unavailable',
           atSeq === undefined
@@ -1055,7 +1060,7 @@ export function install(rt) {
       const dataFork = typeof source.data?.fork === 'function' && typeof agents.createFromData === 'function'
       const buildForkSeed = dataFork ? undefined : await loadBuildForkSeed()
       if (!dataFork && !buildForkSeed) throw new RemoteError('session/fork-unavailable', 'Bot session fork unsupported', { sessionId: fromSessionId })
-      const seed = dataFork ? source.events.slice(0, boundary + 1) : buildForkSeed(source.events, boundary)
+      const seed = dataFork ? storedEvents.slice(0, boundary + 1) : buildForkSeed(storedEvents, boundary)
       const workspace = await forkWorkspace(source.header)
       assertActiveContext()
       // Derive the forked child's initial route solely from the seeded event prefix

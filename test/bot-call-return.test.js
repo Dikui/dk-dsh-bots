@@ -83,7 +83,7 @@ async function start(seed = team()) {
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {}, messageProjections: [], get: id => agentOf(id).session },
@@ -593,7 +593,7 @@ test('part-switch forward preserves zero-wake agent.inject for silent notes and 
   emit('b', 'turn/start', { turn: 1 })
   emit('b', 'user/message', { content: textBlock('earlier task'), source: { kind: 'user' } })
   emit('b', 'assistant/message', assistantText('halfway'))
-  await fire('agent/request-error', { failure: { code: 'CONTEXT_WINDOW_EXCEEDED' }, signal: AbortSignal.timeout(60_000), agent: oldAgent })
+  await fire('agent/request-finish', { reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } }, signal: AbortSignal.timeout(60_000), agent: oldAgent })
   emit('b', 'turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'CONTEXT_WINDOW_EXCEEDED' } } })
 
   await settled(() => (agentOf('s1').calls.some(([, m]) => m.source?.exchangeId === 'ex-req')))
@@ -621,7 +621,7 @@ test('part-switch forward always supplies a valid non-user producer-owned source
   emit('b', 'turn/start', { turn: 1 })
   emit('b', 'user/message', { content: textBlock('earlier task'), source: { kind: 'user' } })
   emit('b', 'assistant/message', assistantText('halfway'))
-  await fire('agent/request-error', { failure: { code: 'CONTEXT_WINDOW_EXCEEDED' }, signal: AbortSignal.timeout(60_000), agent: oldAgent })
+  await fire('agent/request-finish', { reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } }, signal: AbortSignal.timeout(60_000), agent: oldAgent })
   emit('b', 'turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'CONTEXT_WINDOW_EXCEEDED' } } })
 
   await settled(() => (agentOf('s1').calls.some(([, m]) => m.source?.exchangeId === 'ex-tail')))
@@ -1040,7 +1040,7 @@ test('P0 #3: reload reconciliation keeps need_input work open instead of prematu
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
       inspect: async (sessionId) => ({
         events: sessionId === 'b' ? [
           { type: 'turn/start', seq: 1, data: { turn: 1 } },

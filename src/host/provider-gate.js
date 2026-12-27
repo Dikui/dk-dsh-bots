@@ -20,7 +20,7 @@ const GATE_STORES_KEY = Symbol.for('ds-bot:provider-gate-stores')
 const gateStores = () => (globalThis[GATE_STORES_KEY] ??= new WeakMap())
 
 // Prefer the application root context so all plugin fibers share one gate store.
-// Under Cordis strict inject (DSH 0.2.3+) reading `ctx.root` throws, so fall back
+// Under Cordis strict inject (DSH 0.4) reading `ctx.root` throws, so fall back
 // to the unwrapped `llm` service object (Cordis wraps each read in a fresh proxy,
 // so unwrapping preserves identity across in-place plugin reloads). The final
 // `ctx` fallback is only for synthetic test stubs with no `llm` service.

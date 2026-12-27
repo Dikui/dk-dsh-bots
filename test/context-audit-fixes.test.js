@@ -253,9 +253,9 @@ test('summaryThrough retries provider prefix-shape 400 without raw tool blocks o
 
 test('content moderation is never treated as context overflow even past hard', async () => {
   const h = makeHarness({ currentTokens: 95_000 })
-  const listener = h.ctx.listeners.get('agent/request-error').at(-1)
+  const listener = h.ctx.listeners.get('agent/request-finish').at(-1)
   const failure = { code: 'INVALID_REQUEST', status: 400, message: '400 content policy violation by upstream filter' }
-  const result = await listener({ agent: h.agent, failure, signal: AbortSignal.timeout(5_000) }, async () => 'next-result')
+  const result = await listener({ agent: h.agent, reason: { kind: 'error', failure }, signal: AbortSignal.timeout(5_000) }, async () => 'next-result')
   assert.equal(result, 'next-result')
   assert.deepEqual(h.createCalls, [], 'a content-audit refusal must not start an overflow part switch')
 })

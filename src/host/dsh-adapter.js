@@ -1,5 +1,5 @@
-// Unified DSH execution adapter (D1–D4 dual-mode with 0.2.2-rc.5 fallback) and single
-// coordination scheduler pump consuming `rt.coordDb` ready cards in strict priority order.
+// Unified DSH 0.4 execution adapter and single coordination scheduler pump consuming
+// `rt.coordDb` ready cards in strict priority order.
 import { randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -47,8 +47,7 @@ const TRANSIENT_RETRY_INITIAL_DELAY_MS = 500
 const TRANSIENT_RETRY_MAX_DELAY_MS = 10_000
 
 // Pure D2 delivery status inspector over a session's event log (+ optional live inbox).
-// Used when running on DSH 0.2.2-rc.5 without native `queryDeliveryStatus`, matching
-// the real DSH event schema:
+// Matches the DSH 0.4 event schema:
 // - `agent/inbox/spliced`: `{ target: 'next-step' | 'next-turn' | 'note', start, removedCount, inserted, outcome }`
 // - `session/end-seed`: `{ inherited: true }` clears inherited `note` queue across fork boundary
 // - `tool/result`: `data.message.source.callId` and `data.error?.code` (`TOOL_OUTCOME_UNKNOWN` / `TOOL_NOT_STARTED`)
@@ -337,8 +336,9 @@ const isPersistedJsonlFile = item => item.isFile() && (item.name.endsWith('.json
 const readDirEntries = async (dir) => {
   try {
     return await readdir(dir, { withFileTypes: true })
-  } catch {
-    return undefined
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return undefined
+    throw error
   }
 }
 
@@ -436,8 +436,6 @@ export function install(rt) {
 
   /** @type {Set<(event: any) => void>} */
   const workSettledListeners = new Set()
-  /** @type {Array<(payload: any) => Promise<any> | any>} */
-  const promptGates = []
   /** @type {Map<string, {workId:string, claimToken:string, claimedRevision:number, claimedInboxSeq:number, deliveryKey:string, continuationToken?:string, transferredMessageId?:string, throughSeq:number, exactSeq?:number|null, consumesInbox?:boolean, logicalAddress:string}>} */
   const activeClaims = new Map()
   /** @type {Map<string, string>} workId -> sessionId */
@@ -894,63 +892,16 @@ export function install(rt) {
     return () => workSettledListeners.delete(listener)
   }
 
-  const dshCapabilities = (agent) => {
-    const ctrlCaps = ctx.sessionController?.capabilities
-    const agentCaps = agent?.capabilities
-    const query = ctx.get?.('sessionQuery')
-    return Object.freeze({
-      zeroWakeNote: Boolean(ctrlCaps?.zeroWakeNote || agentCaps?.zeroWakeNote || typeof agent?.appendNote === 'function'),
-      idempotency: Boolean(
-        ctrlCaps?.idempotency
-        || agentCaps?.idempotency
-        || typeof ctx.sessionController?.deliveryStatus === 'function'
-        || typeof query?.queryDeliveryStatus === 'function',
-      ),
-      beforePrompt: Boolean(ctrlCaps?.beforePrompt),
-      beforeSend: Boolean(ctrlCaps?.beforeSend || agentCaps?.beforeSend),
-      yieldTurn: Boolean(ctrlCaps?.yieldTurn || agentCaps?.yieldTurn),
-    })
-  }
+  const dshCapabilities = (agent) => Object.freeze({
+    zeroWakeNote: Boolean(ctx.sessionController?.capabilities?.zeroWakeNote || typeof agent?.appendNote === 'function'),
+    idempotency: false,
+    beforePrompt: false,
+    beforeSend: false,
+    yieldTurn: false,
+  })
 
-  // D3: Unified prompt gate registration (native `session/before-prompt` or 0.2.2-rc.5 wrapper).
-  const runPromptGates = async (payload) => {
-    for (const gate of promptGates) {
-      const decision = await gate(payload)
-      if (decision && decision.kind && decision.kind !== 'pass') return decision
-    }
-    return { kind: 'pass' }
-  }
-
-  const registerPromptGate = (gate) => {
-    if (typeof gate !== 'function') return () => {}
-    promptGates.push(gate)
-    return () => {
-      const at = promptGates.indexOf(gate)
-      if (at !== -1) promptGates.splice(at, 1)
-    }
-  }
-
-  // D3: Native `session/before-prompt` gate when supported by DSH. On official
-  // `0.2.2-rc.5` (no `beforePrompt` capability), DS Bot never wraps or patches
-  // `sessionController.prompt` — foreground isolation uses the public
-  // `agent/inbox/inserted` handoff path in `bot-tasks.js`.
-  if (ctx.sessionController?.capabilities?.beforePrompt) {
-    ctx.on('session/before-prompt', async (payload, next) => {
-      const decision = await runPromptGates({
-        ...payload,
-        sessionId: payload?.request?.sessionId,
-      })
-      if (decision.kind !== 'pass') return decision
-      return next()
-    })
-  }
-
-  // D4: Deterministic tool yield (native `exec.yieldTurn` or 0.2.2-rc.5 `concludeTurn` + clean pre-step break).
+  // D4: Deterministic tool yield via DSH 0.4 `concludeTurn` + clean pre-step break.
   const yieldToolTurn = (exec, reason = 'yielded') => {
-    if (typeof exec?.yieldTurn === 'function') {
-      exec.yieldTurn(reason)
-      return
-    }
     exec?.concludeTurn?.()
     const sessionId = exec?.sessionId ?? exec?.agent?.id ?? exec?.session?.id
     if (typeof sessionId === 'string' && sessionId !== '') {
@@ -1204,59 +1155,13 @@ export function install(rt) {
     return { status: 'not_found', consumed: false, toolCalls: 0, interruptedTools: [] }
   }
 
-  // Native D2 `deliveryStatus` / `queryDeliveryStatus` internally maps `SESSION_QUERY_SESSION_NOT_FOUND`
-  // to `{ status: 'not_found' }`. When a persisted `.jsonl` file exists on disk for a cold session,
-  // probe `observeSession` once (disposing the lease immediately) to distinguish a valid session whose
-  // delivery never arrived (B1 -> `not_found`) from a corrupt-header file skipped by the scanner (B6a -> fail closed).
-  const verifyNotFoundAgainstDisk = async (sessionId, result, signal) => {
-    if (result?.status !== 'not_found') return result
-    if (ctx.get?.('agents')?.get?.(sessionId) !== undefined) return result
-    if (!await hasPersistedSessionFileOnDisk(sessionId)) return result
-    const sessionQuery = ctx.get?.('sessionQuery')
-    if (typeof sessionQuery?.observeSession !== 'function') return result
-    let obs
-    try {
-      obs = await sessionQuery.observeSession(sessionId, { projectionMode: 'none', signal })
-      return result
-    } catch (probeError) {
-      if (isNotFoundSessionError(probeError)) return handleNotFoundSessionError(sessionId, probeError)
-      throw probeError
-    } finally {
-      obs?.[Symbol.dispose]?.()
-    }
-  }
-
   // D2: Cold-read-safe delivery status query (never hydrates cold agents; propagates real I/O & corrupt-log errors).
   async function queryDeliveryStatus(sessionId, query, { liveStatus, signal } = {}) {
     if (typeof sessionId !== 'string' || sessionId === '') {
       return { status: 'not_found', consumed: false, toolCalls: 0, interruptedTools: [] }
     }
-    if (typeof ctx.sessionController?.deliveryStatus === 'function') {
-      try {
-        const res = await ctx.sessionController.deliveryStatus({
-          sessionId,
-          ...query,
-        }, signal)
-        return await verifyNotFoundAgainstDisk(sessionId, res, signal)
-      } catch (error) {
-        if (isNotFoundSessionError(error)) return handleNotFoundSessionError(sessionId, error)
-        throw error
-      }
-    }
     const sessionQuery = ctx.get?.('sessionQuery')
-    if (typeof sessionQuery?.queryDeliveryStatus === 'function') {
-      try {
-        const res = await sessionQuery.queryDeliveryStatus(sessionId, query, { signal })
-        return await verifyNotFoundAgainstDisk(sessionId, res, signal)
-      } catch (error) {
-        if (isNotFoundSessionError(error)) return handleNotFoundSessionError(sessionId, error)
-        throw error
-      }
-    }
     const liveAgent = ctx.get?.('agents')?.get?.(sessionId)
-    if (liveAgent && typeof liveAgent.getDeliveryStatus === 'function') {
-      return liveAgent.getDeliveryStatus(query)
-    }
     const effectiveLiveStatus = liveStatus ?? (liveAgent ? liveAgent.status : 'idle')
     if (liveAgent && typeof liveAgent.session?.snapshotEvents === 'function') {
       return inspectDeliveryStatusFromEvents(liveAgent.session.snapshotEvents(), query, {
@@ -1281,14 +1186,14 @@ export function install(rt) {
         obs?.[Symbol.dispose]?.()
       }
     }
-    if (typeof ctx.sessionController?.page === 'function') {
+    if (typeof ctx.sessionController?.events === 'function') {
       const pages = []
       let beforeSeq
       let truncated = false
       const effectiveSignal = signal ?? new AbortController().signal
       try {
         for (let i = 0; i < 20; i += 1) {
-          const page = await ctx.sessionController.page({
+          const page = await ctx.sessionController.events({
             address: { kind: 'session', sessionId },
             ...(beforeSeq !== undefined ? { beforeSeq } : {}),
             maxMessages: 200,
@@ -1398,11 +1303,12 @@ export function install(rt) {
     ]).finally(() => clearTimeout(timer))
   }
   const queryDeliveryStatusCancellable = (sessionId, query, timeoutMs) => {
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return queryDeliveryStatus(sessionId, query)
+    const queryFn = typeof rt.queryDeliveryStatus === 'function' ? rt.queryDeliveryStatus : queryDeliveryStatus
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return queryFn(sessionId, query)
     const controller = new AbortController()
     let timer
     return Promise.race([
-      queryDeliveryStatus(sessionId, query, { signal: controller.signal }),
+      queryFn(sessionId, query, { signal: controller.signal }),
       new Promise((_, reject) => {
         timer = setTimeout(() => {
           const error = dispatchStageTimeout('delivery status check', sessionId, timeoutMs)
@@ -2891,18 +2797,16 @@ export function install(rt) {
   }
 
   const hasDeliveryStatusBackend = (sessionId) => {
-    if (typeof ctx.sessionController?.deliveryStatus === 'function') return true
+    if (typeof rt.queryDeliveryStatus === 'function' && rt.queryDeliveryStatus !== queryDeliveryStatus) return true
     const sessionQuery = ctx.get?.('sessionQuery')
-    if (typeof sessionQuery?.queryDeliveryStatus === 'function') return true
     if (typeof sessionId === 'string' && sessionId !== '') {
       const liveAgent = ctx.get?.('agents')?.get?.(sessionId)
-      if (liveAgent && (typeof liveAgent.getDeliveryStatus === 'function'
-        || typeof liveAgent.session?.snapshotEvents === 'function')) {
+      if (liveAgent && typeof liveAgent.session?.snapshotEvents === 'function') {
         return true
       }
     }
     if (typeof sessionQuery?.observeSession === 'function') return true
-    if (typeof ctx.sessionController?.page === 'function') return true
+    if (typeof ctx.sessionController?.events === 'function') return true
     return false
   }
 
@@ -5220,14 +5124,9 @@ export function install(rt) {
           return { adopted: false, woken: false }
         }
         const msg = createUserMessage({ content: parked.content, source: parked.source })
-        const caps = dshCapabilities(agent)
-        if (caps.idempotency && typeof agent.send === 'function') {
-          agent.send(msg, target, true, { idempotencyKey: key })
-        } else {
-          agent.inbox?.remove?.(parked.id)
-          if (target === 'next-step' && typeof agent.steer === 'function') agent.steer(msg)
-          else agent.followup(msg)
-        }
+        agent.inbox?.remove?.(parked.id)
+        if (target === 'next-step' && typeof agent.steer === 'function') agent.steer(msg)
+        else agent.followup(msg)
         wakeEnqueued = true
         await boundedDispatchStage(
           Promise.resolve().then(() => ctx.sessions?.flush?.(agent.session)),
@@ -5603,8 +5502,8 @@ export function install(rt) {
   }, 'ds-bot: dsh adapter')
 
   // Shared durable session evidence reader used by `bot-tasks.js` and `channel.js`.
-  // Works on official DSH (`sessionQuery.observeSession` / `inspectSession` / `readSession`,
-  // `sessionPersistence.open`, `sessionController.inspect` / `page`), live loaded sessions,
+  // Works on DSH 0.4 (`sessionQuery.observeSession`, `sessionPersistence.open`,
+  // `sessionController.events`), live loaded sessions,
   // distinguishing missing sessions from I/O failures so recovery fails closed on errors,
   // and reporting `persisted: true` ONLY when events are proven to come from persisted
   // storage (never from a live-preferred switch or unflushed in-memory Session).
@@ -5632,6 +5531,23 @@ export function install(rt) {
       return result
     }
 
+    const classifyNotFound = async (error, fallbackNotFound) => {
+      try {
+        if (await hasPersistedSessionFileOnDisk(sessionId)) {
+          return {
+            status: 'error',
+            error: Object.assign(
+              new Error(`Persisted session log for ${sessionId} exists on disk but could not be read/indexed`),
+              { code: 'session/log_unreadable', cause: error },
+            ),
+          }
+        }
+      } catch (probeError) {
+        return { status: 'error', error: probeError }
+      }
+      return preferLiveIfNewer(fallbackNotFound)
+    }
+
     const query = serviceOf(ctx, 'sessionQuery')
     // Prefer point observation (`observeSession`) over `inspectSession` and `readSession`:
     // `observeSession` avoids `readSession`'s full-corpus `list()` preflight AND exposes
@@ -5641,13 +5557,25 @@ export function install(rt) {
       let obs
       try {
         obs = await query.observeSession(sessionId, { projectionMode: 'none', signal })
-        const events = Array.isArray(obs?.events) ? [...obs.events] : []
+        const rawEvents = Array.isArray(obs?.events) ? [...obs.events] : []
+        const persistedEventCount = Number.isInteger(obs?.persistedEventCount) && obs.persistedEventCount >= 0
+          ? obs.persistedEventCount
+          : undefined
         const isPrepared = obs?.source === 'prepared'
+        const events = preferPersisted && isPrepared && persistedEventCount !== undefined && persistedEventCount < rawEvents.length
+          ? rawEvents.slice(0, persistedEventCount)
+          : rawEvents
         const source = isPrepared ? 'persisted' : (obs?.source === 'live' ? 'live' : 'unknown')
-        return preferLiveIfNewer({ status: 'ok', events, persisted: isPrepared, source })
+        return preferLiveIfNewer({
+          status: 'ok',
+          events,
+          persisted: isPrepared,
+          source,
+          ...(persistedEventCount !== undefined ? { persistedEventCount } : {}),
+        })
       } catch (error) {
         if (isMissingSessionError(error) || isNotFoundSessionError(error)) {
-          return preferLiveIfNewer({ status: 'not_found', events: [], persisted: true, source: 'persisted' })
+          return classifyNotFound(error, { status: 'not_found', events: [], persisted: true, source: 'persisted' })
         }
         return { status: 'error', error }
       } finally {
@@ -5670,48 +5598,14 @@ export function install(rt) {
         })
       } catch (error) {
         if (error?.name === 'SessionPersistenceNotFoundError' || isMissingSessionError(error) || isNotFoundSessionError(error)) {
-          return preferLiveIfNewer({ status: 'not_found', events: [], persisted: true, source: 'persisted' })
+          return classifyNotFound(error, { status: 'not_found', events: [], persisted: true, source: 'persisted' })
         }
         return { status: 'error', error }
       } finally {
         try { await handle?.close?.() } catch {}
       }
     }
-    if (typeof query?.inspectSession === 'function') {
-      try {
-        const events = await query.inspectSession(sessionId, session => session?.snapshotEvents?.() ?? [], signal)
-        return preferLiveIfNewer({ status: 'ok', events: Array.isArray(events) ? events : [], persisted: false, source: 'unknown' })
-      } catch (error) {
-        if (isMissingSessionError(error) || isNotFoundSessionError(error)) {
-          return preferLiveIfNewer({ status: 'not_found', events: [], persisted: false, source: 'unknown' })
-        }
-        return { status: 'error', error }
-      }
-    }
-    if (typeof query?.readSession === 'function') {
-      try {
-        const seen = await query.readSession(sessionId)
-        return preferLiveIfNewer({ status: 'ok', events: Array.isArray(seen?.events) ? seen.events : [], persisted: false, source: 'unknown' })
-      } catch (error) {
-        if (isMissingSessionError(error) || isNotFoundSessionError(error)) {
-          return preferLiveIfNewer({ status: 'not_found', events: [], persisted: false, source: 'unknown' })
-        }
-        return { status: 'error', error }
-      }
-    }
-    const controller = ctx.sessionController
-    if (typeof controller?.inspect === 'function') {
-      try {
-        const seen = await controller.inspect(sessionId, signal)
-        return preferLiveIfNewer({ status: 'ok', events: Array.isArray(seen?.events) ? seen.events : [], persisted: false, source: 'unknown' })
-      } catch (error) {
-        if (isMissingSessionError(error) || isNotFoundSessionError(error)) {
-          return preferLiveIfNewer({ status: 'not_found', events: [], persisted: false, source: 'unknown' })
-        }
-        return { status: 'error', error }
-      }
-    }
-    if (typeof ctx.sessionController?.page === 'function' && typeof rt.eventsBackwards === 'function') {
+    if (typeof ctx.sessionController?.events === 'function' && typeof rt.eventsBackwards === 'function') {
       try {
         const collected = []
         const read = {}
@@ -5720,12 +5614,12 @@ export function install(rt) {
         }
         collected.reverse()
         if (collected.length === 0 && read.complete) {
-          return preferLiveIfNewer({ status: 'not_found', events: [], persisted: false, source: 'unknown' })
+          return classifyNotFound(undefined, { status: 'not_found', events: [], persisted: false, source: 'unknown' })
         }
         return preferLiveIfNewer({ status: 'ok', events: collected, persisted: false, source: 'unknown' })
       } catch (error) {
         if (isMissingSessionError(error) || isNotFoundSessionError(error)) {
-          return preferLiveIfNewer({ status: 'not_found', events: [], persisted: false, source: 'unknown' })
+          return classifyNotFound(error, { status: 'not_found', events: [], persisted: false, source: 'unknown' })
         }
         return { status: 'error', error }
       }
@@ -5811,7 +5705,6 @@ export function install(rt) {
     retireForegroundNotes,
     queryDeliveryStatus,
     readSessionEvidence,
-    registerPromptGate,
     yieldToolTurn,
     wasFallbackYielded,
     abortWorkExecution,

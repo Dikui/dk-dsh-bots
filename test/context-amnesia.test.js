@@ -10,6 +10,7 @@ import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createRuntime } from '../index.js'
+import { SOURCE_KIND } from '../src/host/constants.js'
 import { parseReview } from '../src/host/memory-entries.js'
 import { historyEntry, install as installParts } from '../src/host/parts.js'
 import { checkpointText, selectRetainedRange } from '../src/host/steward.js'
@@ -169,7 +170,7 @@ test('mid-turn condense uses compactRegion with retained tail instead of wiping 
       sessions: { messageProjections: [] },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: events.length } } }),
-        page: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
+        events: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
       },
       workspaceRegistry: { archiveSession: async () => {} },
     })
@@ -300,7 +301,7 @@ test('idle writeCheckpoint preserves reasoning effort on attempt 1, retries with
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: history.length + 1 } } }),
-      page: async () => ({ records: history.map(event => ({ event })), hasMore: false }),
+      events: async () => ({ records: history.map(event => ({ event })), hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -394,7 +395,7 @@ test('model-switch compaction retries target route with trimmed transcript when 
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 2 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -471,7 +472,7 @@ test('partLines flushes replies past page cap, askSteward scans past 2 pages on 
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: events.length + 1 } } }),
-      page: async ({ beforeSeq, maxMessages = 200 }) => {
+      events: async ({ beforeSeq, maxMessages = 200 }) => {
         const end = beforeSeq === undefined ? events.length : events.findIndex(e => e.seq >= beforeSeq)
         const sliceEnd = end === -1 ? events.length : end
         const sliceStart = Math.max(0, sliceEnd - maxMessages)
@@ -776,16 +777,17 @@ async function bootRealDshBot(t, { contextWindow = 100_000, defaultMaxTokens = 4
   root.provide('workspaceRegistry', {
     archiveSession: async () => {},
     unarchiveSession: async () => {},
-    resolveByPath: async () => ({ id: 'ws-1', rootPath: project }),
-    create: async () => ({ id: 'ws-1', rootPath: project }),
-    get: async () => ({ id: 'ws-1', rootPath: project }),
-    listAll: async () => [{ id: 'ws-1', rootPath: project }],
+    environments: { mainDirectory: id => (id === 'env-ws-1' ? project : undefined) },
+    findByMainDirectory: async dir => (dir === project ? [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }] : []),
+    create: async () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    get: async () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    listAll: async () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
   })
   root.provide('connection', { fetch: { register: () => () => {} } })
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)
@@ -875,10 +877,72 @@ test('real DSH BasicCompactionEngine: idle compactNow commits checkpoint carryin
   assert.ok(checkpointMsg, 'real DSH surface must hold committed [Checkpoint 1]')
   const ckptText = checkpointMsg.content.map(b => b.text ?? '').join('\n')
   assert.match(ckptText, /## Recent exchanges, word for word \(oldest first\)/)
-  assert.match(ckptText, /TURN1_PLAN: Option A uses cache, Option B uses refresh\./, 'idle checkpoint must keep prior Bot reply verbatim')
+  // DSH 0.4 BasicCompactionEngine.compactNow compacts with retainTokens=0, keepUnread=true,
+  // so the final assistant reply (TURN2_FINAL) moves off the surface into Recent exchanges
+  // (where its ~40k-char body fills RECENT_TOKENS, leaving TURN1_PLAN summarized above).
+  assert.doesNotMatch(ckptText, /TURN1_PLAN: Option A uses cache, Option B uses refresh\./, 'oversized TURN2_FINAL fills Recent exchanges while earlier TURN1_PLAN stays summarized')
+  assert.match(ckptText, /TURN2_FINAL: src\/auth\.js verified\./, 'idle checkpoint carries compacted final Bot reply in Recent exchanges')
   assert.match(ckptText, /## Recent tool activity \(oldest first\)/)
   assert.match(ckptText, /read\(src\/auth\.js\) -> ok/, 'idle checkpoint must record real tool call and result')
-  assert.doesNotMatch(ckptText, /You: TURN2_FINAL: src\/auth\.js verified\./, 'idle checkpoint must not duplicate the tail message already kept on surface')
+  assert.match(ckptText, /## Earlier messages to you, word for word \(oldest first\)/)
+  assert.match(ckptText, /Start auth audit/)
+})
+
+test('real DSH BasicCompactionEngine: idle compactNow avoids duplicating native <recent-messages> while keeping bot messages verbatim', async (t) => {
+  const bulk = 'Older background notes. '.repeat(1_000) // ~24k chars (~6k tokens)
+  const { root, agent, calls, runTurn } = await (async () => {
+    const boot = await bootRealDshBot(t, {
+      contextWindow: 50_000,
+      defaultMaxTokens: 4_000,
+      checkRatio: 0.45, // usable=46,000, check=20,700
+      onTurn(step) {
+        if (step === 1) return { text: `TURN1_BULK\n${bulk}`, usage: { inputTokens: 2_000, outputTokens: 6_000 } }
+        if (step === 2) return { text: 'TURN2_ACK', usage: { inputTokens: 8_500, outputTokens: 100 } }
+        if (step === 3) return { toolCall: { id: 'tc-dedup-1', name: 'read', args: { path: 'src/auth.js' } }, usage: { inputTokens: 9_000, outputTokens: 100 } }
+        return { text: 'TURN3_FINAL: auth checked cleanly', usage: { inputTokens: 22_000, outputTokens: 100 } }
+      },
+    })
+    return { ...boot, root: boot.rt.ctx }
+  })()
+
+  await runTurn('Start initial review')
+  await new Promise((resolve) => {
+    const off = root.on('agent/status', ({ agent: a, status }) => {
+      if (a.id === agent.id && status === 'idle') { off(); resolve() }
+    })
+    agent.followup(createUserMessage({
+      content: [{ type: 'text', text: 'BOT_COORD_REQUEST: keep verbatim' }],
+      source: { kind: SOURCE_KIND, form: 'relay', role: 'request', senderName: 'PeerBot' },
+    }))
+  })
+  await runTurn('Inspect src/auth.js now')
+
+  const deadline = Date.now() + 5_000
+  while (!calls.some(c => c.kind === 'checkpoint') && Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 15))
+  }
+  await new Promise(r => setTimeout(r, 80))
+
+  assert.ok(calls.some(c => c.kind === 'checkpoint'), 'real idle checkpoint must run')
+  const derived = agent.session.deriveMessages()
+  const checkpointMsg = derived.find(m => m.role === 'user' && (m.content ?? []).some(b => String(b.text ?? '').includes('[Checkpoint 1]')))
+  assert.ok(checkpointMsg, 'real DSH surface must hold committed [Checkpoint 1]')
+  const fullText = checkpointMsg.content.map(b => b.text ?? '').join('\n')
+  const summaryMatch = fullText.match(/<compacted-summary>([\s\S]*?)<\/compacted-summary>/)
+  const recentMatch = fullText.match(/<recent-messages>([\s\S]*?)<\/recent-messages>/)
+  assert.ok(summaryMatch, 'DSH framing must contain <compacted-summary>')
+  assert.ok(recentMatch, 'DSH framing must contain <recent-messages>')
+  const summaryText = summaryMatch[1]
+  const recentText = recentMatch[1]
+
+  assert.match(recentText, /TURN3_FINAL: auth checked cleanly/)
+  assert.match(recentText, /\[Tool call\] read\(\{"path":"src\/auth\.js"\}\)/)
+  assert.match(recentText, /\[User\] Inspect src\/auth\.js now/)
+  assert.doesNotMatch(summaryText, /## Recent exchanges/)
+  assert.doesNotMatch(summaryText, /## Recent tool activity/)
+  assert.doesNotMatch(summaryText, /Inspect src\/auth\.js now/)
+  assert.match(summaryText, /BOT_COORD_REQUEST: keep verbatim/)
+  assert.match(summaryText, /Start initial review/)
 })
 
 test('real DSH BasicCompactionEngine: mid-turn compactRegion keeps recent verbatim tool-call/result tail intact on surface', async (t) => {
@@ -925,7 +989,7 @@ test('freshMemoryView rebuilds current authorized memory snapshot and advances s
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -1007,7 +1071,7 @@ test('summaryThrough retries shorter on max-tokens, keeps substantial truncated 
       sessions: { messageProjections: [] },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
       workspaceRegistry: { archiveSession: async () => {} },
     })
@@ -1214,7 +1278,7 @@ test('noteAttempts keeps substantial truncated partial note when retries hit max
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -1292,7 +1356,7 @@ test('max-tokens and overflow retries shrink input to leave output headroom unde
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -1439,7 +1503,7 @@ test('retries strip frozen reasoning blocks, cap huge defaultMaxTokens, avoid du
       sessions: { messageProjections: [] },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
       workspaceRegistry: { archiveSession: async () => {} },
     })
@@ -1517,7 +1581,7 @@ test('retries strip frozen reasoning blocks, cap huge defaultMaxTokens, avoid du
       sessions: { messageProjections: [] },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
       workspaceRegistry: { archiveSession: async () => {} },
     })
@@ -1571,7 +1635,7 @@ test('retries strip frozen reasoning blocks, cap huge defaultMaxTokens, avoid du
       sessions: { messageProjections: [] },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
       workspaceRegistry: { archiveSession: async () => {} },
     })

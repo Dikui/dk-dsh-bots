@@ -58050,8 +58050,7 @@ init_mentions();
 init_i18n();
 init_text();
 var EMPTY_REVEALED_SECRETS = /* @__PURE__ */ new Set();
-var projects = typeof import_dsh_client_ui_primitives.projectUserText === "function";
-var canDrawUserMessages = (drawsUserContent = false) => projects || drawsUserContent;
+var canDrawUserMessages = (drawsUserContent = false) => Boolean(drawsUserContent);
 var USER_SOURCE_SLOT = "conversation.chat.user.before";
 function installUserBubble(slots, drawRows) {
   let dispose;
@@ -58125,55 +58124,6 @@ function userTextParts(text, bots, referenceLabels = [], time, mentionRefs) {
   }
   if (cursor < text.length) parts.push({ text: text.slice(cursor) });
   return parts;
-}
-function renderProjectedSegment(text, keyPrefix, bots, referenceLabels, skillNames, references, actions, time, mentionRefs) {
-  return userTextParts(text, bots, referenceLabels, time, mentionRefs).map((part, index) => part.bot ? (0, import_react44.createElement)(
-    "button",
-    { key: `${keyPrefix}:${index}`, type: "button", className: "bt-umention", title: `@${part.bot.name}`, onClick: () => actions.openSession(part.bot.id) },
-    (0, import_react44.createElement)(BotMark, { bot: part.bot, size: 16 }),
-    part.label
-  ) : (0, import_react44.createElement)(import_react44.Fragment, { key: `${keyPrefix}:${index}` }, import_dsh_client_ui_primitives.projectUserText(part.text, referenceLabels, skillNames, "skill", references)));
-}
-function UserText({ text, fullText, fullSecrets, revealedSecrets, onToggleSecret, bots, referenceLabels, skillNames, references, actions, time, mentionRefs }) {
-  const secretSpans = fullSecrets && fullSecrets.length > 0 ? projectSecretsToSlice(fullText ?? text, text, fullSecrets) : [];
-  if (secretSpans.length === 0) {
-    return renderProjectedSegment(text, "p", bots, referenceLabels, skillNames, references, actions, time, mentionRefs);
-  }
-  const nodes = [];
-  let cursor = 0;
-  for (let i = 0; i < secretSpans.length; i += 1) {
-    const span = secretSpans[i];
-    if (span.start > cursor) {
-      nodes.push(...renderProjectedSegment(text.slice(cursor, span.start), `t${i}`, bots, referenceLabels, skillNames, references, actions, time, sliceMentionRefs(mentionRefs, cursor, span.start)));
-    }
-    const isOpen = Boolean(revealedSecrets?.has(span.key));
-    const label = isOpen ? t("Hide secret") : t("Reveal secret");
-    nodes.push((0, import_react44.createElement)(
-      "span",
-      {
-        key: `s:${span.key}:${i}`,
-        className: `dsb-secret${isOpen ? " is-revealed" : ""}`,
-        "data-secret-masked": isOpen ? void 0 : ""
-      },
-      (0, import_react44.createElement)("span", { className: "dsb-secret-val" }, isOpen ? span.raw : span.masked),
-      (0, import_react44.createElement)("button", {
-        type: "button",
-        className: "dsb-secret-toggle",
-        "aria-pressed": isOpen,
-        "aria-label": label,
-        title: label,
-        onClick: (event) => {
-          event?.stopPropagation?.();
-          onToggleSecret?.(span.key);
-        }
-      }, isOpen ? (0, import_react44.createElement)(HideIcon) : (0, import_react44.createElement)(EyeIcon))
-    ));
-    cursor = span.end;
-  }
-  if (cursor < text.length) {
-    nodes.push(...renderProjectedSegment(text.slice(cursor), "end", bots, referenceLabels, skillNames, references, actions, time, sliceMentionRefs(mentionRefs, cursor, text.length)));
-  }
-  return nodes;
 }
 function BotMention({ node, raw, interactive, sessionId, useRoster, actions }) {
   const bot = useRoster((roster) => mentionableBots(roster, sessionId).find((item) => item.id === node.data.botId));
@@ -58323,22 +58273,6 @@ function EarlierUserAttachments({ row, sessionId }) {
     })
   );
 }
-function Attachments({ attachments, renderMessageImages }) {
-  const compact2 = attachments.length > 1;
-  return (0, import_react44.createElement)("div", { className: "bt-uattach" }, attachments.map((block, index) => {
-    if (block.type === "image") {
-      return renderMessageImages ? (0, import_react44.createElement)(import_react44.Fragment, { key: index }, renderMessageImages({ images: [{ attachment: block.attachment }], align: "end", compact: compact2 })) : null;
-    }
-    const file = block.attachment;
-    const meta = [import_dsh_client_ui_primitives.fileExtension?.(file.name)?.toUpperCase().slice(0, 8), import_dsh_client_ui_primitives.fileSizeText?.(file.bytes)].filter(Boolean).join(" · ");
-    return (0, import_react44.createElement)(
-      "span",
-      { key: index, className: "bt-ufile", title: file.name },
-      import_dsh_client_ui_primitives.FileTypeIcon ? (0, import_react44.createElement)(import_dsh_client_ui_primitives.FileTypeIcon, { path: file.name, className: "bt-ufile-icon" }) : null,
-      (0, import_react44.createElement)("span", { className: "bt-ufile-text" }, (0, import_react44.createElement)("span", { className: "bt-ufile-name" }, file.name), meta ? (0, import_react44.createElement)("span", { className: "bt-ufile-meta" }, meta) : null)
-    );
-  }));
-}
 async function savePresentedFile(target) {
   const parts = [];
   let saved;
@@ -58421,38 +58355,6 @@ var ViaTag = ({ via }) => {
   }
   return (0, import_react44.createElement)("span", { className: "bt-uvia" }, t("via {platform}", { platform: t(imPlatform(via)?.name ?? via) }));
 };
-function ProjectedContent({ data, text, shown, folded, control, fullSecrets, revealedSecrets, onToggleSecret, roster, sessionId, actions, renderMessageImages, openFile, openSkill, onClick, mentionRefs }) {
-  const { attachments, rest } = contentParts(data.content);
-  const referenceLabels = data.referenceLabels ?? [];
-  const references = openFile && openSkill ? { openFile, openSkill } : void 0;
-  const body = (0, import_react44.createElement)(UserText, {
-    text: shown,
-    time: data.time,
-    mentionRefs,
-    fullText: text,
-    fullSecrets,
-    revealedSecrets,
-    onToggleSecret,
-    bots: mentionableBots(roster, sessionId),
-    referenceLabels,
-    skillNames: data.skillNames ?? [],
-    references,
-    actions
-  });
-  return (0, import_react44.createElement)(
-    import_react44.Fragment,
-    null,
-    attachments.length > 0 ? (0, import_react44.createElement)(Attachments, { attachments, renderMessageImages }) : null,
-    text !== "" || rest.length > 0 ? (0, import_react44.createElement)(
-      "div",
-      { className: "bt-ubody", title: clock3(data.time), "data-folded": folded || void 0, "data-text-interaction-source": text !== "" ? "" : void 0, onClick },
-      control ? (0, import_react44.createElement)("div", { className: "bt-fold-body" }, body) : body,
-      control,
-      rest.map((block, index) => import_dsh_client_ui_primitives.JsonBlock ? (0, import_react44.createElement)(import_dsh_client_ui_primitives.JsonBlock, { key: index, label: t("Content"), payload: block }) : null)
-    ) : null,
-    referenceLabels.length > 0 ? (0, import_react44.createElement)("div", { className: "bt-urefs" }, t("Referenced {labels}", { labels: referenceLabels.join(t(", ")) })) : null
-  );
-}
 function HostContent({ data, prepared, shown, folded, control, loadImage, renderFactorySlot, onClick, mentionRefs }) {
   const referenceLabels = data.referenceLabels ?? [];
   const content = renderFactorySlot("conversation.chat.user.content", {
@@ -58473,45 +58375,22 @@ function HostContent({ data, prepared, shown, folded, control, loadImage, render
     referenceLabels.length > 0 ? (0, import_react44.createElement)("div", { className: "bt-urefs" }, t("Referenced {labels}", { labels: referenceLabels.join(t(", ")) })) : null
   );
 }
-var USER_ROSTER_FIELDS = ["bots", "byId", "roomsById", "imVia", "apiVia", "api"];
-function UserMessageCell({ node, sessionId, useRoster, actions, renderMessageImages, openFile, openSkill, loadImage, renderFactorySlot }) {
+function UserMessageCell({ node, sessionId, useRoster, loadImage, renderFactorySlot }) {
   const data = node.data ?? {};
-  const prev = (0, import_react44.useRef)(null);
-  const picked = useRoster((value) => {
-    if (!projects) {
-      const apiName2 = value.apiVia?.[sessionId]?.[data.seq];
-      return (apiName2 ? `api:${apiName2}` : void 0) ?? viaOf2(data.source, value) ?? value.imVia?.[sessionId]?.[data.seq];
-    }
-    const last = prev.current;
-    if (last !== null && value !== null && value !== void 0 && USER_ROSTER_FIELDS.every((key) => last[key] === value[key])) return last;
-    prev.current = value;
-    return value;
+  const via = useRoster((value) => {
+    const apiName = value.apiVia?.[sessionId]?.[data.seq];
+    return (apiName ? `api:${apiName}` : void 0) ?? viaOf2(data.source, value) ?? value.imVia?.[sessionId]?.[data.seq];
   });
-  const roster = projects ? picked : null;
-  const apiName = projects ? roster.apiVia?.[sessionId]?.[data.seq] : void 0;
-  const prepared = projects ? void 0 : hostContent(data.content, data);
-  const text = prepared?.text ?? contentParts(data.content).text;
+  const prepared = hostContent(data.content, data);
+  const text = prepared.text;
   const mentionRefs = useSessionMentions(sessionId, text.includes("@") ? data.seq : void 0);
   const steering = node.kind === "steering";
   const sentAt = Number.isFinite(data.time) ? messageClock(data.time) : void 0;
-  const via = projects ? (apiName ? `api:${apiName}` : void 0) ?? viaOf2(data.source, roster) ?? roster.imVia?.[sessionId]?.[data.seq] : picked;
-  const { shown, folded, control, shownMentionRefs } = useFold(text, { markdown: false, mentionRefs: projects ? mentionRefs?.lines : mentionRefs?.joined });
+  const { shown, folded, control, shownMentionRefs } = useFold(text, { markdown: false, mentionRefs: mentionRefs?.joined });
   const fullSecrets = (0, import_react44.useMemo)(() => detectSecrets(text), [text]);
-  const [revealedSecrets, setRevealedSecrets] = (0, import_react44.useState)(EMPTY_REVEALED_SECRETS);
-  (0, import_react44.useEffect)(() => {
-    setRevealedSecrets((prev2) => prev2.size === 0 ? prev2 : EMPTY_REVEALED_SECRETS);
-  }, [text]);
-  const onToggleSecret = (key) => {
-    setRevealedSecrets((prev2) => {
-      const next = new Set(prev2);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
   const copyText2 = (0, import_react44.useMemo)(
-    () => fullSecrets.length > 0 ? maskSecrets(text, revealedSecrets) : text,
-    [text, fullSecrets, revealedSecrets]
+    () => fullSecrets.length > 0 ? maskSecrets(text, EMPTY_REVEALED_SECRETS) : text,
+    [text, fullSecrets]
   );
   const row = (0, import_react44.useRef)(null);
   const [toolsOpen, setToolsOpen] = (0, import_react44.useState)(false);
@@ -58538,7 +58417,7 @@ function UserMessageCell({ node, sessionId, useRoster, actions, renderMessageIma
     (0, import_react44.createElement)(
       "div",
       { className: "bt-ustack" },
-      prepared === void 0 ? (0, import_react44.createElement)(ProjectedContent, { ...fold, fullSecrets, revealedSecrets, onToggleSecret, roster, sessionId, actions, renderMessageImages, openFile, openSkill, mentionRefs: shownMentionRefs }) : (0, import_react44.createElement)(HostContent, { ...fold, prepared, loadImage, renderFactorySlot, mentionRefs: shownMentionRefs }),
+      (0, import_react44.createElement)(HostContent, { ...fold, prepared, loadImage, renderFactorySlot, mentionRefs: shownMentionRefs }),
       sentAt || via ? (0, import_react44.createElement)("div", { className: "bt-utime", title: clockLabel(data.time) }, ...via ? [(0, import_react44.createElement)(ViaTag, { key: "via", via })] : [], sentAt) : null
     ),
     text === "" ? null : (0, import_react44.createElement)("div", { className: "bt-utools", "data-open": toolsOpen || void 0 }, (0, import_react44.createElement)(CopyButton, { text: copyText2 }))
@@ -94250,7 +94129,7 @@ function watchBotCompletions({ roster, sessions, statuses, unread, ui, onReconci
 var EMPTY_SESSION_STATUS = /* @__PURE__ */ new Map();
 function hasContextProperty(ctx, name) {
   const props = ctx?.reflect?.props;
-  return Boolean(props && (Object.hasOwn(props, name) || Object.hasOwn(props, name.replaceAll(".", ":"))));
+  return Boolean(props && Object.hasOwn(props, name.replaceAll(".", ":")));
 }
 function readServiceMember(ctx, serviceName, propName) {
   const dotted = `${serviceName}.${propName}`;
@@ -94268,49 +94147,36 @@ function callServiceMethod(ctx, serviceName, methodName, ...args) {
   return typeof service2?.[methodName] === "function" ? service2[methodName](...args) : void 0;
 }
 function createSessionStatusSource(ctx) {
-  const uiSession = ctx.uiSession;
   const listeners6 = /* @__PURE__ */ new Set();
   let disposed = false;
   let active = null;
   let unsubActive = null;
-  let dottedSource = null;
-  let fallbackSource = null;
   const emit = () => {
     if (disposed) return;
     for (const listener of Array.from(listeners6)) listener();
   };
-  const rebind = () => {
+  const bind = (next) => {
     if (disposed) return;
-    const next = dottedSource ?? fallbackSource ?? null;
-    if (next === active) return;
+    const normalized2 = next && typeof next.getSnapshot === "function" ? next : null;
+    if (normalized2 === active) return;
     unsubActive?.();
     unsubActive = null;
-    active = next;
+    active = normalized2;
     if (active && typeof active.subscribe === "function") {
       unsubActive = active.subscribe(emit);
     }
     emit();
   };
-  const dottedFiber = typeof ctx.inject === "function" ? ctx.inject(["uiSession.sessionStatus"], (scope) => {
+  const fiber = typeof ctx.inject === "function" ? ctx.inject(["uiSession:sessionStatus"], (scope) => {
     scope.effect(() => {
       if (disposed) return () => {
       };
-      const status = scope["uiSession.sessionStatus"];
-      dottedSource = status && typeof status.getSnapshot === "function" ? status : null;
-      rebind();
+      bind(scope["uiSession:sessionStatus"]);
       return () => {
-        dottedSource = null;
-        rebind();
+        bind(null);
       };
-    }, "ds-bot: uiSession.sessionStatus");
+    }, "ds-bot: uiSession:sessionStatus");
   }) : null;
-  if (!hasContextProperty(ctx, "uiSession.sessionStatus")) {
-    const direct = uiSession?.sessionStatus;
-    if (direct && typeof direct.getSnapshot === "function") {
-      fallbackSource = direct;
-      rebind();
-    }
-  }
   return {
     source: {
       getSnapshot: () => disposed ? EMPTY_SESSION_STATUS : active?.getSnapshot?.() ?? EMPTY_SESSION_STATUS,
@@ -94329,10 +94195,8 @@ function createSessionStatusSource(ctx) {
       unsubActive?.();
       unsubActive = null;
       active = null;
-      dottedSource = null;
-      fallbackSource = null;
       listeners6.clear();
-      dottedFiber?.dispose?.();
+      fiber?.dispose?.();
     }
   };
 }

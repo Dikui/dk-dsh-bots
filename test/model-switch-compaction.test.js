@@ -84,7 +84,7 @@ function start({ summarize = true, outlet = false, stream, messages = [{ role: '
     // The checkpoint carries the latest messages of the part word for word.
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 2 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -131,7 +131,7 @@ test('a checkpoint reads past ten pages to keep the latest initiating request', 
   }))
   let pages = 0
   ctx.sessionController.resolveAgent = async () => ({ agent: { id: 'b2', session: { seq: history.length } } })
-  ctx.sessionController.page = async ({ beforeSeq, maxMessages }) => {
+  ctx.sessionController.events = async ({ beforeSeq, maxMessages }) => {
     pages += 1
     const end = beforeSeq ?? history.length
     const start = Math.max(0, end - maxMessages)
@@ -177,7 +177,7 @@ for (const summary of ['Progress recorded.', 'Long summary. '.repeat(1000), ''])
       },
     })
     t.after(stop)
-    ctx.sessionController.page = async () => ({ records: [{ event: {
+    ctx.sessionController.events = async () => ({ records: [{ event: {
       seq: 1, time: 1, type: 'user/message',
       data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Keep this request. '.repeat(200) }] },
     } }], hasMore: false })

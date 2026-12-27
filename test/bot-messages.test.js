@@ -76,15 +76,16 @@ async function start(seed) {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
       get: () => undefined,
-      resolveByPath: async () => undefined,
-      create: async path => ({ id: 'w1', path }),
+      environments: { mainDirectory: () => undefined },
+      findByMainDirectory: async () => [],
+      create: async () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
       archiveSession: async () => {},
     },
     sessionController: {
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {}, messageProjections: [] },
@@ -665,7 +666,7 @@ test('a joined request crosses a part switch and is handed back in the new part'
   emit('b', 'assistant/message', assistantText('half'))
   emit('b', 'user/message', { content: textBlock('[Message from Chief]\nmore'), source: replySource('request', { exchangeId: 'e1' }) })
   // The model call hits the window: the turn stops and the part moves on.
-  await fire('agent/request-error', { failure: { code: 'CONTEXT_WINDOW_EXCEEDED' }, signal: AbortSignal.timeout(60_000), agent: agentOf('b') })
+  await fire('agent/request-finish', { reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } }, signal: AbortSignal.timeout(60_000), agent: agentOf('b') })
   emit('b', 'turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'CONTEXT_WINDOW_EXCEEDED' } } })
   // Neither the trigger nor the joined request answers from the old part.
   for (let count = 0; count < 200 && agents.get('s1')?.calls.find(([, message]) => message.source?.handoff === true) === undefined; count += 1) await delay(5)
@@ -1094,7 +1095,7 @@ test('Bots keep delegating and posting with no count of messages or rounds', asy
 function earlierParts(events) {
   const writer = { id: 'b', name: 'Writer', createdAt: 1, sessionId: 'b2', segments: [{ sessionId: 'b1', endedAt: 2 }] }
   const rt = {
-    ctx: { on() {}, effect() {}, get() {}, sessionController: { page: async () => ({ records: events.map(event => ({ event })), hasMore: false }) } },
+    ctx: { on() {}, effect() {}, get() {}, sessionController: { events: async () => ({ records: events.map(event => ({ event })), hasMore: false }) } },
     config: {},
     state: { exchangeTurns: {} },
     chatOwners: new Map([['b2', 'b']]),
@@ -1179,7 +1180,7 @@ test('earlierPage skips an empty intermediate part so two divider lines never st
     b2: [{ type: 'user/message', seq: 1, time: 150, data: { content: [{ type: 'text', text: '[Handoff · part 2]' }], source: { kind: 'bot', handoff: true } } }],
   }
   const rt = {
-    ctx: { on() {}, effect() {}, get() {}, sessionController: { page: async ({ address }) => ({ records: (byPart[address.sessionId] ?? []).map(event => ({ event })), hasMore: false }) } },
+    ctx: { on() {}, effect() {}, get() {}, sessionController: { events: async ({ address }) => ({ records: (byPart[address.sessionId] ?? []).map(event => ({ event })), hasMore: false }) } },
     config: {},
     state: { exchangeTurns: {} },
     chatOwners: new Map([['b3', 'b']]),
@@ -1216,7 +1217,7 @@ test('an agentless part keeps the turn that opened on an older page', async () =
     events.push({ seq, type: 'user/message', time: seq, data: { content: [{ type: 'text', text: `m${seq}` }], source: { kind: 'user' } } })
   }
   const rt = earlierParts([])
-  rt.ctx.sessionController.page = async ({ beforeSeq, maxMessages }) => {
+  rt.ctx.sessionController.events = async ({ beforeSeq, maxMessages }) => {
     let list = events.filter(event => !Number.isInteger(beforeSeq) || event.seq < beforeSeq)
     const hasMore = list.length > maxMessages
     if (hasMore) list = list.slice(-maxMessages)
@@ -1331,7 +1332,7 @@ test('one turn keeps its identity across two earlier pages', async (t) => {
   }
   ctx.sessionController = {
     resolveAgent: async (sessionId) => ({ agent: { id: sessionId, session: sessionId === 'cur' ? session : { id: sessionId, seq: 1, snapshotEvents: () => [] } } }),
-    page: async ({ address, throughSeq, beforeSeq, maxMessages }) => {
+    events: async ({ address, throughSeq, beforeSeq, maxMessages }) => {
       if (address.sessionId !== 'cur') return { records: [], hasMore: false }
       let list = log.filter(event => event.seq <= throughSeq && (!Number.isInteger(beforeSeq) || event.seq < beforeSeq))
       const hasMore = list.length > maxMessages
@@ -1375,7 +1376,7 @@ test('an image offload failure moves the Bot on, without its latest messages the
     agent.session.eventAt = seq => ends.get(id)?.[seq]
     emit(id, 'turn/start', { turn: 1 })
     emit(id, 'user/message', { content: textBlock('look at this'), source: { kind: 'user' } })
-    await fire('agent/request-error', { failure: { code }, signal: AbortSignal.timeout(60_000), agent })
+    await fire('agent/request-finish', { reason: { kind: 'error', failure: { code } }, signal: AbortSignal.timeout(60_000), agent })
     emit(id, 'turn/end', { turn: 1, reason: { kind: 'error', error: { code } } })
   }
   const handoffIn = id => agents.get(id)?.calls.find(([, message]) => message.source?.handoff === true)?.[1]
@@ -1456,7 +1457,7 @@ for (const [id, failure] of [
     const agent = agentOf(id)
     agent.session.requestHeader = () => ({ config: { provider: 'custom', model: 'model' } })
     emit(id, 'assistant/message', assistantText('Earlier work'))
-    const refuse = failure => fire('agent/request-error', { agent, failure, signal: AbortSignal.timeout(60_000) })
+    const refuse = failure => fire('agent/request-finish', { agent, reason: { kind: 'error', failure }, signal: AbortSignal.timeout(60_000) })
 
     // A generic refusal of a part below its hard line says nothing about its size.
     await refuse({ code: 'INVALID_REQUEST', status: 400, message: 'invalid tool schema' })
@@ -1483,11 +1484,11 @@ test('a generic refusal of a part past its hard line moves it on; one below does
   agent.session.requestHeader = () => ({ config: { provider: 'custom', model: 'model' } })
   emit('b', 'assistant/message', assistantText('Earlier work'))
   const failure = { code: 'INVALID_REQUEST', status: 400, message: 'Bad Request' }
-  await fire('agent/request-error', { agent, failure, signal: AbortSignal.timeout(60_000) })
+  await fire('agent/request-finish', { agent, reason: { kind: 'error', failure }, signal: AbortSignal.timeout(60_000) })
   await delay(30)
   assert.equal(made, 0)
   tokens = 120_000
-  await fire('agent/request-error', { agent, failure, signal: AbortSignal.timeout(60_000) })
+  await fire('agent/request-finish', { agent, reason: { kind: 'error', failure }, signal: AbortSignal.timeout(60_000) })
   for (let at = 0; at < 200 && made === 0; at += 1) await delay(5)
   assert.equal(made, 1)
 })
@@ -1511,7 +1512,7 @@ test('LM Studio image URL rejection stays a 400 even past the context hard line'
     const failure = { code, message }
     emit('b', 'turn/start', { turn })
     emit('b', 'user/message', { content: textBlock('Describe the PNG in the workspace'), source: { kind: 'user' } })
-    await fire('agent/request-error', { agent, failure, signal: AbortSignal.timeout(60_000) })
+    await fire('agent/request-finish', { agent, reason: { kind: 'error', failure }, signal: AbortSignal.timeout(60_000) })
     assert.notEqual(rt.liveOf('b').switched, true)
     emit('b', 'turn/end', { turn, reason: { kind: 'error', error: failure } })
     const recorded = rt.botOf('b').failures?.b
@@ -1550,7 +1551,7 @@ for (const id of ['b', 'gb']) {
       events.push(session.append(type, data, surface ? { surfaceOp: 'append' } : undefined))
       emit(id, type, data)
     }
-    ctx.sessionController.page = async ({ address, beforeSeq }) => ({
+    ctx.sessionController.events = async ({ address, beforeSeq }) => ({
       records: address.sessionId === id ? events.filter(event => beforeSeq === undefined || event.seq < beforeSeq).map(event => ({ event })) : [],
       hasMore: false,
     })
@@ -1576,7 +1577,7 @@ for (const id of ['b', 'gb']) {
     assert.ok(history > 60_000)
     assert.ok(before.totalTokens - heuristic > 50_000, 'structural image references cannot stand in for the removed visual tokens')
 
-    await fire('agent/request-error', { agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED' }, signal: AbortSignal.timeout(60_000) })
+    await fire('agent/request-finish', { agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } }, signal: AbortSignal.timeout(60_000) })
     for (let count = 0; count < 200 && !agentOf('s1').calls.some(([, message]) => message.source?.handoff); count += 1) await delay(5)
     const handoff = agentOf('s1').calls.find(([, message]) => message.source?.handoff)?.[1]
     assert.ok(handoff, 'the shorter part can replace the model-priced images')
@@ -1607,7 +1608,7 @@ for (const id of ['b', 'gb']) {
       agent.session.requestHeader = () => ({ config: { provider: 'custom', model: 'model' } })
       return ctx.listeners.get('agent/pre-step').at(-1)({ agent, messages: [], step: 1, signal: AbortSignal.timeout(60_000) }, async () => 'next')
     }
-    const overflow = agent => fire('agent/request-error', { agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'Tools exceed the context window' }, signal: AbortSignal.timeout(60_000) })
+    const overflow = agent => fire('agent/request-finish', { agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'Tools exceed the context window' } }, signal: AbortSignal.timeout(60_000) })
     const waitForHandoff = async (sessionId) => {
       for (let count = 0; count < 200 && !agentOf(sessionId).calls.some(([, message]) => message.source?.handoff); count += 1) await delay(5)
       const handoff = agentOf(sessionId).calls.find(([, message]) => message.source?.handoff)?.[1]
@@ -1674,7 +1675,7 @@ for (const id of ['b', 'gb']) {
         agent.session.seq = events.length
         emit(id, type, data)
       }
-      ctx.sessionController.page = async ({ address, beforeSeq }) => ({
+      ctx.sessionController.events = async ({ address, beforeSeq }) => ({
         records: address.sessionId === id ? events.filter(event => beforeSeq === undefined || event.seq < beforeSeq).map(event => ({ event })) : [],
         hasMore: false,
       })
@@ -1689,7 +1690,7 @@ for (const id of ['b', 'gb']) {
         assert.deepEqual(decision, { kind: 'enter', messages: [] })
       } else {
         record('user/message', input)
-        await fire('agent/request-error', { agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED' }, signal: AbortSignal.timeout(60_000) })
+        await fire('agent/request-finish', { agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } }, signal: AbortSignal.timeout(60_000) })
       }
       const ready = () => agentOf('s1').calls.some(([, message]) => message.source?.handoff)
         && (!pending || agentOf('s1').calls.some(([, message]) => textOf(message.content) === textOf(input.content)))

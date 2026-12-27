@@ -7,7 +7,7 @@ import { setTimeout as realDelay } from 'node:timers/promises'
 import { Context, Service, symbols as cordisSymbols } from '@deepseek-ai/cordis'
 import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createRuntime } from '../index.js'
 import { install as installSteer } from '../src/host/steer.js'
 import { SOURCE_KIND } from '../src/host/constants.js'
@@ -34,7 +34,7 @@ async function createSteerLoopRig(t, {
     mainBotIds: ['a'],
     workspaceId: 'w1',
     bots: {
-      a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'dm-a', createdAt: 1 },
+      a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'dm-a', workDir, createdAt: 1 },
     },
     rooms: {},
     agents: {},
@@ -190,7 +190,7 @@ async function createSteerLoopRig(t, {
     resolveAgent: async () => ({ agent }),
     create: async () => ({ sessionId: 'dm-a' }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     async prompt(request) {
       if (typeof onPrompt === 'function') await onPrompt(request)
       const message = createUserMessage({
@@ -220,10 +220,11 @@ async function createSteerLoopRig(t, {
       sessions: root.sessions,
       tools: root.tools,
       workspaceRegistry: {
-        get: () => ({ id: 'w1', path: workDir }),
-        list: () => [{ id: 'w1', path: workDir }],
-        resolveByPath: async () => undefined,
-        create: async path => ({ id: 'w1', path }),
+        get: () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
+        list: () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+        environments: { mainDirectory: id => (id === 'env-w1' ? workDir : undefined) },
+        findByMainDirectory: async () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+        create: async () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
         archiveSession: async () => {},
       },
       sessionController,
@@ -275,7 +276,7 @@ async function createSteerLoopRig(t, {
   }, { prepend: true })
   rt.botModelServices.llm.registerAdapter(['steer-test'], new SteerTestAdapter())
   const selection = rt.botModelServices.encodeSelection({ provider: 'steer-test', model: 'test' })
-  const agent = await root.agentLoop.create(SessionId('dm-a'), { ...selection, cwd: workDir })
+  const agent = await createTestAgent(root, SessionId('dm-a'), { ...selection }, { cwd: workDir })
   t.after(async () => {
     try { agent.cancel({ kind: 'disposed' }) } catch {}
     toolGate.resolve()

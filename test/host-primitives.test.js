@@ -11,11 +11,7 @@ import { test } from 'node:test'
 
 // Names the client reads only behind a fallback, for DSH releases on either side of
 // a change. Each needs a reason, so a stale entry is easy to spot and drop.
-const OPTIONAL = {
-  // Releases before 0.2.1-alpha.3 drew user text with it; later ones by the
-  // conversation.user.text factory (user-message.js draws with either).
-  projectUserText: 'user text before DSH 0.2.1-alpha.3',
-}
+const OPTIONAL = {}
 
 const harness = process.env.DSH_HARNESS
 // In 0.3 the plugin is loaded separately from the frontend shell.

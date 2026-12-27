@@ -890,7 +890,6 @@ describe('Bot-to-Bot handoff delivery and wakeup regressions (#2694, #2695)', ()
     const agentB = makeFakeAgent('sess-b', { status: 'idle' })
     const deliveryKey = 'work:w-crash:1'
     const ctx = makeFakeCtx(new Map([['sess-b', agentB]]))
-    ctx.sessionController.deliveryStatus = async () => ({ status: 'completed', consumed: true, turn: 1, assistantText: 'Recovered answer' })
     const rt = {
       ctx,
       home,
@@ -915,6 +914,7 @@ describe('Bot-to-Bot handoff delivery and wakeup regressions (#2694, #2695)', ()
     installLedger(rt)
     installCoordDb(rt)
     installAdapter(rt)
+    rt.queryDeliveryStatus = async () => ({ status: 'completed', consumed: true, turn: 1, assistantText: 'Recovered answer' })
     installDelivery(rt)
     installHandoffs(rt)
     installResume(rt)

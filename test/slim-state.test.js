@@ -131,7 +131,7 @@ async function bootHost(t, { home, seed, llmStream, measureTokens, pageEvents = 
     },
     resolveAgent: async id => ({ agent: getAgent(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, maxMessages = 60 }) => {
+    events: async ({ address, beforeSeq, maxMessages = 60 }) => {
       const list = pageEvents[address.sessionId] ?? []
       const end = beforeSeq === undefined ? list.length : list.findIndex(ev => ev.seq >= beforeSeq)
       const upto = end === -1 ? list.length : end
@@ -510,11 +510,11 @@ test('live part switch writes externalized segment-notes/*.md and carries earlie
     { role: 'user', content: [{ type: 'text', text: 'x'.repeat(200_000) }] },
     { role: 'assistant', content: [{ type: 'text', text: 'Working on it.' }] },
   ]
-  const reqErrListeners = host.ctx.listeners.get('agent/request-error') ?? []
+  const reqErrListeners = host.ctx.listeners.get('agent/request-finish') ?? []
   const runMiddleware = async (index = 0) => {
     const fn = reqErrListeners[index]
     if (fn === undefined) return undefined
-    return fn({ agent: fresh1, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'context window exceeded' } }, () => runMiddleware(index + 1))
+    return fn({ agent: fresh1, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'context window exceeded' } } }, () => runMiddleware(index + 1))
   }
   await runMiddleware()
   await settle(() => host.rt.chatOf('a') === 'fresh-2' && host.getAgent('fresh-2').calls.some(([, msg]) => msg.source?.handoff), 3000, 'part 2 -> part 3 overflow switch')

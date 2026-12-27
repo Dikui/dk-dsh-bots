@@ -124,7 +124,7 @@ const start = async ({ services = {}, def = shellDef() } = {}) => {
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: { get: () => ({ id: 'w1', path: '/team' }), list: () => [{ id: 'w1', path: '/team' }], resolveByPath: async () => undefined, create: async p => ({ id: 'w1', path: p }), archiveSession: async () => {} },
-    sessionController: { create: async () => ({ sessionId: 'dm-a' }), resolveAgent: async () => ({ agent: agentById }), selectModel: async () => {}, page: async () => ({ records: [], hasMore: false }) },
+    sessionController: { create: async () => ({ sessionId: 'dm-a' }), resolveAgent: async () => ({ agent: agentById }), selectModel: async () => {}, events: async () => ({ records: [], hasMore: false }) },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
   })
@@ -1796,7 +1796,7 @@ test('createRuntime with pre-existing live agent: steerShellExecute defers until
   })
   ctx.provide('llm', { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) })
   ctx.provide('workspaceRegistry', { get: () => ({ id: 'w1', path: '/team' }), list: () => [{ id: 'w1', path: '/team' }], resolveByPath: async () => undefined, create: async p => ({ id: 'w1', path: p }), archiveSession: async () => {} })
-  ctx.provide('sessionController', { create: async () => ({ sessionId: 'dm-a' }), resolveAgent: async () => ({ agent }), selectModel: async () => {}, page: async () => ({ records: [], hasMore: false }) })
+  ctx.provide('sessionController', { create: async () => ({ sessionId: 'dm-a' }), resolveAgent: async () => ({ agent }), selectModel: async () => {}, events: async () => ({ records: [], hasMore: false }) })
   ctx.provide('sessionTitle', { rename: async () => {} })
   ctx.provide('sessions', { flush: async () => {} })
   ctx.provide('connection', { fetch: { register: () => () => {} } })

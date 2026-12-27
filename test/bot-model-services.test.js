@@ -127,6 +127,21 @@ test('a Bot turn streams through DSH\'s own model list', async t => {
   assert.deepEqual(dispatches, ['mock', 'mock', 'mock', 'mock'])
 })
 
+test('Bot history uses DSH 0.4 events without changing the host controller', async (t) => {
+  const { rt, controller } = fixture(t)
+  const request = { address: { kind: 'session', sessionId: 'owned' }, beforeSeq: 12, maxMessages: 5 }
+  const signal = new AbortController().signal
+  const page = { records: [{ event: { seq: 11 } }], hasMore: true }
+  controller.events = async function (input, abort) {
+    assert.equal(this.prompt, controller.prompt)
+    assert.equal(input, request)
+    assert.equal(abort, signal)
+    return page
+  }
+  assert.equal(await rt.ctx.sessionController.events(request, signal), page)
+  assert.equal(controller.page, undefined)
+})
+
 test('a Bot provider operation never modifies DSH', async (t) => {
   const { rt, nativeWrites, controller } = fixture(t)
   rt.ctx.sessionController.prompt = () => 'private'

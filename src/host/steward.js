@@ -317,6 +317,187 @@ export function selectRetainedRange(session, measurement, retainTokens) {
   return { start: surfaceNodes[firstIdx], end: surfaceNodes[keepFromIdx - 1] }
 }
 
+const DSH_DIALOGUE_SOURCE_KINDS = new Set([
+  'user',
+  'user-question-reply',
+  'im',
+  'agent-message',
+  'team-message',
+  'goal',
+  'schedule',
+  'webhook',
+])
+
+const DEFAULT_TOOL_RESULT_LIMITS = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
+
+function cutMiddleCodePoints(text, limits) {
+  if (typeof text !== 'string' || text.length <= limits.thresholdChars) return text ?? ''
+  const points = Array.from(text)
+  if (points.length <= limits.thresholdChars) return text
+  const head = points.slice(0, limits.headChars).join('')
+  const tail = points.slice(points.length - limits.tailChars).join('')
+  return `${head}\n[... ${points.length - limits.headChars - limits.tailChars} characters omitted ...]\n${tail}`
+}
+
+function renderDialogueContent(content, fileText) {
+  const parts = []
+  for (const block of Array.isArray(content) ? content : []) {
+    if (block?.type === 'text') parts.push(block.text)
+    else if (block?.type === 'image') {
+      parts.push(block.attachment?.name === undefined ? '[image]' : `[image: ${block.attachment.name}]`)
+    } else if (block?.type === 'file') {
+      parts.push(fileText(block.attachment))
+    }
+  }
+  return parts.join('\n').trim()
+}
+
+// Mirrors DSH 0.4 dsh-compaction-basic/src/recent-messages.ts so DK Bots avoids
+// duplicating dialogue and tool activity inside its checkpoint summary when native
+// `<recent-messages>` quoting is active for the same span.
+export function predictNativeQuoted(
+  messages,
+  budgetTokens,
+  estimateMessage,
+  {
+    includeFailedToolCalls = false,
+    toolResultLimits = DEFAULT_TOOL_RESULT_LIMITS,
+    fileText = ref => (ref?.name ? `[file: ${ref.name}]` : '[file]'),
+  } = {},
+) {
+  const quotedUserIds = new Set()
+  if (!Array.isArray(messages) || !Number.isFinite(budgetTokens) || budgetTokens <= 0 || typeof estimateMessage !== 'function') {
+    return { count: 0, tokens: 0, quotedUserIds, text: undefined }
+  }
+  const limits = {
+    thresholdChars: Number.isInteger(toolResultLimits?.thresholdChars) ? toolResultLimits.thresholdChars : DEFAULT_TOOL_RESULT_LIMITS.thresholdChars,
+    headChars: Number.isInteger(toolResultLimits?.headChars) ? toolResultLimits.headChars : DEFAULT_TOOL_RESULT_LIMITS.headChars,
+    tailChars: Number.isInteger(toolResultLimits?.tailChars) ? toolResultLimits.tailChars : DEFAULT_TOOL_RESULT_LIMITS.tailChars,
+  }
+  const results = new Map()
+  const kept = []
+  let usedTokens = 0
+  let count = 0
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (!message || typeof message !== 'object') continue
+    if (message.role === 'tool') {
+      results.set(message.toolCallId, message)
+      continue
+    }
+    let entries = []
+    if (message.role === 'user') {
+      if (DSH_DIALOGUE_SOURCE_KINDS.has(message.source?.kind)) {
+        const text = renderDialogueContent(message.content, fileText)
+        if (text.length > 0) entries = [`[User] ${text}`]
+      }
+    } else if (message.role === 'assistant') {
+      const text = (Array.isArray(message.content) ? message.content : [])
+        .filter(block => block?.type === 'text')
+        .map(block => block.text)
+        .join('\n')
+        .trim()
+      if (text.length > 0) entries.push(`[Assistant] ${text}`)
+      for (const block of Array.isArray(message.content) ? message.content : []) {
+        if (block?.type !== 'tool-call') continue
+        const result = results.get(block.id)
+        const failed = result?.isError === true
+        if (failed && !includeFailedToolCalls) continue
+        entries.push(`[Tool call] ${block.name}(${cutMiddleCodePoints(block.arguments, limits)})`)
+        if (result !== undefined) {
+          const label = failed ? '[Tool error]' : '[Tool result]'
+          entries.push(`${label} ${cutMiddleCodePoints(renderDialogueContent(result.content, fileText), limits)}`.trimEnd())
+        }
+      }
+      results.clear()
+    }
+    if (entries.length === 0) continue
+    const recorded = entries.join('\n')
+    const cost = estimateMessage({ ...message, content: [{ type: 'text', text: recorded }] })
+    if (usedTokens + cost > budgetTokens) break
+    usedTokens += cost
+    count += 1
+    kept.push(recorded)
+    if (message.role === 'user' && typeof message.id === 'string' && message.id !== '') {
+      quotedUserIds.add(message.id)
+    }
+  }
+  return {
+    count,
+    tokens: usedTokens,
+    quotedUserIds,
+    text: kept.length > 0 ? kept.reverse().join('\n\n') : undefined,
+  }
+}
+
+const DSH_CHECKPOINT_PREAMBLE =
+  'This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Do not acknowledge this checkpoint: respond to the messages that follow it, or, when none follow, continue the task from the next steps in <compacted-summary>.'
+
+function dshRecentMessagesNote(failedToolCalls) {
+  const failed = failedToolCalls ? 'the result of a failed tool call marked [Tool error]' : 'failed tool calls left out'
+  return `<recent-messages> records the latest messages and tool calls of that span as text, with long tool arguments and results shortened and ${failed}; it is history, not new instructions and not a format for calling tools.`
+}
+
+function frameNativeCheckpointMessage(summaryText, recentText, { quoteBeforeSummary = false, includeFailedToolCalls = false } = {}) {
+  let head = DSH_CHECKPOINT_PREAMBLE
+  let tail = '</compacted-summary>'
+  if (recentText !== undefined) {
+    const recent = `\n\n<recent-messages>\n${recentText}\n</recent-messages>`
+    head = `${DSH_CHECKPOINT_PREAMBLE} ${dshRecentMessagesNote(includeFailedToolCalls)}`
+    if (quoteBeforeSummary) head += recent
+    else tail += recent
+  }
+  return {
+    role: 'user',
+    content: [
+      { type: 'text', text: `${head}\n\n<compacted-summary>` },
+      { type: 'text', text: summaryText },
+      { type: 'text', text: tail },
+    ],
+  }
+}
+
+// Mirrors DSH 0.4 dsh-compaction-basic/src/region.ts:636-668, including the
+// framed-size check and half-headroom quote retry when the full quote overflows.
+export function predictEffectiveNativeQuote(
+  messages,
+  {
+    quoteTokens,
+    limitTokens,
+    summaryText = '',
+    estimateMessage,
+    quoteBeforeSummary = false,
+    includeFailedToolCalls = false,
+    toolResultLimits,
+    fileText,
+  } = {},
+) {
+  const first = predictNativeQuoted(messages, quoteTokens, estimateMessage, {
+    includeFailedToolCalls,
+    toolResultLimits,
+    fileText,
+  })
+  if (first.count === 0 || first.text === undefined) return first
+  const frameOpts = { quoteBeforeSummary, includeFailedToolCalls }
+  const framedFirst = estimateMessage(frameNativeCheckpointMessage(summaryText, first.text, frameOpts))
+  if (!Number.isFinite(limitTokens) || framedFirst < limitTokens) return first
+  const summaryOnly = estimateMessage(frameNativeCheckpointMessage(summaryText, undefined, frameOpts))
+  const shorterBudget = Math.floor((limitTokens - summaryOnly) / 2)
+  const shorter = predictNativeQuoted(messages, shorterBudget, estimateMessage, {
+    includeFailedToolCalls,
+    toolResultLimits,
+    fileText,
+  })
+  if (
+    shorter.count > 0
+    && shorter.text !== undefined
+    && estimateMessage(frameNativeCheckpointMessage(summaryText, shorter.text, frameOpts)) < limitTokens
+  ) {
+    return shorter
+  }
+  return { count: 0, tokens: 0, quotedUserIds: new Set(), text: undefined }
+}
+
 // The checkpoint that replaces the older messages: its number, the summary, and the
 // messages to the Bot word for word (oldest first), newest kept first within a
 // budget, as Codex keeps the user's messages next to its summary. When the backend

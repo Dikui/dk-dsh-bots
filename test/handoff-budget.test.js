@@ -520,10 +520,10 @@ test('parts.js overflow handoff preserves initiating user request and attachment
     }
 
     partsInstall(rt)
-    const reqErrListeners = ctx.listeners.get('agent/request-error') ?? []
+    const reqErrListeners = ctx.listeners.get('agent/request-finish') ?? []
     const payload = {
       agent,
-      failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'context length exceeded' },
+      reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'context length exceeded' } },
     }
     const dispatch = i => (i < reqErrListeners.length ? reqErrListeners[i](payload, () => dispatch(i + 1)) : Promise.resolve(undefined))
     await dispatch(0)
@@ -1153,10 +1153,10 @@ test('parts.js runtime-lost recovery reserves budget for full unread request and
   }
   partsInstall(rt)
 
-  const reqErrListeners = ctx.listeners.get('agent/request-error') ?? []
+  const reqErrListeners = ctx.listeners.get('agent/request-finish') ?? []
   const payload = {
     agent,
-    failure: { code: 'LOCAL_AGENT_SESSION_LOST', message: 'no conversation found' },
+    reason: { kind: 'error', failure: { code: 'LOCAL_AGENT_SESSION_LOST', message: 'no conversation found' } },
   }
   const dispatch = i => (i < reqErrListeners.length ? reqErrListeners[i](payload, () => dispatch(i + 1)) : Promise.resolve(undefined))
   await dispatch(0)

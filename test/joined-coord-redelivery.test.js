@@ -7,7 +7,7 @@ import { setTimeout as realDelay } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createRuntime } from '../index.js'
 import { SOURCE_KIND } from '../src/host/constants.js'
 import { fakeContext } from './fake-ctx.js'
@@ -119,15 +119,16 @@ async function startHost(t, { team = makeTeam() } = {}) {
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
-      get: () => ({ id: 'w1', path: workDir }),
-      resolveByPath: async () => ({ id: 'w1', path: workDir }),
-      create: async path => ({ id: 'w1', path }),
+      get: () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
+      environments: { mainDirectory: id => (id === 'env-w1' ? workDir : undefined) },
+      findByMainDirectory: async () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+      create: async () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
       archiveSession: async () => {},
     },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: agents.get(sessionId) ?? makeAgent(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
       inspect: async sessionId => ({ events: agents.get(sessionId)?.session?.snapshotEvents?.() ?? [] }),
     },
     sessionTitle: { rename: async () => {} },
@@ -192,11 +193,10 @@ async function createRealAgentRig(t, { streamHandler, extraTool } = {}) {
 
   const agents = new Map()
   for (const bot of Object.values(team.bots)) {
-    const agent = await root.agentLoop.create(SessionId(bot.sessionId), {
+    const agent = await createTestAgent(root, SessionId(bot.sessionId), {
       provider: 'test',
       model: 'mock',
-      cwd: workDir,
-    })
+    }, { cwd: workDir })
     agents.set(bot.sessionId, agent)
   }
 
@@ -207,16 +207,17 @@ async function createRealAgentRig(t, { streamHandler, extraTool } = {}) {
       sessions: root.sessions,
       tools: root.tools,
       workspaceRegistry: {
-        get: () => ({ id: 'w1', path: workDir }),
-        list: () => [{ id: 'w1', path: workDir }],
-        resolveByPath: async () => ({ id: 'w1', path: workDir }),
-        create: async path => ({ id: 'w1', path }),
+        get: () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
+        list: () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+        environments: { mainDirectory: id => (id === 'env-w1' ? workDir : undefined) },
+        findByMainDirectory: async () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+        create: async () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
         archiveSession: async () => {},
       },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: agents.get(sessionId) ?? root.agents.get(sessionId) }),
         selectModel: async () => {},
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
         inspect: async sessionId => ({ events: (agents.get(sessionId) ?? root.agents.get(sessionId))?.session?.snapshotEvents?.() ?? [] }),
       },
       sessionTitle: { rename: async () => {} },

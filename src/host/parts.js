@@ -46,7 +46,7 @@ import {
   unmarkPrefixReusableCompaction,
 } from './cache-prefix.js'
 import { compressedRelayPreview, parseReplies, presentedFileName, presentedFiles, relayRange, stackReplies } from '../shared/group-replies.js'
-import { CHECKPOINT_PROMPT, DEFAULT_CHECK_RATIO, STEWARD_SYSTEM, checkpointCount, checkpointTail, checkpointTailNote, checkpointText, extractOpenThreads, parseDecision, selectRetainedRange, stewardRequest } from './steward.js'
+import { CHECKPOINT_PROMPT, DEFAULT_CHECK_RATIO, STEWARD_SYSTEM, checkpointCount, checkpointTail, checkpointTailNote, checkpointText, extractOpenThreads, parseDecision, predictEffectiveNativeQuote, selectRetainedRange, stewardRequest } from './steward.js'
 import { RESUME_DELAY_MS } from './resume.js'
 import { isRelayToolCall } from './room-message.js'
 import { serviceOf } from './services.js'
@@ -1078,10 +1078,18 @@ export function install(rt) {
             time: event.time,
             seq: event.seq,
             who: entry.who,
+            ...(event.type === 'user/message' && typeof event.data?.id === 'string' && event.data.id !== '' ? { messageId: event.data.id } : {}),
             ...(attachments > 0 ? { attachments } : {}),
           }
         } else if (attachments > 0 && entry.who === 'user' && event.data?.source?.kind === 'user') {
-          yield { text: userAttachmentText(entry), time: event.time, seq: event.seq, who: 'user', attachments }
+          yield {
+            text: userAttachmentText(entry),
+            time: event.time,
+            seq: event.seq,
+            who: 'user',
+            ...(typeof event.data?.id === 'string' && event.data.id !== '' ? { messageId: event.data.id } : {}),
+            attachments,
+          }
         }
       }
       // If paging stopped at the page cap before reaching the initiating user message
@@ -1163,11 +1171,20 @@ export function install(rt) {
             time: event.time,
             seq: event.seq,
             who: entry.who,
+            ...(event.type === 'user/message' && typeof event.data?.id === 'string' && event.data.id !== '' ? { messageId: event.data.id } : {}),
             ...(external ? { external: true } : {}),
             ...(attachments > 0 ? { attachments } : {}),
           }
         : (attachments > 0 && entry.who === 'user' && event.data?.source?.kind === 'user'
-            ? { text: userAttachmentText(entry), time: event.time, seq: event.seq, who: 'user', ...(external ? { external: true } : {}), attachments }
+            ? {
+                text: userAttachmentText(entry),
+                time: event.time,
+                seq: event.seq,
+                who: 'user',
+                ...(typeof event.data?.id === 'string' && event.data.id !== '' ? { messageId: event.data.id } : {}),
+                ...(external ? { external: true } : {}),
+                attachments,
+              }
             : undefined)
       if (entry.who === 'user' && entry.keepAnswers) {
         pendingUsers.push({ external: externalUser, keepAnswers: true, line })
@@ -1896,7 +1913,7 @@ export function install(rt) {
   // not retain a multi-message verbatim tail on the surface), half the budget keeps
   // the latest user+Bot exchanges verbatim plus a compact recent tool trail so active
   // work does not lose immediate context.
-  async function checkpointContext(sessionId, { budget, group, number, includeRecent = false, tailText = '' }) {
+  async function checkpointContext(sessionId, { budget, group, number, includeRecent = false, tailText = '', skipMessageIds }) {
     let keptAny = false
     const read = { continue: () => !keptAny }
     const packed = await buildCheckpointPack({
@@ -1908,6 +1925,7 @@ export function install(rt) {
       number,
       includeRecent,
       tailText,
+      skipMessageIds,
       clock,
       clip: packClipHeadTail,
       estimateTokens,
@@ -1969,14 +1987,6 @@ export function install(rt) {
     const number = place === undefined ? 1
       : place.roomId === undefined ? partsOfThread(place.botId, session.id).length
         : partsOf(undefined, place.roomId).length
-    const tailText = tail.length === 1 && tail[0]?.role === 'assistant' ? textOf(tail[0].content).trim() : ''
-    const { recent, tools, kept, more } = await checkpointContext(session.id, {
-      budget: Math.min(RECENT_TOKENS, Math.floor((lines?.check ?? 4 * RECENT_TOKENS) / 4)),
-      group: place?.roomId !== undefined,
-      number,
-      includeRecent: !forSwitch && tail.length <= 1,
-      tailText,
-    })
     const workerSection = workerContextSection(workerContext)
     const checkpoint = (summary, kept, more, recent = [], tools = []) => {
       const text = checkpointText({ number: checkpointCount(input.messages) + 1, summary, kept, more, recent, tools })
@@ -1984,15 +1994,64 @@ export function install(rt) {
     }
     const redact = rt.groupVaultMask?.(agent.id) ?? (value => value)
     let summary = redact(written?.summary ?? NO_SUMMARY)
+    const meter = ctx.get('tokenMeter')
+    const replacedTokens = rangeTokens ?? (typeof meter?.estimateMessage === 'function'
+      ? input.messages.filter(message => message.role !== 'system')
+          .reduce((total, message) => total + meter.estimateMessage(message), 0)
+      : undefined)
+    let predictForSummary
+    if (!forSwitch && tail.length <= 1 && typeof meter?.estimateMessage === 'function' && replacedTokens !== undefined) {
+      let nativeBudgets
+      try {
+        nativeBudgets = engineOf(agent)?.routedBudgets?.(session)
+      } catch {
+        nativeBudgets = undefined
+      }
+      const nativeQuoteTokens = Number.isFinite(nativeBudgets?.quoteTokens) ? Math.floor(nativeBudgets.quoteTokens) : 0
+      if (nativeQuoteTokens > 0) {
+        const llm = ctx.get('llm')
+        predictForSummary = summaryBody => predictEffectiveNativeQuote(input.messages, {
+          quoteTokens: nativeQuoteTokens,
+          limitTokens: replacedTokens,
+          summaryText: summaryBody,
+          estimateMessage: message => meter.estimateMessage(message),
+          quoteBeforeSummary: nativeBudgets?.quoteBeforeSummary === true,
+          includeFailedToolCalls: nativeBudgets?.includeFailedToolCalls === true,
+          ...(nativeBudgets?.toolResultLimits !== undefined ? { toolResultLimits: nativeBudgets.toolResultLimits } : {}),
+          ...(typeof llm?.fileRequestText === 'function' ? { fileText: ref => llm.fileRequestText(ref) } : {}),
+        })
+      }
+    }
+    const nativeQuoted = predictForSummary?.(checkpoint(summary, [], true))
+    const hasNativeQuote = (nativeQuoted?.count ?? 0) > 0
+    const tailText = tail.length === 1 && tail[0]?.role === 'assistant' ? textOf(tail[0].content).trim() : ''
+    let { recent, tools, kept, more } = await checkpointContext(session.id, {
+      budget: Math.min(RECENT_TOKENS, Math.floor((lines?.check ?? 4 * RECENT_TOKENS) / 4)),
+      group: place?.roomId !== undefined,
+      number,
+      includeRecent: !forSwitch && tail.length <= 1 && !hasNativeQuote,
+      tailText,
+      skipMessageIds: hasNativeQuote ? nativeQuoted.quotedUserIds : undefined,
+    })
+    if (hasNativeQuote && predictForSummary !== undefined) {
+      const actualQuoted = predictForSummary(checkpoint(summary, kept, more))
+      if (actualQuoted.count === 0 || actualQuoted.quotedUserIds.size < nativeQuoted.quotedUserIds.size) {
+        ;({ recent, tools, kept, more } = await checkpointContext(session.id, {
+          budget: Math.min(RECENT_TOKENS, Math.floor((lines?.check ?? 4 * RECENT_TOKENS) / 4)),
+          group: place?.roomId !== undefined,
+          number,
+          includeRecent: actualQuoted.count === 0,
+          tailText,
+          skipMessageIds: actualQuoted.count > 0 ? actualQuoted.quotedUserIds : undefined,
+        }))
+      }
+    }
     let shownMore = more
     let text = checkpoint(summary, kept, shownMore, recent, tools)
-    const meter = ctx.get('tokenMeter')
     if (typeof meter?.estimateMessage === 'function') {
       // DSH rejects any checkpoint whose framed size is not strictly smaller than the
       // replaced region (`summary is not smaller than the shadowed content`). Reserve
       // 112 tokens for its three-block checkpoint framing and headroom.
-      const replacedTokens = rangeTokens ?? input.messages.filter(message => message.role !== 'system')
-        .reduce((total, message) => total + meter.estimateMessage(message), 0)
       const budget = Math.floor(replacedTokens * 0.95) - 112
       const cost = value => meter.estimateMessage(createUserMessage({ content: [{ type: 'text', text: value }] }))
       while (kept.length > 0 && cost(text) > budget) {
@@ -7159,6 +7218,27 @@ export function install(rt) {
     return undefined
   }
 
+  // Tracks the last failed-turn wake per session (`sessionId -> { messageId, turnEndSeq }`)
+  // so the same queued message is never blindly re-driven across consecutive error turns.
+  const lastFailedWake = new Map()
+
+  // Distinguishes a turn that failed before opening any step (pre-step error where
+  // DSH 0.4 returned the claimed inbox item and stopped the driver) from a failure
+  // inside an active step. When no matching turn/start is visible in the bounded
+  // lookback window, preserve existing wake behavior by returning true.
+  function failedTurnOpenedStep(agent, end) {
+    const endSeq = Number.isInteger(end?.seq) ? end.seq : (agent.session?.seq ?? 0) - 1
+    const endTurn = end?.data?.turn
+    for (let seq = endSeq - 1; seq >= Math.max(0, endSeq - 500); seq -= 1) {
+      const event = agent.session?.eventAt?.(seq)
+      if (event === undefined) continue
+      if (event.type === 'step/start' && (endTurn === undefined || event.data?.turn === undefined || event.data.turn === endTurn)) return true
+      if (event.type === 'turn/start' && (endTurn === undefined || event.data?.turn === undefined || event.data.turn === endTurn)) return false
+      if (event.type === 'turn/end') break
+    }
+    return true
+  }
+
   function releaseRescued(agent) {
     if (!rescued.has(agent.id)) return
     const end = lastTurnEnd(agent)
@@ -7172,6 +7252,7 @@ export function install(rt) {
 
   function wakeFailedTurnInbox(agent, end) {
     if (agent.status !== 'idle' || lastTurnEnd(agent) !== end || readOnly() || ctx.fiber?.uid === null) return
+    if (!failedTurnOpenedStep(agent, end)) return
     // Normalize the stored code before blocking: a local agent's capacity overload can
     // still reach the event as a raw LOCAL_AGENT_ERROR (older session history, a route
     // whose own error shape bypasses the adapter's normalization), and it must be as
@@ -7189,7 +7270,17 @@ export function install(rt) {
       : nextStep.some(message => inboxTargetOf(message) === 'next-turn' || message.source?.kind === 'subagent-settled') ? nextStep.at(-1) : undefined
     // DSH preserves pending input on error but stops its driver. Reinsert one message
     // at the same position with wake enabled rather than duplicating or reordering it.
-    if (tail !== undefined && removeMessageForMove(agent, tail)) agent.send(tail, target, true)
+    if (tail !== undefined) {
+      const track = typeof tail.id === 'string' && Number.isInteger(end?.seq)
+      if (track) {
+        const prev = lastFailedWake.get(id)
+        if (prev?.messageId === tail.id && prev.turnEndSeq !== end.seq) return
+      }
+      if (removeMessageForMove(agent, tail)) {
+        if (track) lastFailedWake.set(id, { messageId: tail.id, turnEndSeq: end.seq })
+        agent.send(tail, target, true)
+      }
+    }
   }
 
   ctx.effect(() => {
@@ -7245,7 +7336,10 @@ export function install(rt) {
         // Let the old driver finish and replay any wake already latched on it.
         void Promise.resolve().then(() => wakeFailedTurnInbox(agent, end))
           .catch(error => rt.warn('ds-bot: waking queued input in %s after a failed turn failed: %s', agent.id, error))
-      } else if (end?.data?.reason?.kind === 'aborted'
+      } else {
+        lastFailedWake.delete(agent.id)
+      }
+      if (end?.data?.reason?.kind === 'aborted'
         && end.data.reason.reason?.kind === 'hook'
         && end.data.reason.reason.reason === STEER_CUT) {
         // A STEER_CUT abort is always meant to hand off to the steered/queued input;
@@ -7744,9 +7838,9 @@ export function install(rt) {
     return items
   }
 
-  async function turnBefore(sessionId, beforeSeq, signal) {
+  async function turnBefore(sessionId, beforeSeq, signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)) {
     while (Number.isInteger(beforeSeq)) {
-      const page = await ctx.sessionController.page({
+      const page = await ctx.sessionController.events({
         address: { kind: 'session', sessionId },
         beforeSeq,
         maxMessages: EARLIER_PAGE,
@@ -7777,7 +7871,7 @@ export function install(rt) {
     if (boundThroughSeq !== undefined && boundThroughSeq < 0) {
       return { items: [], cursor: index > 0 ? { part: index - 1 } : null }
     }
-    const page = await ctx.sessionController.page({
+    const page = await ctx.sessionController.events({
       address: { kind: 'session', sessionId: part.sessionId },
       ...(throughSeq !== undefined ? { throughSeq } : {}),
       ...(Number.isInteger(cursor?.beforeSeq) ? { beforeSeq: cursor.beforeSeq } : {}),
@@ -8814,7 +8908,7 @@ export function install(rt) {
         hasMoreRemaining = false
         latestTurn = await projectionLatestTurn(sessionId)
         for (let pages = 0; pages < 10; pages += 1) {
-          const page = await ctx.sessionController.page({
+          const page = await ctx.sessionController.events({
             address: { kind: 'session', sessionId },
             ...(beforeSeq !== undefined ? { beforeSeq } : {}),
             maxMessages: EARLIER_PAGE,
@@ -9407,6 +9501,7 @@ export function install(rt) {
     inFlightRouteEpoch.delete(sessionId)
     cutOffs.delete(sessionId)
     rescued.delete(sessionId)
+    lastFailedWake.delete(sessionId)
     toolHistoryRecovered.delete(sessionId)
     freshParts.delete(sessionId)
     clearTailState(sessionId)
@@ -9427,6 +9522,7 @@ export function install(rt) {
   const forgetSessionParts = forgetSessionPartsPermanently
   ctx.on?.('agent/disposed', ({ agent }) => {
     const id = agent?.id
+    if (id !== undefined) lastFailedWake.delete(id)
     if (id !== undefined && !rt.isBotSession?.(id) && rt.roomOf?.(id) === undefined) forgetSessionPartsPermanently(id)
   })
   rt.onSessionReleased?.((sessionId, { reason } = {}) => (reason === 'idle-unload'

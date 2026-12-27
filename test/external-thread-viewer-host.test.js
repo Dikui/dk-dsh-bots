@@ -20,7 +20,7 @@ function setupRuntime(t, { sessions, initialState, readOnlyReason } = {}) {
   const pageMap = sessions ?? new Map()
   ctx.sessionController = {
     ...(ctx.sessionController ?? {}),
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 100 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 100 }) => {
       const all = pageMap.get(address.sessionId) ?? []
       const upper = throughSeq === undefined ? all : all.filter(r => r.event.seq <= throughSeq)
       const filtered = beforeSeq === undefined ? upper : upper.filter(r => r.event.seq < beforeSeq)

@@ -1127,7 +1127,7 @@ export function createRtBackend(rt) {
       for (let pageIdx = 0; pageIdx < BACKWARD_SCAN_MAX_PAGES; pageIdx += 1) {
         let page
         try {
-          page = await ctx.sessionController.page({
+          page = await ctx.sessionController.events({
             address: { kind: 'session', sessionId: part.sessionId },
             ...(bounds.throughSeq !== undefined ? { throughSeq: bounds.throughSeq } : {}),
             ...(beforeSeq !== undefined ? { beforeSeq } : {}),
@@ -1275,7 +1275,7 @@ export function createRtBackend(rt) {
         const bounds = await resolvePartBounds(part)
         let beforeSeq
         for (let pageIdx = 0; pageIdx < BACKWARD_SCAN_MAX_PAGES; pageIdx += 1) {
-          const page = await ctx.sessionController.page({
+          const page = await ctx.sessionController.events({
             address: { kind: 'session', sessionId: sid },
             ...(bounds.throughSeq !== undefined ? { throughSeq: bounds.throughSeq } : {}),
             ...(beforeSeq !== undefined ? { beforeSeq } : {}),
@@ -1326,7 +1326,7 @@ export function createRtBackend(rt) {
       const bounds = await resolvePartBounds(part)
       let beforeSeq
       for (let pageIdx = 0; pageIdx < BACKWARD_SCAN_MAX_PAGES; pageIdx += 1) {
-        const page = await ctx.sessionController.page({
+        const page = await ctx.sessionController.events({
           address: { kind: 'session', sessionId: sid },
           ...(bounds.throughSeq !== undefined ? { throughSeq: bounds.throughSeq } : {}),
           ...(beforeSeq !== undefined ? { beforeSeq } : {}),
@@ -1551,12 +1551,12 @@ export function createRtBackend(rt) {
       while (pagesScanned < BACKWARD_SCAN_MAX_PAGES) {
         let page
         try {
-          page = await ctx.sessionController.page({
+          page = await ctx.sessionController.events({
             address: { kind: 'session', sessionId: curPart.sessionId },
             ...(bounds.throughSeq !== undefined ? { throughSeq: bounds.throughSeq } : {}),
             ...(curBeforeSeq !== undefined ? { beforeSeq: curBeforeSeq } : {}),
             maxMessages: SCAN_PAGE_SIZE,
-          }, signal)
+          }, signal ?? AbortSignal.timeout(HISTORY_TIMEOUT_MS))
         } catch (error) {
           if (curIndex < parts.length - 1 && isUnreadableHistoryPartError(error, signal, curPart.sessionId)) {
             rt.warn?.('ds-bot: skipping unreadable history part %s of %s: %s', curPart.sessionId, botId, error?.message ?? error)
@@ -1902,12 +1902,12 @@ export function createRtBackend(rt) {
     const collected = []
     let beforeSeq
     for (let pageIndex = 0; pageIndex < FORWARD_SCAN_MAX_PAGES; pageIndex += 1) {
-      const page = await ctx.sessionController.page({
+      const page = await ctx.sessionController.events({
         address: { kind: 'session', sessionId: headPart.sessionId },
         ...(headBounds.throughSeq !== undefined ? { throughSeq: headBounds.throughSeq } : {}),
         ...(beforeSeq !== undefined ? { beforeSeq } : {}),
         maxMessages: SCAN_PAGE_SIZE,
-      }, signal)
+      }, signal ?? AbortSignal.timeout(HISTORY_TIMEOUT_MS))
       const rawEvents = (page.records ?? [])
         .map(record => record.event)
         .filter(ev => ev && (headBounds.boundThroughSeq === undefined || !Number.isInteger(ev.seq) || ev.seq <= headBounds.boundThroughSeq))

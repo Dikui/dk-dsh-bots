@@ -50,6 +50,7 @@ async function bootRealDshBot(t, {
   config = {},
 } = {}) {
   const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsb-pr1-ctx-')))
+  const workDir = workerProject ?? realpathSync.native(mkdtempSync(join(tmpdir(), 'dsb-pr1-ws-')))
   const root = new Context()
   if (withPersistence) {
     const sessionsDir = join(home, 'sessions')
@@ -165,17 +166,18 @@ async function bootRealDshBot(t, {
   root.provide('workspaceRegistry', {
     archiveSession: async id => { archived.push(String(id)) },
     unarchiveSession: async () => {},
-    resolveByPath: async () => ({ id: 'ws-1', path: home }),
-    create: async () => ({ id: 'ws-1', path: home }),
-    get: () => ({ id: 'ws-1', path: home }),
-    list: () => [{ id: 'ws-1', path: home }],
-    listAll: async () => [{ id: 'ws-1', path: home }],
+    environments: { mainDirectory: id => (id === 'env-ws-1' ? workDir : undefined) },
+    findByMainDirectory: async dir => (dir === workDir ? [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }] : []),
+    create: async () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    get: () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    list: () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
+    listAll: async () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
   })
   root.provide('connection', { fetch: { register: () => () => {} } })
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)
@@ -188,7 +190,7 @@ async function bootRealDshBot(t, {
       const created = await agents.create({
         sessionId: id,
         agentOptions: { provider: 'dk-bots:mock', model: 'm', maxTokens: defaultMaxTokens, reasoningEffort: 'high' },
-        meta: { cwd: cwd ?? home },
+        meta: { cwd: cwd ?? workDir },
       })
       return { sessionId: id, agent: created.agent }
     },
@@ -215,7 +217,7 @@ async function bootRealDshBot(t, {
   const { agent } = await agents.create({
     sessionId: 'm1',
     agentOptions: { provider: 'dk-bots:mock', model: 'm', maxTokens: defaultMaxTokens, reasoningEffort: 'high' },
-    meta: { cwd: workerProject ?? home },
+    meta: { cwd: workDir },
   })
   await rt.syncModels()
   // Group tests create their own member (some instrument persistence first).
@@ -227,6 +229,7 @@ async function bootRealDshBot(t, {
   t.after(async () => {
     await root.fiber.dispose()
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    if (workerProject === undefined) rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
 
   const runTurn = async (text, targetAgent = agent, source = { kind: 'user' }) => {
@@ -1038,9 +1041,10 @@ function makeSwitchFixture({ fail = {}, home: reuse } = {}) {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
       get: () => undefined,
-      list: () => [{ id: 'w1', path: team }],
-      resolveByPath: async () => undefined,
-      create: async path => ({ id: 'w-new', path }),
+      environments: { mainDirectory: id => (id === 'env-w1' ? team : undefined) },
+      list: () => [{ id: 'w1', defaultEnvironmentId: 'env-w1' }],
+      findByMainDirectory: async () => [],
+      create: async () => ({ id: 'w-new', defaultEnvironmentId: 'env-w-new' }),
       archiveSession: async (sessionId, options) => { archived.push([sessionId, options]) },
     },
     sessionController: {
@@ -1052,7 +1056,7 @@ function makeSwitchFixture({ fail = {}, home: reuse } = {}) {
       },
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: {
@@ -1506,7 +1510,7 @@ test('undelivered resume handoff followed by non-resuming folder handoff preserv
   ]
   host.rt.chatOwners.set('s1', 'b')
   host.rt.chatOwners.set('s2', 'b')
-  host.rt.ctx.sessionController.page = async (query) => (
+  host.rt.ctx.sessionController.events = async (query) => (
     query?.address?.sessionId === 'b'
       ? { records: [{ kind: 'event', event: { seq: 42, time: 1_700_000_000_000, type: 'user/message', data: { content: [{ type: 'text', text: 'Original Planner prompt in part 1' }], source: { kind: 'user' } } } }], hasMore: false }
       : { records: [], hasMore: false }
@@ -1791,7 +1795,7 @@ test('recovery clears acknowledged originals after forward flush even when targe
     ]
     host.rt.chatOwners.set('s1', 'b')
     host.rt.chatOwners.set('s2', 'b')
-    host.rt.ctx.sessionController.page = async (query) => {
+    host.rt.ctx.sessionController.events = async (query) => {
       if (query?.address?.sessionId === 'b') {
         return {
           records: [
@@ -2155,7 +2159,7 @@ test('held recovery carries readable idle context despite an unrelated handoff r
       source: { kind: SOURCE_KIND, form: 'handoff', handoff: true, exchangeId: 'ex-unrelated' },
     },
   }]
-  host.rt.ctx.sessionController.page = async ({ address }) => ({
+  host.rt.ctx.sessionController.events = async ({ address }) => ({
     records: address.sessionId === 's1' ? [{
       kind: 'event',
       event: { seq: 42, time: 1_700_000_000_000, type: 'user/message', data: {
@@ -2565,17 +2569,18 @@ test('real DSH JSONL persistence flushes buffered handoff out of drainPaused on 
   root.provide('workspaceRegistry', {
     archiveSession: async id => { archived.push(String(id)) },
     unarchiveSession: async () => {},
-    resolveByPath: async () => ({ id: 'ws-1', path: home }),
-    create: async () => ({ id: 'ws-1', path: home }),
-    get: () => ({ id: 'ws-1', path: home }),
-    list: () => [{ id: 'ws-1', path: home }],
-    listAll: async () => [{ id: 'ws-1', path: home }],
+    environments: { mainDirectory: id => (id === 'env-ws-1' ? home : undefined) },
+    findByMainDirectory: async dir => (dir === home ? [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }] : []),
+    create: async () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    get: () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    list: () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
+    listAll: async () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
   })
   root.provide('connection', { fetch: { register: () => () => {} } })
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)
@@ -2747,17 +2752,18 @@ test('real DSH agent-loop paused after inbox.claim() keeps handoffPending set un
   root.provide('workspaceRegistry', {
     archiveSession: async id => { archived.push(String(id)) },
     unarchiveSession: async () => {},
-    resolveByPath: async () => ({ id: 'ws-1', path: home }),
-    create: async () => ({ id: 'ws-1', path: home }),
-    get: () => ({ id: 'ws-1', path: home }),
-    list: () => [{ id: 'ws-1', path: home }],
-    listAll: async () => [{ id: 'ws-1', path: home }],
+    environments: { mainDirectory: id => (id === 'env-ws-1' ? home : undefined) },
+    findByMainDirectory: async dir => (dir === home ? [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }] : []),
+    create: async () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    get: () => ({ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }),
+    list: () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
+    listAll: async () => [{ id: 'ws-1', defaultEnvironmentId: 'env-ws-1' }],
   })
   root.provide('connection', { fetch: { register: () => () => {} } })
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)
@@ -2938,8 +2944,8 @@ test('immediate handoff claim during moveOn still forwards parked prompts ahead 
     }
 
     host.rt.state.localAgents = { sessions: { b: { handedId: 'earlier-0' } } }
-    const reqErrListeners = host.ctx.listeners.get('agent/request-error') ?? []
-    const payload = { agent: bAgent, failure: { code: 'LOCAL_AGENT_SESSION_LOST', message: 'session lost' } }
+    const reqErrListeners = host.ctx.listeners.get('agent/request-finish') ?? []
+    const payload = { agent: bAgent, reason: { kind: 'error', failure: { code: 'LOCAL_AGENT_SESSION_LOST', message: 'session lost' } } }
     const dispatch = i => (i < reqErrListeners.length ? reqErrListeners[i](payload, () => dispatch(i + 1)) : Promise.resolve(undefined))
     await dispatch(0)
 

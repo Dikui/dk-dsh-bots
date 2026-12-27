@@ -366,8 +366,8 @@ export function createBotPluginLayer(rt) {
       },
       get: (toolName, scopeKey) => serviceOf(ctx, 'tools')?.get?.(toolName, scopeKey),
       getAll: scopeKey => serviceOf(ctx, 'tools')?.getAll?.(scopeKey) ?? [],
-      has: (toolName, scopeKey) => serviceOf(ctx, 'tools')?.has?.(toolName, scopeKey) ?? false,
-      registered: (toolName, scopeKey) => serviceOf(ctx, 'tools')?.registered?.(toolName, scopeKey),
+      has: (toolName, scopeKey) => serviceOf(ctx, 'tools')?.get?.(toolName, scopeKey) !== undefined,
+      getRegistration: (toolName, scopeKey) => serviceOf(ctx, 'tools')?.getRegistration?.(toolName, scopeKey),
     }
 
     const systemPromptShim = {

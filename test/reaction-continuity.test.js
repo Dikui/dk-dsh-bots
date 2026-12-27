@@ -253,7 +253,7 @@ function makeEarlierPartsHost({ botId = 'b1', segments, currentSessionId, events
       effect() {},
       get() {},
       sessionController: {
-        page: async ({ address }) => ({
+        events: async ({ address }) => ({
           records: (eventsByPart[address.sessionId] ?? []).map(event => ({ event })),
           hasMore: false,
         }),

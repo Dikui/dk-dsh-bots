@@ -168,7 +168,7 @@ const RELAY_RUN_CODE_IIFE = new RegExp(`^await \\(async \\(\\) => \\{ ${RELAY_DU
 // newer DSH `PtcToolRegistry` runs every program with `discardCompletion: true`
 // (even under `per-call` / `function-body`) and captures `inspect(r)`, while
 // older `PtcExecutor` has no `inspect` global and reads the completion value.
-export function buildRelayRunCode(roundId, ptcFormat = 'function-body') {
+export function buildRelayRunCode(roundId, ptcFormat = 'scoped-repl') {
   const relayBody = `const r = await tools.group_relay({ roundId: ${JSON.stringify(roundId)} }); if (typeof inspect === 'function') { inspect(r); return } return r`
   return ptcFormat === 'function-body'
     ? relayBody

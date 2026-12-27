@@ -198,7 +198,7 @@ test('read_own_chat structured archive: overview, tool/file/error search, browse
 
   let failSessionId
   ctx.sessionController = {
-    async page({ address, throughSeq, beforeSeq }) {
+    async events({ address, throughSeq, beforeSeq }) {
       if (address.sessionId === failSessionId) throw new Error('simulated disk read error')
       const all = sessionEvents.get(address.sessionId) ?? []
       const filtered = all.filter(ev => (throughSeq === undefined || ev.seq <= throughSeq) && (beforeSeq === undefined || ev.seq < beforeSeq))
@@ -424,7 +424,7 @@ test('incremental catchUp preserves tool call metadata across split batches and 
     ['task-sess', [{ seq: 0, time: 60, type: 'turn/start', data: { turn: 1 } }]],
   ])
   ctx.sessionController = {
-    async page({ address, throughSeq, beforeSeq }) {
+    async events({ address, throughSeq, beforeSeq }) {
       const all = sessionEvents.get(address.sessionId) ?? []
       const filtered = all.filter(ev => (throughSeq === undefined || ev.seq <= throughSeq) && (beforeSeq === undefined || ev.seq < beforeSeq))
       return { records: filtered.map(event => ({ event })), hasMore: false, cursor: filtered.at(-1)?.seq }
@@ -520,7 +520,7 @@ test('R1 regressions: forgetChatIndexSession followed by incremental catchUp pre
     ['g-1', []],
   ])
   ctx.sessionController = {
-    async page({ address, throughSeq, beforeSeq }) {
+    async events({ address, throughSeq, beforeSeq }) {
       const all = sessionEvents.get(address.sessionId) ?? []
       const filtered = all.filter(ev => (throughSeq === undefined || ev.seq <= throughSeq) && (beforeSeq === undefined || ev.seq < beforeSeq))
       return { records: filtered.map(event => ({ event })), hasMore: false, cursor: filtered.at(-1)?.seq }
@@ -639,7 +639,7 @@ test('Round 2 regressions: explicit task inheritedSegments with throughSeq, incl
     ]],
   ])
   ctx.sessionController = {
-    async page({ address, throughSeq, beforeSeq }) {
+    async events({ address, throughSeq, beforeSeq }) {
       const all = sessionEvents.get(address.sessionId) ?? []
       const filtered = all.filter(ev => (throughSeq === undefined || ev.seq <= throughSeq) && (beforeSeq === undefined || ev.seq < beforeSeq))
       return { records: filtered.map(event => ({ event })), hasMore: false, cursor: filtered.at(-1)?.seq }
@@ -735,7 +735,7 @@ test('Round 2 regressions: explicit task inheritedSegments with throughSeq, incl
   }
   writeFileSync(join(homeNoDb, 'state.json'), JSON.stringify(state2))
   ctx2.sessionController = {
-    async page({ address }) {
+    async events({ address }) {
       if (address.sessionId === 'bad-p1') throw new Error('disk sector unreadable')
       return {
         records: [
@@ -882,7 +882,7 @@ test('Follow-up review regressions: PTC subcalls, read_own_chat self-exclusion, 
   ])
 
   ctx.sessionController = {
-    async page({ address, throughSeq, beforeSeq }) {
+    async events({ address, throughSeq, beforeSeq }) {
       const all = sessionEvents.get(address.sessionId) ?? []
       const filtered = all.filter(ev => (throughSeq === undefined || ev.seq <= throughSeq) && (beforeSeq === undefined || ev.seq < beforeSeq))
       return { records: filtered.map(event => ({ event })), hasMore: false, cursor: filtered.at(-1)?.seq }
@@ -1013,7 +1013,7 @@ test('Follow-up review regressions: PTC subcalls, read_own_chat self-exclusion, 
   )
   const tailSeq = bigEvents.at(-1).seq
   ctx2.sessionController = {
-    async page({ throughSeq, beforeSeq, maxMessages }) {
+    async events({ throughSeq, beforeSeq, maxMessages }) {
       // Faithfully enforce DSH's `throughSeq <= observation.cursor` guard.
       if (throughSeq !== undefined && throughSeq > tailSeq) {
         throw Object.assign(new Error(`throughSeq ${throughSeq} exceeds cursor ${tailSeq}`), { code: 'gateway/bad-request' })
@@ -1067,7 +1067,7 @@ test('Follow-up review regressions: PTC subcalls, read_own_chat self-exclusion, 
   // Log-only `scanToolCalls` finds partial OR match and sets `every: false` (and skips read_own_chat).
   // Re-wire mock with larger page size so seq 3 is within scan window for tool search.
   ctx2.sessionController = {
-    async page({ throughSeq, beforeSeq }) {
+    async events({ throughSeq, beforeSeq }) {
       const filtered = bigEvents.filter(ev => (throughSeq === undefined || ev.seq <= throughSeq) && (beforeSeq === undefined || ev.seq < beforeSeq))
       return { records: filtered.map(event => ({ event })), hasMore: false, cursor: filtered.at(-1)?.seq }
     },
@@ -1124,7 +1124,7 @@ test('indexedParts skips catchUpToolOutputs on parts where message catchUp alrea
   const pageCalls = []
   const warnings = []
   ctx.sessionController = {
-    async page({ address }) {
+    async events({ address }) {
       pageCalls.push(address.sessionId)
       if (address.sessionId === 'corrupt-p1') {
         throw Object.assign(new Error('corrupt session archive'), { code: 'SESSION_QUERY_CORRUPT_SESSION' })

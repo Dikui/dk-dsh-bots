@@ -65,9 +65,25 @@ async function start(t, room, services, extraRooms, bots, llm, top, files = {}) 
     }
     return agents.get(sessionId)
   }
+  const envPaths = new Map()
+  const wsMap = new Map()
+  let nextWs = 0
   Object.assign(ctx, {
     llm: llm ?? { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
-    workspaceRegistry: { get: () => undefined, resolveByPath: async () => undefined, create: async path => ({ id: 'w1', path }), archiveSession: async () => {} },
+    workspaceRegistry: {
+      get: id => wsMap.get(id),
+      environments: { mainDirectory: id => envPaths.get(id) },
+      findByMainDirectory: async path => [...wsMap.values()].filter(w => envPaths.get(w.defaultEnvironmentId) === path),
+      create: async (path) => {
+        const id = `w${++nextWs}`
+        const defaultEnvironmentId = `env-${id}`
+        const workspace = { id, defaultEnvironmentId }
+        wsMap.set(id, workspace)
+        envPaths.set(defaultEnvironmentId, path)
+        return workspace
+      },
+      archiveSession: async () => {},
+    },
     sessionController: { create: async () => ({ sessionId: 's1' }), resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }) },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -2304,7 +2320,7 @@ test('a long group post masks the full text for Show all and the member relay', 
   assert.doesNotMatch(postBody(post), /POST_KEY|private post purpose|synthetic post value/)
   const { file } = fileOf(store, post)
   const expanded = await host.call('file-text', { file })
-  host.ctx.sessionController.page = async () => ({
+  host.ctx.sessionController.events = async () => ({
     records: [{ event: { type: 'user/message', seq: 1, data: post } }],
     hasMore: false,
   })
@@ -2338,7 +2354,7 @@ test('legacy group overflow masks deleted vault details only in the linked file'
   }
   const uploaded = await store.saveFile({ data: Buffer.from(whole), name: 'Post from Chief.txt' })
   const upload = { content: [{ type: 'text', text: legacy.text }, { type: 'file', attachment: uploaded }], source: { kind: 'user' } }
-  host.ctx.sessionController.page = async () => ({
+  host.ctx.sessionController.events = async () => ({
     records: [post, upload].map((data, i) => ({ event: { type: 'user/message', seq: i + 1, data } })),
     hasMore: false,
   })
@@ -6734,9 +6750,11 @@ test('group member part switch in parts.js migrates pending state.questions and 
   freshAgent.runMaintenance = async fn => fn(new AbortController().signal)
   freshAgent.inject = () => {}
   freshAgent.session = { id: 'gb-fresh', header: { cwd: dir2 }, requestHeader: () => ({ config: {} }), snapshotEvents: () => [], deriveMessages: () => [] }
-  host.ctx.sessionController.page = async () => ({ records: [], hasMore: false })
+  host.ctx.sessionController.events = async () => ({ records: [], hasMore: false })
   host.ctx.sessionController.create = async () => ({ sessionId: 'gb-fresh' })
-  host.ctx.workspaceRegistry.resolveByPath = async path => ({ id: path === dir2 ? 'ws-2' : 'ws-1', path, rootPath: path })
+  host.ctx.workspaceRegistry.get = id => (id === 'ws-2' ? { id: 'ws-2', defaultEnvironmentId: 'env-ws-2' } : id === 'ws-1' ? { id: 'ws-1', defaultEnvironmentId: 'env-ws-1' } : undefined)
+  host.ctx.workspaceRegistry.environments = { mainDirectory: id => (id === 'env-ws-2' ? dir2 : id === 'env-ws-1' ? dir1 : undefined) }
+  host.ctx.workspaceRegistry.findByMainDirectory = async path => [{ id: path === dir2 ? 'ws-2' : 'ws-1', defaultEnvironmentId: path === dir2 ? 'env-ws-2' : 'env-ws-1' }]
 
   rt.state.questions.gb = { id: 'q-grp-1', callId: 'call-q1', question: 'Ship now?', options: [{ label: 'Yes' }], askedAt: 1 }
   rt.state.views = { gb: { id: 'v-grp-1', callId: 'call-v1', title: 'Summary', view: { kind: 'text', text: 'ok' }, askedAt: 1 } }
@@ -6801,7 +6819,7 @@ test('groupSearch works cold on unmigrated rooms, read_group_chat uses excerpt f
     seq: idx + 3, who: 'User', text: `legacy line ${idx + 3}`, time: 1000 + idx + 3,
   }))
   const host3 = await start(t, { log: kept30, seq: 32 })
-  host3.ctx.sessionController.page = async () => ({
+  host3.ctx.sessionController.events = async () => ({
     records: sessionEvents32.map(event => ({ event })),
     hasMore: false,
   })
@@ -6837,7 +6855,7 @@ test('groupSearch works cold on unmigrated rooms, read_group_chat uses excerpt f
   // Append 20 working (SHOWN_ONLY) rows at seqs 20..39 into the ledger.
   const r4 = rt.roomOf('r1')
   for (let i = 0; i < 20; i += 1) rt.logRoom(r4, { who: 'Writer', botId: 'b', kind: 'working' })
-  host4.ctx.sessionController.page = async () => ({
+  host4.ctx.sessionController.events = async () => ({
     records: sparseSessionEvents.map(event => ({ event })),
     hasMore: false,
   })

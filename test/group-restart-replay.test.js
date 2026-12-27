@@ -74,7 +74,7 @@ function makeHarness(t, { home: existingHome } = {}) {
       },
       selectModel: async () => {},
       prompt: async () => ({ accepted: true }),
-      page: async () => ({ events: [] }),
+      events: async () => ({ events: [] }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: {

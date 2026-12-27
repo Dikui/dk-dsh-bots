@@ -77,7 +77,7 @@ async function boot(t, recover, provider = openAI, { retryPolicy } = {}) {
   const failures = []
   if (recover) install({ ctx, state: { bots: {} }, isBotSession: () => true, warn() {} })
   if (recover) ctx.plugin(llmRetry)
-  ctx.on('agent/request-error', async (payload, next) => { failures.push(payload.failure); return next() }, { prepend: true })
+  ctx.on('agent/request-finish', async (payload, next) => { if (payload.reason?.kind === 'error' || payload.reason?.kind === 'aborted') failures.push(payload.reason.failure); return next() }, { prepend: true })
   const harness = await mountAgentLoopTestHarness(ctx)
   const agent = await harness.create(SessionId('malformed'), { provider: 'mock', model: 'mock' })
   const idle = new Promise(resolve => {
@@ -216,10 +216,10 @@ function handler(providerPolicy) {
   const systemPrompt = { context: entry => contexts.push(entry) }
   install({ ctx: { on: (name, fn) => listeners.set(name, fn), llm: { providerRetryPolicy: () => providerPolicy }, systemPrompt }, state: { bots: {} }, isBotSession: id => id === 'bot', warn: message => warnings.push(message) })
   const hint = ({ agent, signal }) => contexts.map(entry => entry.text({ agent, signal })).join('')
-  return { run: listeners.get('agent/request-error'), warnings, hint }
+  return { run: listeners.get('agent/request-finish'), warnings, hint }
 }
 
-const payload = () => ({ agent: { id: 'bot' }, turn: 1, step: 1, failure: { code: 'MALFORMED_RESPONSE' }, signal: new AbortController().signal })
+const payload = () => ({ agent: { id: 'bot' }, turn: 1, step: 1, reason: { kind: 'error', failure: { code: 'MALFORMED_RESPONSE' } }, signal: new AbortController().signal })
 const next = async () => undefined
 
 const maasMessage = 'Upstream request failed: [400001] The request is invalid: the request was rejected by an internal MaaS component. Please check the request body, required fields, and request format.'
@@ -249,20 +249,20 @@ test('MaaS normalization is scoped to eligible Bot attempts and preserves Retry-
   const { run } = handler()
   const failure = { code: 'INVALID_REQUEST', status: 400, message: maasMessage, providerRetryAfterMs: 100 }
   const retryPolicy = resolveRetryPolicy({ mode: 'normal', maxRetries: 1, backoff: fastBackoff }, 'mock')
-  const p = { ...payload(), failure, retryPolicy }
+  const p = { ...payload(), reason: { kind: 'error', failure }, retryPolicy }
   for (const request of [
     { ...p, retryPolicy: { mode: 'off' } },
     { ...p, retryPolicy: { ...retryPolicy, retryableCodes: ['TIMEOUT'] } },
     { ...p, agent: { id: 'human' } },
     { ...p, signal: AbortSignal.abort() },
   ]) {
-    assert.equal(await run(request, async () => { assert.equal(request.failure, failure) }), undefined)
+    assert.equal(await run(request, async () => { assert.equal(request.reason.failure, failure) }), undefined)
   }
   await assert.rejects(run(p, async () => {
-    assert.deepEqual(p.failure, { ...failure, code: 'SERVER' })
+    assert.deepEqual(p.reason.failure, { ...failure, code: 'SERVER' })
     throw new Error('downstream failed')
   }), /downstream failed/)
-  assert.equal(p.failure, failure)
+  assert.equal(p.reason.failure, failure)
 })
 
 test('ordinary invalid requests and quoted MaaS errors remain terminal', async () => {
@@ -276,8 +276,8 @@ test('ordinary invalid requests and quoted MaaS errors remain terminal', async (
     [413, maasMessage],
   ]) {
     const failure = { code: 'INVALID_REQUEST', status, message }
-    const request = { ...payload(), failure, retryPolicy }
-    assert.equal(await run(request, async () => { assert.equal(request.failure, failure) }), undefined)
+    const request = { ...payload(), reason: { kind: 'error', failure }, retryPolicy }
+    assert.equal(await run(request, async () => { assert.equal(request.reason.failure, failure) }), undefined)
   }
 })
 
@@ -298,7 +298,7 @@ test('malformed retries are bounded per agent, turn and step', async () => {
 test('other failures, non-Bots, aborts and downstream decisions do not consume retries', async () => {
   const { run, warnings } = handler()
   const p = payload()
-  assert.equal(await run({ ...p, failure: { code: 'TIMEOUT' } }, next), undefined)
+  assert.equal(await run({ ...p, reason: { kind: 'error', failure: { code: 'TIMEOUT' } } }, next), undefined)
   assert.equal(await run({ ...p, agent: { id: 'human' } }, next), undefined)
   assert.equal(await run({ ...p, signal: AbortSignal.abort() }, next), undefined)
   const decision = { kind: 'retry' }
@@ -314,26 +314,26 @@ test('only Gemini malformed stops among PI_AI_ERROR failures consume malformed r
   const { run, warnings } = handler()
   const p = payload()
   for (const message of ['Unhandled stop reason: OTHER_REASON', 'pi-ai stream for model "mock" ended pending', 'MALFORMED_RESPONSE', quotedGeminiStop, 'Provider stopped with: MALFORMED_FUNCTION_CALL.', 'Provider stopped with: MALFORMED_RESPONSE.']) {
-    assert.equal(await run({ ...p, failure: { code: 'PI_AI_ERROR', message } }, next), undefined)
+    assert.equal(await run({ ...p, reason: { kind: 'error', failure: { code: 'PI_AI_ERROR', message } } }, next), undefined)
   }
   assert.equal(warnings.length, 0)
-  assert.deepEqual(await run({ ...p, failure: { code: 'PI_AI_ERROR', message: 'Unhandled stop reason: MALFORMED_RESPONSE' } }, next), { kind: 'retry' })
-  assert.deepEqual(await run({ ...p, failure: { code: 'PI_AI_ERROR', message: 'Provider stopped with: MALFORMED_RESPONSE' } }, next), { kind: 'retry' })
+  assert.deepEqual(await run({ ...p, reason: { kind: 'error', failure: { code: 'PI_AI_ERROR', message: 'Unhandled stop reason: MALFORMED_RESPONSE' } } }, next), { kind: 'retry' })
+  assert.deepEqual(await run({ ...p, reason: { kind: 'error', failure: { code: 'PI_AI_ERROR', message: 'Provider stopped with: MALFORMED_RESPONSE' } } }, next), { kind: 'retry' })
 })
 
 test('a retry decided downstream asks for one tool call only after malformed tool-call arguments', async () => {
   const toolArgs = { code: 'MALFORMED_RESPONSE', message: 'Tool call "bash": Unexpected non-whitespace character after JSON at position 34' }
   const retry = { kind: 'retry' }
   const { run, warnings, hint } = handler()
-  const p = { ...payload(), failure: toolArgs }
+  const p = { ...payload(), reason: { kind: 'error', failure: toolArgs } }
   assert.equal(await run(p, async () => retry), retry)
   assert.match(hint(p), /call at most one tool/)
   assert.equal(hint(p), '')
-  for (const other of [{ ...payload(), failure: { code: 'MALFORMED_RESPONSE', message: 'bad arguments' } }, { ...payload(), agent: { id: 'human' }, failure: toolArgs }]) {
+  for (const other of [{ ...payload(), reason: { kind: 'error', failure: { code: 'MALFORMED_RESPONSE', message: 'bad arguments' } } }, { ...payload(), agent: { id: 'human' }, reason: { kind: 'error', failure: toolArgs } }]) {
     assert.equal(await run(other, async () => retry), retry)
     assert.equal(hint(other), '')
   }
-  const declined = { ...payload(), failure: toolArgs }
+  const declined = { ...payload(), reason: { kind: 'error', failure: toolArgs } }
   assert.equal(await run(declined, async () => ({ kind: 'fail' })).then(decision => decision.kind), 'fail')
   assert.equal(hint(declined), '')
   assert.equal(warnings.length, 0)
@@ -351,19 +351,19 @@ test('Gemini malformed stops leave the retry to a normal policy that already ret
   const normalPolicy = { mode: 'normal', maxRetries: 1, retryableCodes: ['PI_AI_ERROR'] }
   {
     const { run, warnings } = handler()
-    assert.equal(await run({ ...payload(), failure, retryPolicy: normalPolicy }, next), undefined)
+    assert.equal(await run({ ...payload(), reason: { kind: 'error', failure }, retryPolicy: normalPolicy }, next), undefined)
     assert.equal(warnings.length, 0)
   }
   {
     const { run, warnings } = handler()
-    const p = { ...payload(), failure, retryPolicy: { mode: 'always' } }
+    const p = { ...payload(), reason: { kind: 'error', failure }, retryPolicy: { mode: 'always' } }
     assert.deepEqual(await run(p, next), { kind: 'retry' })
     assert.deepEqual(await run(p, next), { kind: 'retry' })
     assert.equal(await run(p, next), undefined)
     assert.equal(warnings.length, 2)
   }
   const { run } = handler()
-  assert.deepEqual(await run({ ...payload(), failure, retryPolicy: { mode: 'normal', maxRetries: 1, retryableCodes: ['TIMEOUT'] } }, next), { kind: 'retry' })
+  assert.deepEqual(await run({ ...payload(), reason: { kind: 'error', failure }, retryPolicy: { mode: 'normal', maxRetries: 1, retryableCodes: ['TIMEOUT'] } }, next), { kind: 'retry' })
 })
 
 test('auxiliary calls do not retry a PI_AI_ERROR that only quotes a Gemini stop reason', async () => {

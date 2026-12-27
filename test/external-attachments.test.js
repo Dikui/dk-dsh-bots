@@ -49,7 +49,7 @@ test('sendExternalMessage ingests images/files via ctx.attachments and persists 
   const ctx = {
     get: name => (name === 'attachments' ? attStore : undefined),
     on: () => () => {},
-    sessionController: { page: async () => ({ records: [], hasMore: false }) },
+    sessionController: { events: async () => ({ records: [], hasMore: false }) },
   }
   rt.ctx = ctx
   rt.load = async () => {}
@@ -138,7 +138,7 @@ test('listExternalThreadFiles and openExternalThreadFile expose deliverables/att
     get: name => (name === 'attachments' ? attStore : undefined),
     on: () => () => {},
     sessionController: {
-      page: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
+      events: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
     },
   }
   rt.ctx = ctx

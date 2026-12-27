@@ -3,12 +3,12 @@ import * as ui from './dsh-primitives.js'
 import { fileChunks } from '../shared/file-chunks.js'
 import { presentedFileName } from '../shared/group-replies.js'
 import { imPlatform } from '../shared/im-platforms.js'
-import { resolvedMentionSpans, sliceMentionRefs } from '../shared/mentions.js'
+import { resolvedMentionSpans } from '../shared/mentions.js'
 import { useSessionMentions } from './session-mentions.js'
-import { detectSecrets, maskSecrets, projectSecretsToSlice } from '../shared/secret-mask.js'
+import { detectSecrets, maskSecrets } from '../shared/secret-mask.js'
 import { call } from './api.js'
 import { BotMark } from './mark.js'
-import { CheckIcon, CloseIcon, CopyIcon, EyeIcon, FileIcon, HideIcon, ImageIcon } from './icons.js'
+import { CheckIcon, CloseIcon, CopyIcon, FileIcon, ImageIcon } from './icons.js'
 import { DeepViewFileRows } from './ui/deep-view.js'
 import { t } from './i18n.js'
 import { lruGet, lruSet } from './memo.js'
@@ -24,21 +24,12 @@ const EMPTY_REVEALED_SECRETS = new Set()
 
 // -------------------------------------------------------------------------
 // The user's own messages. DS Bot owns the row (fold, time, IM tag, copy, steering
-// mark); how the contents are drawn depends on the DSH release:
-// - Before DSH 0.2.1-alpha.3 the primitives projected user text (`projectUserText`),
-//   and DS Bot drew the rest itself. DSH draws every "@word" there as a file reference
-//   cut at the first space, so "@新 Bot" showed as a file "新": Bot mentions are cut out
-//   first, by the rule the group host calls them with.
-// - Since then DSH draws user contents by its `conversation.chat.user.content` factory,
-//   for a caller that owns the row, and user text by rules (a Bot mention is one of
-//   them). DS Bot hands it the part of the text the fold shows.
-// The bubble used to mount only with the projection, so from 0.2.1-alpha.3 on it did
-// not mount at all and long user messages stopped folding (#1616).
-
-const projects = typeof ui.projectUserText === 'function'
+// mark), and DSH 0.4 draws user contents through its `conversation.chat.user.content`
+// factory and user-text rules (a Bot mention is one of them). DS Bot hands it the part
+// of the text the fold shows.
 
 // `drawsUserContent`: the host has the user-content factory (it has a user-text registry).
-export const canDrawUserMessages = (drawsUserContent = false) => projects || drawsUserContent
+export const canDrawUserMessages = (drawsUserContent = false) => Boolean(drawsUserContent)
 
 // Other plugins mark where a message came from (Liveshare: "From <name> in a shared
 // Session") in `conversation.chat.user.before`. DSH's own user row declares that slot,
@@ -123,53 +114,8 @@ export function userTextParts(text, bots, referenceLabels = [], time, mentionRef
   return parts
 }
 
-function renderProjectedSegment(text, keyPrefix, bots, referenceLabels, skillNames, references, actions, time, mentionRefs) {
-  return userTextParts(text, bots, referenceLabels, time, mentionRefs).map((part, index) => (part.bot
-    ? h('button', { key: `${keyPrefix}:${index}`, type: 'button', className: 'bt-umention', title: `@${part.bot.name}`, onClick: () => actions.openSession(part.bot.id) },
-      h(BotMark, { bot: part.bot, size: 16 }), part.label)
-    : h(Fragment, { key: `${keyPrefix}:${index}` }, ui.projectUserText(part.text, referenceLabels, skillNames, 'skill', references))))
-}
-
-function UserText({ text, fullText, fullSecrets, revealedSecrets, onToggleSecret, bots, referenceLabels, skillNames, references, actions, time, mentionRefs }) {
-  const secretSpans = fullSecrets && fullSecrets.length > 0
-    ? projectSecretsToSlice(fullText ?? text, text, fullSecrets)
-    : []
-  if (secretSpans.length === 0) {
-    return renderProjectedSegment(text, 'p', bots, referenceLabels, skillNames, references, actions, time, mentionRefs)
-  }
-  const nodes = []
-  let cursor = 0
-  for (let i = 0; i < secretSpans.length; i += 1) {
-    const span = secretSpans[i]
-    if (span.start > cursor) {
-      nodes.push(...renderProjectedSegment(text.slice(cursor, span.start), `t${i}`, bots, referenceLabels, skillNames, references, actions, time, sliceMentionRefs(mentionRefs, cursor, span.start)))
-    }
-    const isOpen = Boolean(revealedSecrets?.has(span.key))
-    const label = isOpen ? t('Hide secret') : t('Reveal secret')
-    nodes.push(h('span', {
-      key: `s:${span.key}:${i}`,
-      className: `dsb-secret${isOpen ? ' is-revealed' : ''}`,
-      'data-secret-masked': isOpen ? undefined : '',
-    },
-    h('span', { className: 'dsb-secret-val' }, isOpen ? span.raw : span.masked),
-    h('button', {
-      type: 'button',
-      className: 'dsb-secret-toggle',
-      'aria-pressed': isOpen,
-      'aria-label': label,
-      title: label,
-      onClick: (event) => { event?.stopPropagation?.(); onToggleSecret?.(span.key) },
-    }, isOpen ? h(HideIcon) : h(EyeIcon))))
-    cursor = span.end
-  }
-  if (cursor < text.length) {
-    nodes.push(...renderProjectedSegment(text.slice(cursor), 'end', bots, referenceLabels, skillNames, references, actions, time, sliceMentionRefs(mentionRefs, cursor, text.length)))
-  }
-  return nodes
-}
-
-// A Bot mention in a bubble DSH draws itself (DSH 0.2.2-rc.1 and later draw user text by
-// rules; see user-text-rule.js). Only a Bot this chat can call is drawn as one: the rule
+// A Bot mention in a bubble DSH draws itself (DSH 0.4 draws user text by rules;
+// see user-text-rule.js). Only a Bot this chat can call is drawn as one: the rule
 // matches every Bot of the team, so any other name stays the text it was typed as.
 export function BotMention({ node, raw, interactive, sessionId, useRoster, actions }) {
   const bot = useRoster(roster => mentionableBots(roster, sessionId).find(item => item.id === node.data.botId))
@@ -306,20 +252,6 @@ export function EarlierUserAttachments({ row, sessionId }) {
     }))
 }
 
-function Attachments({ attachments, renderMessageImages }) {
-  const compact = attachments.length > 1
-  return h('div', { className: 'bt-uattach' }, attachments.map((block, index) => {
-    if (block.type === 'image') {
-      return renderMessageImages ? h(Fragment, { key: index }, renderMessageImages({ images: [{ attachment: block.attachment }], align: 'end', compact })) : null
-    }
-    const file = block.attachment
-    const meta = [ui.fileExtension?.(file.name)?.toUpperCase().slice(0, 8), ui.fileSizeText?.(file.bytes)].filter(Boolean).join(' · ')
-    return h('span', { key: index, className: 'bt-ufile', title: file.name },
-      ui.FileTypeIcon ? h(ui.FileTypeIcon, { path: file.name, className: 'bt-ufile-icon' }) : null,
-      h('span', { className: 'bt-ufile-text' }, h('span', { className: 'bt-ufile-name' }, file.name), meta ? h('span', { className: 'bt-ufile-meta' }, meta) : null))
-  }))
-}
-
 async function savePresentedFile(target) {
   const parts = []
   let saved
@@ -411,39 +343,10 @@ export const ViaTag = ({ via }) => {
   return h('span', { className: 'bt-uvia' }, t('via {platform}', { platform: t(imPlatform(via)?.name ?? via) }))
 }
 
-// Before DSH 0.2.1-alpha.3: DS Bot draws the attachments, the text and the other blocks.
-function ProjectedContent({ data, text, shown, folded, control, fullSecrets, revealedSecrets, onToggleSecret, roster, sessionId, actions, renderMessageImages, openFile, openSkill, onClick, mentionRefs }) {
-  const { attachments, rest } = contentParts(data.content)
-  const referenceLabels = data.referenceLabels ?? []
-  const references = openFile && openSkill ? { openFile, openSkill } : undefined
-  const body = h(UserText, {
-    text: shown,
-    time: data.time,
-    mentionRefs,
-    fullText: text,
-    fullSecrets,
-    revealedSecrets,
-    onToggleSecret,
-    bots: mentionableBots(roster, sessionId),
-    referenceLabels,
-    skillNames: data.skillNames ?? [],
-    references,
-    actions,
-  })
-  return h(Fragment, null,
-    attachments.length > 0 ? h(Attachments, { attachments, renderMessageImages }) : null,
-    text !== '' || rest.length > 0 ? h('div', { className: 'bt-ubody', title: clock(data.time), 'data-folded': folded || undefined, 'data-text-interaction-source': text !== '' ? '' : undefined, onClick },
-      control ? h('div', { className: 'bt-fold-body' }, body) : body,
-      control,
-      rest.map((block, index) => (ui.JsonBlock ? h(ui.JsonBlock, { key: index, label: t('Content'), payload: block }) : null))) : null,
-    referenceLabels.length > 0 ? h('div', { className: 'bt-urefs' }, t('Referenced {labels}', { labels: referenceLabels.join(t(', ')) })) : null)
-}
-
-// Since DSH 0.2.1-alpha.3: the host's content factory draws the attachments, the part of
-// the text the fold shows (with every text rule: files, skills, conversations, Bot
-// mentions) and the other blocks, in its own bubble. The fold control sits under it.
-// The reference line is DS Bot's, so the fold's fade lands on the text, the last thing
-// the factory draws.
+// The host's content factory draws the attachments, the part of the text the fold shows
+// (with every text rule: files, skills, conversations, Bot mentions) and the other blocks,
+// in its own bubble. The fold control sits under it. The reference line is DS Bot's, so
+// the fold's fade lands on the text, the last thing the factory draws.
 function HostContent({ data, prepared, shown, folded, control, loadImage, renderFactorySlot, onClick, mentionRefs }) {
   const referenceLabels = data.referenceLabels ?? []
   const content = renderFactorySlot('conversation.chat.user.content', {
@@ -459,49 +362,23 @@ function HostContent({ data, prepared, shown, folded, control, loadImage, render
     referenceLabels.length > 0 ? h('div', { className: 'bt-urefs' }, t('Referenced {labels}', { labels: referenceLabels.join(t(', ')) })) : null)
 }
 
-const USER_ROSTER_FIELDS = ['bots', 'byId', 'roomsById', 'imVia', 'apiVia', 'api']
-
 // A sent message, or one that joined a running turn ("steering").
-export function UserMessageCell({ node, sessionId, useRoster, actions, renderMessageImages, openFile, openSkill, loadImage, renderFactorySlot }) {
+export function UserMessageCell({ node, sessionId, useRoster, loadImage, renderFactorySlot }) {
   const data = node.data ?? {}
-  const prev = useRef(null)
-  const picked = useRoster((value) => {
-    if (!projects) {
-      const apiName = value.apiVia?.[sessionId]?.[data.seq]
-      return (apiName ? `api:${apiName}` : undefined) ?? viaOf(data.source, value) ?? value.imVia?.[sessionId]?.[data.seq]
-    }
-    const last = prev.current
-    if (last !== null && value !== null && value !== undefined && USER_ROSTER_FIELDS.every(key => last[key] === value[key])) return last
-    prev.current = value
-    return value
+  const via = useRoster((value) => {
+    const apiName = value.apiVia?.[sessionId]?.[data.seq]
+    return (apiName ? `api:${apiName}` : undefined) ?? viaOf(data.source, value) ?? value.imVia?.[sessionId]?.[data.seq]
   })
-  const roster = projects ? picked : null
-  const apiName = projects ? roster.apiVia?.[sessionId]?.[data.seq] : undefined
-  const prepared = projects ? undefined : hostContent(data.content, data)
-  const text = prepared?.text ?? contentParts(data.content).text
+  const prepared = hostContent(data.content, data)
+  const text = prepared.text
   const mentionRefs = useSessionMentions(sessionId, text.includes('@') ? data.seq : undefined)
   const steering = node.kind === 'steering'
   const sentAt = Number.isFinite(data.time) ? messageClock(data.time) : undefined
-  const via = projects
-    ? ((apiName ? `api:${apiName}` : undefined) ?? viaOf(data.source, roster) ?? roster.imVia?.[sessionId]?.[data.seq])
-    : picked
-  const { shown, folded, control, shownMentionRefs } = useFold(text, { markdown: false, mentionRefs: projects ? mentionRefs?.lines : mentionRefs?.joined })
+  const { shown, folded, control, shownMentionRefs } = useFold(text, { markdown: false, mentionRefs: mentionRefs?.joined })
   const fullSecrets = useMemo(() => detectSecrets(text), [text])
-  const [revealedSecrets, setRevealedSecrets] = useState(EMPTY_REVEALED_SECRETS)
-  useEffect(() => {
-    setRevealedSecrets(prev => (prev.size === 0 ? prev : EMPTY_REVEALED_SECRETS))
-  }, [text])
-  const onToggleSecret = (key) => {
-    setRevealedSecrets((prev) => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
-  }
   const copyText = useMemo(
-    () => (fullSecrets.length > 0 ? maskSecrets(text, revealedSecrets) : text),
-    [text, fullSecrets, revealedSecrets],
+    () => (fullSecrets.length > 0 ? maskSecrets(text, EMPTY_REVEALED_SECRETS) : text),
+    [text, fullSecrets],
   )
   const row = useRef(null)
   // Touch has no hover: a tap on the bubble opens its copy tool, a tap elsewhere closes it.
@@ -520,9 +397,7 @@ export function UserMessageCell({ node, sessionId, useRoster, actions, renderMes
   const fold = { data, text, shown, folded, control, onClick: tapTools }
   return h('div', { ref: row, className: 'bt-umsg', 'data-steering': steering || undefined, ...messageAnchor(sessionId, node.location?.turn?.turn ?? data.turn, 'prompt', sessionEventMessageId(data.seq)) },
     h('div', { className: 'bt-ustack' },
-      prepared === undefined
-        ? h(ProjectedContent, { ...fold, fullSecrets, revealedSecrets, onToggleSecret, roster, sessionId, actions, renderMessageImages, openFile, openSkill, mentionRefs: shownMentionRefs })
-        : h(HostContent, { ...fold, prepared, loadImage, renderFactorySlot, mentionRefs: shownMentionRefs }),
+      h(HostContent, { ...fold, prepared, loadImage, renderFactorySlot, mentionRefs: shownMentionRefs }),
       (sentAt || via) ? h('div', { className: 'bt-utime', title: clockLabel(data.time) }, ...(via ? [h(ViaTag, { key: 'via', via })] : []), sentAt) : null),
     text === '' ? null : h('div', { className: 'bt-utools', 'data-open': toolsOpen || undefined }, h(CopyButton, { text: copyText })))
 }

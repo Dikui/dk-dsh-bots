@@ -431,7 +431,7 @@ test('writeCheckpoint shrinks an oversized model summary during normal steward c
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     create: async () => ({ sessionId: 'part-should-not-open' }),
   })
   await new Promise(resolve => root.inject(['sessionTitle', 'workspaceRegistry', 'connection', 'sessionController'], resolve))

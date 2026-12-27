@@ -332,7 +332,7 @@ export async function createRealDshWebHost(t, {
   assert.deepEqual(SessionController.inject.filter(name => !root.get(name)), [])
   await root.plugin(SessionController)
 
-  await (root.workspaceRegistry.resolveByPath(teamDir) ?? root.workspaceRegistry.create(teamDir, 'DS Bot'))
+  await ((await root.workspaceRegistry.findByMainDirectory(teamDir))?.[0] ?? await root.workspaceRegistry.create(teamDir, 'DS Bot'))
 
   let rt
   const plugin = {
@@ -410,7 +410,7 @@ export async function readAllHistoryEvents(host, sessionId) {
   const events = []
   let beforeSeq
   for (;;) {
-    const page = await host.root.sessionController.page({
+    const page = await host.root.sessionController.events({
       address: { kind: 'session', sessionId },
       ...(beforeSeq !== undefined ? { beforeSeq } : {}),
       maxMessages: 50,

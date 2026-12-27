@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { SkillRegistry } from '@deepseek-ai/dsh-skill'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -188,10 +188,10 @@ test('real DSH SkillRegistry mounts Bot built-in and capability skills per-Agent
     },
   })
 
-  const stdAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'p', model: 'm' })
-  const privAgent = await root.agentLoop.create(SessionId('priv-s'), { provider: 'p', model: 'm' })
-  const noskillAgent = await root.agentLoop.create(SessionId('noskill-s'), { provider: 'p', model: 'm' })
-  const nativeAgent = await root.agentLoop.create(SessionId('user-main'), { provider: 'p', model: 'm' })
+  const stdAgent = await createTestAgent(root, SessionId('std-s'), { provider: 'p', model: 'm' })
+  const privAgent = await createTestAgent(root, SessionId('priv-s'), { provider: 'p', model: 'm' })
+  const noskillAgent = await createTestAgent(root, SessionId('noskill-s'), { provider: 'p', model: 'm' })
+  const nativeAgent = await createTestAgent(root, SessionId('user-main'), { provider: 'p', model: 'm' })
 
   await emitCreated(stdAgent)
   await emitCreated(privAgent)
@@ -272,10 +272,10 @@ test('host with global dsh-tool-skill lets standard and legacy-private Bots inhe
     },
   })
 
-  const stdAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'p', model: 'm' })
-  const privAgent = await root.agentLoop.create(SessionId('priv-s'), { provider: 'p', model: 'm' })
-  const restrictedAgent = await root.agentLoop.create(SessionId('rest-s'), { provider: 'p', model: 'm' })
-  const noskillAgent = await root.agentLoop.create(SessionId('noskill-s'), { provider: 'p', model: 'm' })
+  const stdAgent = await createTestAgent(root, SessionId('std-s'), { provider: 'p', model: 'm' })
+  const privAgent = await createTestAgent(root, SessionId('priv-s'), { provider: 'p', model: 'm' })
+  const restrictedAgent = await createTestAgent(root, SessionId('rest-s'), { provider: 'p', model: 'm' })
+  const noskillAgent = await createTestAgent(root, SessionId('noskill-s'), { provider: 'p', model: 'm' })
   await Promise.all([stdAgent, privAgent, restrictedAgent, noskillAgent].map(emitCreated))
 
   // Under v0.0.78 native `skill` tool is masked unless explicitly granted; Bots use the isolated fallback `skill`.
@@ -358,9 +358,9 @@ test('host with AgentToolRegistry dsh-tool-web + ctx.web lets Bots inherit web t
   rt.state.bots.restricted.grantRecords = rt.state.bots.restricted.dshAccess.selected.map(id => ({ id, kind: 'tool', identity: gidWeb(rt, id) }))
   rt.state.bots.restricted.pendingLegacyIds = []
   rt.reapplyToolMasks?.()
-  const stdAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'p', model: 'm' })
-  const restrictedAgent = await root.agentLoop.create(SessionId('rest-s'), { provider: 'p', model: 'm' })
-  const relayAgent = await root.agentLoop.create(SessionId('r1-relay'), { provider: 'p', model: 'm' })
+  const stdAgent = await createTestAgent(root, SessionId('std-s'), { provider: 'p', model: 'm' })
+  const restrictedAgent = await createTestAgent(root, SessionId('rest-s'), { provider: 'p', model: 'm' })
+  const relayAgent = await createTestAgent(root, SessionId('r1-relay'), { provider: 'p', model: 'm' })
   await Promise.all([stdAgent, restrictedAgent, relayAgent].map(emitCreated))
 
   // Simulate dsh-tool-web activating the Agent AFTER agent/created ran restrictBotTools!
@@ -428,7 +428,7 @@ test('dshAccess.skills=false skips DSH global skill inheritance while keeping cu
     },
   })
 
-  const ownAgent = await root.agentLoop.create(SessionId('own-no-global-s'), { provider: 'p', model: 'm' })
+  const ownAgent = await createTestAgent(root, SessionId('own-no-global-s'), { provider: 'p', model: 'm' })
   await emitCreated(ownAgent)
 
   // Must mount Bot's own fallback `skill` tool instead of inheriting the global native `skill` tool.
@@ -482,9 +482,9 @@ test('background task sessions follow owning Bot dshAccess for DSH global skills
     },
   })
 
-  const stdTaskAgent = await root.agentLoop.create(SessionId('std-task'), { provider: 'p', model: 'm' })
-  const restTaskAgent = await root.agentLoop.create(SessionId('rest-task'), { provider: 'p', model: 'm' })
-  const noskillTaskAgent = await root.agentLoop.create(SessionId('noskill-task'), { provider: 'p', model: 'm' })
+  const stdTaskAgent = await createTestAgent(root, SessionId('std-task'), { provider: 'p', model: 'm' })
+  const restTaskAgent = await createTestAgent(root, SessionId('rest-task'), { provider: 'p', model: 'm' })
+  const noskillTaskAgent = await createTestAgent(root, SessionId('noskill-task'), { provider: 'p', model: 'm' })
   await Promise.all([stdTaskAgent, restTaskAgent, noskillTaskAgent].map(emitCreated))
 
   const stdRes = await runTool(stdTaskAgent, 'skill', { name: 'office' })

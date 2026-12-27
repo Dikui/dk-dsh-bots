@@ -142,7 +142,7 @@ async function start({ fail = {}, services = {}, home: reuse, state: seed = TEAM
         return { agent: agentOf(sessionId) }
       },
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: {
@@ -508,8 +508,8 @@ test('a move that never started keeps carry and one pause note in the inbox; a r
 
   // A retry that also fails neither loses nor doubles the note; a folder move waits
   // out its retry cooldown, so the retry comes in as an overflow switch.
-  const retry = () => Promise.all((host.ctx.listeners.get('agent/request-error') ?? [])
-    .map(listener => listener({ agent: host.agentOf('b'), failure: { code: 'CONTEXT_WINDOW_EXCEEDED' }, signal: AbortSignal.timeout(60_000) }, async () => undefined)))
+  const retry = () => Promise.all((host.ctx.listeners.get('agent/request-finish') ?? [])
+    .map(listener => listener({ agent: host.agentOf('b'), reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } }, signal: AbortSignal.timeout(60_000) }, async () => undefined)))
   await retry()
   await until(() => host.infos.filter(line => line.includes('plugin unloaded')).length >= 2)
   assert.deepEqual(inboxTexts(host.agentOf('b')), [PAUSE, 'keep me'])
@@ -713,26 +713,6 @@ test('a failed task move leaves the earlier part unarchived and marked for retry
   await host.rt.heldBack()
   assert.deepEqual(host.archived, [['b', { stopActivity: true }]])
   assert.deepEqual(host.state().switching, {})
-})
-
-test('a switch stops an earlier part when deleting a copied legacy reminder fails', async (t) => {
-  const reminder = { id: 'reminder', kind: 'every', title: 'Check in', prompt: 'Check', everySeconds: 3600 }
-  const copies = []
-  const schedule = {
-    list: async ({ sessionId }) => sessionId === 'b' ? [reminder] : [],
-    create: async (sessionId, request) => {
-      copies.push({ sessionId, request })
-      return { id: 'copy' }
-    },
-    delete: async () => { throw new Error('Temporary deletion failure') },
-  }
-  const host = await start({ services: { ...services, schedule } })
-  t.after(host.stop)
-  await moveWriter(host, [])
-  await until(() => host.state().bots.b.sessionId === 's1' && Object.keys(host.state().switching).length === 0)
-  assert.deepEqual(host.archived, [['b', { stopActivity: true }]])
-  assert.deepEqual(copies, [{ sessionId: 's1', request: { title: 'Check in', prompt: 'Check', every_seconds: 3600 } }])
-  assert.equal(host.state().legacyScheduleMoves, undefined)
 })
 
 test('unmarked earlier parts are never resolved by the restart pass', async (t) => {

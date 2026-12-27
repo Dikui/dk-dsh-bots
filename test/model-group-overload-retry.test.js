@@ -97,7 +97,7 @@ async function runGroupTurn(t, {
     return originalSnapshotEvents()
   }
   if (stopAtAttempt !== undefined) {
-    ctx.on('agent/request-error', (_, next) => {
+    ctx.on('agent/request-finish', (_, next) => {
       if (attempts === stopAtAttempt) setImmediate(() => agent.cancel({ kind: 'user' }))
       return next()
     }, { prepend: true })
@@ -270,17 +270,17 @@ test('a recognized input-content block is not retried even when the provider opt
     state: { bots: {} },
     isBotSession: () => true,
   })
-  const run = listeners.get('agent/request-error')
+  const run = listeners.get('agent/request-finish')
   const retryPolicy = resolveRetryPolicy({ mode: 'normal', retryableCodes: ['INVALID_REQUEST'] }, 'mock')
   const request = {
-    agent: { id: 's1' }, turn: 1, step: 1, provider: 'mock', retryPolicy,
+    agent: { id: 's1' }, turn: 1, step: 1, config: { provider: 'mock' }, retryPolicy,
     signal: new AbortController().signal,
   }
   const failure = { code: 'INVALID_REQUEST', message: '400: {"code":"data_inspection_failed"}' }
   const retry = async () => ({ kind: 'retry' })
-  assert.deepEqual(await run({ ...request, failure: { code: 'INVALID_REQUEST', message: '400: ordinary request error' } }, retry), { kind: 'retry' })
-  assert.equal(await run({ ...request, failure }, retry), undefined)
-  assert.equal(await run({ ...request, failure: { code: 'BAD_REQUEST', message: '{"error":{"code":"content_policy_violation"}}' } }, retry), undefined)
+  assert.deepEqual(await run({ ...request, reason: { kind: 'error', failure: { code: 'INVALID_REQUEST', message: '400: ordinary request error' } } }, retry), { kind: 'retry' })
+  assert.equal(await run({ ...request, reason: { kind: 'error', failure } }, retry), undefined)
+  assert.equal(await run({ ...request, reason: { kind: 'error', failure: { code: 'BAD_REQUEST', message: '{"error":{"code":"content_policy_violation"}}' } } }, retry), undefined)
 
   // Fatal HTTP-shaped failures normalize before the `always` retry policy gate.
   const alwaysPolicy = resolveRetryPolicy({ mode: 'always' }, 'mock')
@@ -295,7 +295,7 @@ test('a recognized input-content block is not retried even when the provider opt
     { code: 'HTTP_400', message: '400 prompt is too long: 210000 tokens > 200000 maximum' },
   ]
   for (const fatal of fatalHttpFailures) {
-    assert.equal(await run({ ...alwaysReq, failure: fatal }, async () => undefined), undefined, fatal.code)
+    assert.equal(await run({ ...alwaysReq, reason: { kind: 'error', failure: fatal } }, async () => undefined), undefined, fatal.code)
   }
 })
 
@@ -313,7 +313,7 @@ test('group overload retries count toward ALWAYS_RETRY_MAX per step', async () =
     config: { llmRetryBackoff: fastBackoff },
     warn: (...args) => warnings.push(args.join(' ')),
   })
-  const run = listeners.get('agent/request-error')
+  const run = listeners.get('agent/request-finish')
   const agent = {
     id: 'g1',
     session: {
@@ -326,17 +326,17 @@ test('group overload retries count toward ALWAYS_RETRY_MAX per step', async () =
   // Simulate ALWAYS_RETRY_MAX - 1 retries already granted by DSH downstream on the same step.
   for (let i = 0; i < ALWAYS_RETRY_MAX - 1; i += 1) {
     assert.deepEqual(
-      await run({ agent, turn: 1, step: 1, provider: 'mock', failure: { code: 'SERVER', message: 'overloaded' }, retryPolicy: policy, signal }, async () => ({ kind: 'retry' })),
+      await run({ agent, turn: 1, step: 1, config: { provider: 'mock' }, reason: { kind: 'error', failure: { code: 'SERVER', message: 'overloaded' } }, retryPolicy: policy, signal }, async () => ({ kind: 'retry' })),
       { kind: 'retry' },
     )
   }
   // Only 1 budget slot remains before ALWAYS_RETRY_MAX (10) is hit.
   assert.deepEqual(
-    await run({ agent, turn: 1, step: 1, provider: 'mock', failure: { code: 'SERVER', message: 'overloaded' }, retryPolicy: policy, signal }, async () => undefined),
+    await run({ agent, turn: 1, step: 1, config: { provider: 'mock' }, reason: { kind: 'error', failure: { code: 'SERVER', message: 'overloaded' } }, retryPolicy: policy, signal }, async () => undefined),
     { kind: 'retry' },
   )
   assert.equal(
-    await run({ agent, turn: 1, step: 1, provider: 'mock', failure: { code: 'SERVER', message: 'overloaded' }, retryPolicy: policy, signal }, async () => undefined),
+    await run({ agent, turn: 1, step: 1, config: { provider: 'mock' }, reason: { kind: 'error', failure: { code: 'SERVER', message: 'overloaded' } }, retryPolicy: policy, signal }, async () => undefined),
     undefined,
   )
 })

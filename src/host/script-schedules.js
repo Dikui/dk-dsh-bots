@@ -136,7 +136,7 @@ function wrapHardenedProgram(script, programFormat) {
     script,
     '}).call(undefined);',
   ].join('\n')
-  return (programFormat ?? 'function-body') === 'function-body'
+  return programFormat === 'function-body'
     ? lockedBody
     : `await (async () => {\n${lockedBody}\n})()`
 }
@@ -714,10 +714,13 @@ export function createScriptSchedules(rt) {
     const useScopedRegistrations = typeof toolsSvc.definitions !== 'function'
       && hasPtcContainer
       && typeof toolsSvc.registrations?.getAll === 'function'
-      && typeof toolsSvc.registrations?.get === 'function'
     const defs = useScopedRegistrations ? toolsSvc.registrations.getAll(agent) : rawDefs
     const effectiveResolve = useScopedRegistrations
-      ? (name, scope) => toolsSvc.registrations.get(name, scope)
+      ? (typeof toolsSvc.getRegistration === 'function'
+          ? (name, scope) => toolsSvc.getRegistration(name, scope)
+          : (typeof toolsSvc.registrations?.get === 'function'
+              ? (name, scope) => toolsSvc.registrations.get(name, scope)
+              : resolveTool))
       : resolveTool
     const hasPipeline = effectiveResolve !== undefined && typeof ctx.waterfall === 'function'
     const pipeline = hasPipeline ? new ToolExecutionPipeline(ctx, { get: effectiveResolve }) : null

@@ -207,9 +207,9 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     env.deliveredPairs.length = 0
 
     // Turn finished cleanly in DSH with final text, but host missed live `turn/end`.
-    env.ctx.sessionController.deliveryStatus = async (req) => {
-      assert.equal(req.sessionId, 'sess-worker')
-      assert.equal(req.idempotencyKey, work.activeDeliveryKey)
+    env.rt.queryDeliveryStatus = async (sessionId, query) => {
+      assert.equal(sessionId, 'sess-worker')
+      assert.equal(query.idempotencyKey, work.activeDeliveryKey)
       return {
         status: 'completed',
         consumed: true,
@@ -253,7 +253,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
       text: 'Run 20 tools and exit without final text',
     })
 
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'completed',
       consumed: true,
       turn: 1,
@@ -346,7 +346,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     env.rt.coordDb.beginDeliveryAttempt({ workId, claimToken: claim.claimToken, throughSeq: claim.claimedInboxSeq, sessionId: 'sess-worker' })
     assert.equal(env.rt.hasActiveWorkClaim(workId), false)
 
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'completed',
       consumed: true,
       turn: 1,
@@ -375,7 +375,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     env.rt.onWorkSettled(ev => settledEvents.push(ev))
 
     const { fgMain, work } = await delegateAndDispatch(env, { workId: 'w-3783-failed', workRef: 'W14' })
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'failed',
       consumed: true,
       turn: 1,
@@ -426,7 +426,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
 
     // Case 1: aborted with interruptedTools -> fail-closed needs_verification (never re-run or falsely settle done).
     const { work: wTools } = await delegateAndDispatch(env, { workId: 'w-3783-aborted-tools', text: 'Run build script with tools' })
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'aborted',
       consumed: true,
       turn: 1,
@@ -444,7 +444,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     // Case 2: aborted without interruptedTools -> acks batch, requeues, releases claim, kicks scheduler.
     const { work: wClean } = await delegateAndDispatch(env, { workId: 'w-3783-aborted-clean', text: 'Draft summary without tools' })
     const followupsBefore = workerAgent.followups.length
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'aborted',
       consumed: true,
       turn: 2,
@@ -466,7 +466,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
 
     const { work } = await delegateAndDispatch(env, { workId: 'w-3783-guards', workRef: 'W17' })
     let d2Calls = 0
-    env.ctx.sessionController.deliveryStatus = async () => {
+    env.rt.queryDeliveryStatus = async () => {
       d2Calls += 1
       return { status: 'completed', consumed: true, turn: 1, assistantText: 'Should not settle yet', toolCalls: 1, interruptedTools: [] }
     }
@@ -588,7 +588,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
         createdAt: Date.now(),
       }],
     }))
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'completed',
       consumed: true,
       yielded: true,
@@ -612,7 +612,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     // 8) Completed delivery with newer unread `revise` input conflicts cleanly -> requeues instead of settling stale output.
     const { work: wConflict } = await delegateAndDispatch(env, { workId: 'w-3783-conflict-requeue', text: 'Draft initial spec' })
     env.rt.coordDb.receiveMessage({ workId: wConflict.workId, kind: 'revise', bodyPreview: 'Add section 2', payload: { role: 'request', text: 'Add section 2' } })
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'completed',
       consumed: true,
       turn: 1,
@@ -661,7 +661,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     // 1) claimToken changes while D2 query is in flight -> claim_changed, newer claim preserved.
     const { work: wRace } = await delegateAndDispatch(env, { workId: 'w-3783-race', workRef: 'W19' })
     const gate1 = Promise.withResolvers()
-    env.ctx.sessionController.deliveryStatus = async () => {
+    env.rt.queryDeliveryStatus = async () => {
       await gate1.promise
       return { status: 'completed', consumed: true, turn: 1, assistantText: 'Stale completion', toolCalls: 0, interruptedTools: [] }
     }
@@ -677,7 +677,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     // 2) Live turn starts while D2 query is in flight -> session_active, not settled.
     const { work: wLive } = await delegateAndDispatch(env, { workId: 'w-3783-live-race', workRef: 'W20' })
     const gate2 = Promise.withResolvers()
-    env.ctx.sessionController.deliveryStatus = async () => {
+    env.rt.queryDeliveryStatus = async () => {
       await gate2.promise
       return { status: 'completed', consumed: true, turn: 1, assistantText: 'Late D2 response', toolCalls: 0, interruptedTools: [] }
     }
@@ -697,7 +697,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     const settledAfterLoss = []
     env.rt.onWorkSettled(ev => settledAfterLoss.push(ev))
     const gate3 = Promise.withResolvers()
-    env.ctx.sessionController.deliveryStatus = async () => {
+    env.rt.queryDeliveryStatus = async () => {
       await gate3.promise
       return { status: 'completed', consumed: true, turn: 1, assistantText: 'Should not commit after lease loss', toolCalls: 0, interruptedTools: [] }
     }
@@ -727,7 +727,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
       idempotencyKey: 'room-call:room-1:k1',
       sessionId: 'sess-cold-group',
     })
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'completed',
       consumed: true,
       turn: 1,
@@ -816,7 +816,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     })
     assert.ok(revMsg.message)
 
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'failed',
       consumed: true,
       turn: 1,
@@ -845,7 +845,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
 
     // Case 1: transient failure (TIMEOUT) after tool execution (toolCalls: 2) -> needs_verification
     const { work: wTool } = await delegateAndDispatch(env, { workId: 'w-3783-transient-tool', workRef: 'W24', text: 'Write artifact' })
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'failed',
       consumed: true,
       turn: 1,
@@ -868,7 +868,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
 
     // Case 2: transient failure with unavailable tool count (toolCalls omitted) -> fail-closed needs_verification
     const { work: wUnknown } = await delegateAndDispatch(env, { workId: 'w-3783-transient-unknown', workRef: 'W25', text: 'Run deploy' })
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'failed',
       consumed: true,
       turn: 1,
@@ -884,7 +884,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     // Case 3: non-transient failure with interruptedTools -> fail-closed needs_verification (failed_with_interrupted_tools)
     // and delivers an interruption notice to the waiting parent instead of leaving it silent.
     const { fgMain: fgInterrupted, work: wInterrupted } = await delegateAndDispatch(env, { workId: 'w-3783-failed-interrupted', workRef: 'W26', text: 'Migrate DB' })
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'failed',
       consumed: true,
       turn: 1,
@@ -903,7 +903,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
 
     // Case 4: transient failure with explicit toolCalls: 0 and no newer revision still settles failed cleanly
     const { work: wZero } = await delegateAndDispatch(env, { workId: 'w-3783-transient-zero', workRef: 'W27', text: 'Pure text answer' })
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'failed',
       consumed: true,
       turn: 1,
@@ -962,7 +962,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
 
     const { work } = await delegateAndDispatch(env, { workId: 'w-3783-part-switch', workRef: 'W29', text: 'Long multi-tool task' })
     let d2Calls = 0
-    env.ctx.sessionController.deliveryStatus = async () => {
+    env.rt.queryDeliveryStatus = async () => {
       d2Calls += 1
       return { status: 'failed', consumed: true, turn: 1, error: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'part full' }, toolCalls: 0 }
     }
@@ -1074,7 +1074,7 @@ describe('#3783 stranded running work settlement via D2 reconciliation', () => {
     assert.equal(env.rt.coordDb.getWork(childWork.workId).status, 'running')
 
     const longBody = 'Long nested analysis line.\n'.repeat(1200) // ~32,400 chars (> TEXT_KEPT 2000 and > MESSAGE_INLINE_MAX 16000)
-    env.ctx.sessionController.deliveryStatus = async () => ({
+    env.rt.queryDeliveryStatus = async () => ({
       status: 'completed',
       consumed: true,
       turn: 1,

@@ -76,11 +76,15 @@ async function start({ services = {}, privateBot = true, archives, memberPick = 
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
-      get: id => registry.get(id),
-      list: () => [...registry.values()],
-      resolveByPath: async path => [...registry.values()].find(workspace => workspace.path === path),
+      get: (id) => {
+        const w = registry.get(id)
+        return w ? { ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` } : undefined
+      },
+      list: () => [...registry.values()].map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      environments: { mainDirectory: id => [...registry.values()].find(w => (w.defaultEnvironmentId ?? `env-${w.id}`) === id)?.path },
+      findByMainDirectory: async path => [...registry.values()].filter(w => w.path === path).map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
       create: async (path) => {
-        const workspace = { id: 'w-new', path, title: 'DS Bot' }
+        const workspace = { id: 'w-new', defaultEnvironmentId: 'env-w-new', path, title: 'DS Bot' }
         registry.set(workspace.id, workspace)
         return workspace
       },
@@ -91,7 +95,7 @@ async function start({ services = {}, privateBot = true, archives, memberPick = 
       create: async () => ({ sessionId: `0000000${++created}-1111-4222-8333-444444444444` }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -1168,17 +1172,21 @@ test('shell and file guards expand ~, $HOME, ${HOME}, %USERPROFILE%, $DSH_HOME, 
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
-      get: id => registry.get(id),
-      list: () => [...registry.values()],
-      resolveByPath: async path => [...registry.values()].find(w => w.path === path),
-      create: async path => ({ id: 'w2', path, title: 'DS Bot' }),
+      get: (id) => {
+        const w = registry.get(id)
+        return w ? { ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` } : undefined
+      },
+      list: () => [...registry.values()].map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      environments: { mainDirectory: id => [...registry.values()].find(w => (w.defaultEnvironmentId ?? `env-${w.id}`) === id)?.path },
+      findByMainDirectory: async path => [...registry.values()].filter(w => w.path === path).map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      create: async path => ({ id: 'w2', defaultEnvironmentId: 'env-w2', path, title: 'DS Bot' }),
       archiveSession: async () => {},
     },
     sessionController: {
       create: async () => ({ sessionId: '00000099-1111-4222-8333-444444444444' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -1307,17 +1315,21 @@ test('R1 hardening: indirect shell vars, POSIX parameter expansions, inline inte
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
-      get: id => registry.get(id),
-      list: () => [...registry.values()],
-      resolveByPath: async path => [...registry.values()].find(w => w.path === path),
-      create: async path => ({ id: 'w2', path, title: 'DS Bot' }),
+      get: (id) => {
+        const w = registry.get(id)
+        return w ? { ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` } : undefined
+      },
+      list: () => [...registry.values()].map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      environments: { mainDirectory: id => [...registry.values()].find(w => (w.defaultEnvironmentId ?? `env-${w.id}`) === id)?.path },
+      findByMainDirectory: async path => [...registry.values()].filter(w => w.path === path).map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      create: async path => ({ id: 'w2', defaultEnvironmentId: 'env-w2', path, title: 'DS Bot' }),
       archiveSession: async () => {},
     },
     sessionController: {
       create: async () => ({ sessionId: '00000099-1111-4222-8333-444444444444' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -1535,17 +1547,21 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
-      get: id => registry.get(id),
-      list: () => [...registry.values()],
-      resolveByPath: async path => [...registry.values()].find(w => w.path === path),
-      create: async path => ({ id: 'w2', path, title: 'DS Bot' }),
+      get: (id) => {
+        const w = registry.get(id)
+        return w ? { ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` } : undefined
+      },
+      list: () => [...registry.values()].map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      environments: { mainDirectory: id => [...registry.values()].find(w => (w.defaultEnvironmentId ?? `env-${w.id}`) === id)?.path },
+      findByMainDirectory: async path => [...registry.values()].filter(w => w.path === path).map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      create: async path => ({ id: 'w2', defaultEnvironmentId: 'env-w2', path, title: 'DS Bot' }),
       archiveSession: async () => {},
     },
     sessionController: {
       create: async () => ({ sessionId: '00000099-1111-4222-8333-444444444444' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -1805,17 +1821,21 @@ test('R3 hardening: API/secret recursive globs without Private Bots, terminal_se
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
-      get: id => registry.get(id),
-      list: () => [...registry.values()],
-      resolveByPath: async path => [...registry.values()].find(w => w.path === path),
-      create: async path => ({ id: 'w2', path, title: 'DS Bot' }),
+      get: (id) => {
+        const w = registry.get(id)
+        return w ? { ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` } : undefined
+      },
+      list: () => [...registry.values()].map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      environments: { mainDirectory: id => [...registry.values()].find(w => (w.defaultEnvironmentId ?? `env-${w.id}`) === id)?.path },
+      findByMainDirectory: async path => [...registry.values()].filter(w => w.path === path).map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      create: async path => ({ id: 'w2', defaultEnvironmentId: 'env-w2', path, title: 'DS Bot' }),
       archiveSession: async () => {},
     },
     sessionController: {
       create: async () => ({ sessionId: '00000099-1111-4222-8333-444444444444' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -2086,17 +2106,21 @@ test('R4 hardening: exact globstar & post-wildcard symlinks, terminal quote cont
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
-      get: id => registry.get(id),
-      list: () => [...registry.values()],
-      resolveByPath: async path => [...registry.values()].find(w => w.path === path),
-      create: async path => ({ id: 'w2', path, title: 'DS Bot' }),
+      get: (id) => {
+        const w = registry.get(id)
+        return w ? { ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` } : undefined
+      },
+      list: () => [...registry.values()].map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      environments: { mainDirectory: id => [...registry.values()].find(w => (w.defaultEnvironmentId ?? `env-${w.id}`) === id)?.path },
+      findByMainDirectory: async path => [...registry.values()].filter(w => w.path === path).map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      create: async path => ({ id: 'w2', defaultEnvironmentId: 'env-w2', path, title: 'DS Bot' }),
       archiveSession: async () => {},
     },
     sessionController: {
       create: async () => ({ sessionId: '00000099-1111-4222-8333-444444444444' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -2481,17 +2505,21 @@ test('R5 hardening: streaming walkGlobSymlinks truncation, terminal lock cancel 
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
-      get: id => registry.get(id),
-      list: () => [...registry.values()],
-      resolveByPath: async path => [...registry.values()].find(w => w.path === path),
-      create: async path => ({ id: 'w2', path, title: 'DS Bot' }),
+      get: (id) => {
+        const w = registry.get(id)
+        return w ? { ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` } : undefined
+      },
+      list: () => [...registry.values()].map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      environments: { mainDirectory: id => [...registry.values()].find(w => (w.defaultEnvironmentId ?? `env-${w.id}`) === id)?.path },
+      findByMainDirectory: async path => [...registry.values()].filter(w => w.path === path).map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+      create: async path => ({ id: 'w2', defaultEnvironmentId: 'env-w2', path, title: 'DS Bot' }),
       archiveSession: async () => {},
     },
     sessionController: {
       create: async () => ({ sessionId: '00000099-1111-4222-8333-444444444444' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -2774,17 +2802,21 @@ test('X connector credential store: inline-interpreter and run_code bypass vecto
     Object.assign(ctx, {
       llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
       workspaceRegistry: {
-        get: id => registry.get(id),
-        list: () => [...registry.values()],
-        resolveByPath: async path => [...registry.values()].find(w => w.path === path),
-        create: async path => ({ id: 'w2', path, title: 'DS Bot' }),
+        get: (id) => {
+          const w = registry.get(id)
+          return w ? { ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` } : undefined
+        },
+        list: () => [...registry.values()].map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+        environments: { mainDirectory: id => [...registry.values()].find(w => (w.defaultEnvironmentId ?? `env-${w.id}`) === id)?.path },
+        findByMainDirectory: async path => [...registry.values()].filter(w => w.path === path).map(w => ({ ...w, defaultEnvironmentId: w.defaultEnvironmentId ?? `env-${w.id}` })),
+        create: async path => ({ id: 'w2', defaultEnvironmentId: 'env-w2', path, title: 'DS Bot' }),
         archiveSession: async () => {},
       },
       sessionController: {
         create: async () => ({ sessionId: '00000099-1111-4222-8333-444444444444' }),
         resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
         selectModel: async () => {},
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
       sessionTitle: { rename: async () => {} },
       sessions: { flush: async () => {} },

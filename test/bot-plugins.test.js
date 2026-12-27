@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
@@ -106,7 +106,7 @@ async function createRealHarness({ state = makeTeamState(), config = {} } = {}) 
   }
 
   const createAgent = async (sessionId) => {
-    const agent = await root.agentLoop.create(SessionId(sessionId), { provider: 'bp-test', model: 'chat' })
+    const agent = await createTestAgent(root, SessionId(sessionId), { provider: 'bp-test', model: 'chat' })
     await notifyCreated(agent)
     return agent
   }
@@ -426,5 +426,28 @@ test('mountPlugin tools.guard only fires for Bot sessions and never blocks ordin
   assert.ok(seen.length >= 1)
   assert.ok(seen.every(item => item.startsWith('b1-s:')))
 
+  await handle.dispose()
+})
+
+test('mountPlugin tools.has reflects live DSH ToolsService visibility via get()', async (t) => {
+  const env = await createRealHarness()
+  t.after(env.cleanup)
+  const nativeAgent = await env.createAgent('native-s')
+  const bot1 = await env.createAgent('b1-s')
+  let checked
+  const handle = env.dkBots.mountPlugin({
+    name: 'bot-tools-has-check',
+    inject: ['tools'],
+    apply(ctx) {
+      ctx.tools.register(makeToolDef('plugin_has_visible_tool', 'ok'))
+      checked = {
+        botVisible: ctx.tools.has('plugin_has_visible_tool', bot1),
+        nativeVisible: ctx.tools.has('plugin_has_visible_tool', nativeAgent),
+        absent: ctx.tools.has('plugin_has_absent_tool', bot1),
+      }
+    },
+  })
+  await handle.await()
+  assert.deepEqual(checked, { botVisible: true, nativeVisible: false, absent: false })
   await handle.dispose()
 })

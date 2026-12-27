@@ -876,12 +876,6 @@ describe('#2903 & #2921 delegation settlement and timely delivery wakeup', () =>
     const agentMain = makeFakeAgent('sess-main', { status: 'idle' })
     const agentWorker = makeFakeAgent('sess-worker', { status: 'idle' })
     const ctx = makeFakeCtx(new Map([['sess-main', agentMain], ['sess-worker', agentWorker]]))
-    ctx.sessionController.deliveryStatus = async () => ({
-      status: 'completed',
-      consumed: true,
-      turn: 1,
-      assistantText: 'Crash-recovered deliverable',
-    })
     const rt = {
       ctx,
       home,
@@ -907,6 +901,12 @@ describe('#2903 & #2921 delegation settlement and timely delivery wakeup', () =>
     installLedger(rt)
     installCoordDb(rt)
     installAdapter(rt)
+    rt.queryDeliveryStatus = async () => ({
+      status: 'completed',
+      consumed: true,
+      turn: 1,
+      assistantText: 'Crash-recovered deliverable',
+    })
     installDelivery(rt)
     installHandoffs(rt)
     installResume(rt)
@@ -2287,7 +2287,7 @@ describe('PR #2951 concurrency review regressions', () => {
         create: async () => ({ sessionId: 's1' }),
         resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
         selectModel: async () => {},
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
         inspect: async () => ({ events: [] }),
       },
       sessionTitle: { rename: async () => {} },
@@ -3646,8 +3646,8 @@ describe('PR #2951 concurrency review regressions', () => {
       await host.rt.adoptActiveDelivery(gen2Live, sessionId, { status: 'running', turn: 2, consumed: true })
       assert.equal(host.rt.hasActiveWorkClaim(work.workId, gen2Claim.claimToken), true)
       let staleQueryCount = 0
-      const origDeliveryStatus = host.ctx.sessionController.deliveryStatus
-      host.ctx.sessionController.deliveryStatus = async (...args) => {
+      const origDeliveryStatus = host.rt.queryDeliveryStatus
+      host.rt.queryDeliveryStatus = async (...args) => {
         staleQueryCount += 1
         return origDeliveryStatus(...args)
       }
@@ -3659,7 +3659,7 @@ describe('PR #2951 concurrency review regressions', () => {
         assert.equal(host.rt.hasActiveWorkClaim(work.workId, gen2Claim.claimToken), true)
         assert.equal(host.rt.coordDb.getWork(work.workId).status, 'running')
       } finally {
-        host.ctx.sessionController.deliveryStatus = origDeliveryStatus
+        host.rt.queryDeliveryStatus = origDeliveryStatus
       }
 
       // 3) A paused work carrying a stale active_delivery_key still gets its stale key cleaned on adoptLiveWork.

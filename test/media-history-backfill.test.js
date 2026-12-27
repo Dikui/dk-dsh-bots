@@ -65,7 +65,7 @@ function startUnit(config = {}) {
       resolveAgent: sessionId => agents.resolve(sessionId),
       selectModel: async () => {},
       prompt: async () => ({ accepted: true }),
-      page: async ({ address, beforeSeq, throughSeq, maxMessages }, signal) => {
+      events: async ({ address, beforeSeq, throughSeq, maxMessages }, signal) => {
         const failure = pageErrors.get(address.sessionId)
         if (failure !== undefined) {
           throw typeof failure === 'function' ? failure({ address, beforeSeq, throughSeq, maxMessages }, signal) : failure
@@ -179,7 +179,7 @@ async function startRealDsh(t) {
 
   unit = startUnit()
   const origResolveAgent = unit.agents.resolve
-  unit.ctx.sessionController.page = (req, signal) => root.sessionController.page(req, signal)
+  unit.ctx.sessionController.events = (req, signal) => root.sessionController.events(req, signal)
   unit.agents.resolve = async (sessionId) => {
     if (String(sessionId).startsWith('s-real-')) {
       throw new RemoteError('session/not-found', 'cold archived part', { sessionId })
@@ -479,8 +479,8 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
 
   const readPageError = async (sessionId) => {
     try {
-      await rt.ctx.sessionController.page({ address: { kind: 'session', sessionId }, maxMessages: 10 }, AbortSignal.timeout(5000))
-      assert.fail(`expected sessionController.page to throw for ${sessionId}`)
+      await rt.ctx.sessionController.events({ address: { kind: 'session', sessionId }, maxMessages: 10 }, AbortSignal.timeout(5000))
+      assert.fail(`expected sessionController.events to throw for ${sessionId}`)
     } catch (error) {
       return error
     }

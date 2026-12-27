@@ -242,7 +242,7 @@ async function startHost({
         return { agent: agentOf(sid) }
       },
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: {
@@ -350,9 +350,9 @@ test('Scenario A1 (#3770): group overflow rollover failing createSession and per
 
   // Trigger overflow request-error on the group member session.
   host1.emit('g-b1-1', 'turn/start', { turn: 1 })
-  for (const listener of host1.ctx.listeners.get('agent/request-error') ?? []) {
+  for (const listener of host1.ctx.listeners.get('agent/request-finish') ?? []) {
     await listener(
-      { agent: b1Agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'context length exceeded' }, signal: AbortSignal.timeout(5_000) },
+      { agent: b1Agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'context length exceeded' } }, signal: AbortSignal.timeout(5_000) },
       async () => undefined,
     )
   }
@@ -664,9 +664,9 @@ test('Scenario C (#3770): TURN_PAUSED_SWITCH_LIMIT in a group member session sur
       const curSid = rt.roomOf('r1').sessions.b1
       const curAgent = host.agentOf(curSid)
       host.emit(curSid, 'turn/start', { turn: 1 })
-      for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+      for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
         await listener(
-          { agent: curAgent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+          { agent: curAgent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
           async () => undefined,
         )
       }
@@ -679,9 +679,9 @@ test('Scenario C (#3770): TURN_PAUSED_SWITCH_LIMIT in a group member session sur
     let thrown
     host.emit(fourthSid, 'turn/start', { turn: 1 })
     try {
-      for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+      for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
         await listener(
-          { agent: fourthAgent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+          { agent: fourthAgent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
           async () => undefined,
         )
       }
@@ -723,9 +723,9 @@ test('Scenario C (#3770): TURN_PAUSED_SWITCH_LIMIT in a group member session sur
       const curSid = rt.roomOf('r1').sessions.b1
       const curAgent = host.agentOf(curSid)
       host.emit(curSid, 'turn/start', { turn: 1 })
-      for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+      for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
         await listener(
-          { agent: curAgent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+          { agent: curAgent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
           async () => undefined,
         )
       }
@@ -785,9 +785,9 @@ test('Scenario A3 (#3770): repeated pre-commit createSession failures with healt
   // Trigger 5 consecutive pre-commit overflow rollover failures (flush succeeds each time).
   for (let i = 0; i < 5; i += 1) {
     host.emit('g-b1-1', 'turn/start', { turn: i + 1 })
-    for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+    for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
       await listener(
-        { agent: b1Agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+        { agent: b1Agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
         async () => undefined,
       )
     }
@@ -947,9 +947,9 @@ test('R1 P0-1 (#3770): real agent/pre-step excludes handoffSource, rollback PAUS
         host.emit(curSid, 'user/message', { content: handoffMsg.content, source: handoffMsg.source })
       }
       measuredTokens = 98_000
-      for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+      for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
         await listener(
-          { agent: curAgent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+          { agent: curAgent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
           async () => undefined,
         )
       }
@@ -975,9 +975,9 @@ test('R1 P0-1 (#3770): real agent/pre-step excludes handoffSource, rollback PAUS
     let thrown
     measuredTokens = 98_000
     try {
-      for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+      for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
         await listener(
-          { agent: fourthAgent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+          { agent: fourthAgent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
           async () => undefined,
         )
       }
@@ -1043,9 +1043,9 @@ test('R1 P0-1 (#3770): real agent/pre-step excludes handoffSource, rollback PAUS
       }
 
       if (decision.kind === 'proceed') {
-        for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+        for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
           await listener(
-            { agent: b1Agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+            { agent: b1Agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
             async () => undefined,
           )
         }
@@ -1145,9 +1145,9 @@ test('R1 P0-2 (#3770): same-part stalled switch blocks scheduler dispatch storm 
   // Automatic overflow request-error must NOT re-enter startSwitch or wipe stalled/attempts/since/freshId.
   const b1Agent = host.agentOf('g-b1-1')
   host.emit('g-b1-1', 'turn/start', { turn: 1 })
-  for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+  for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
     await listener(
-      { agent: b1Agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+      { agent: b1Agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
       async () => undefined,
     )
   }
@@ -1504,9 +1504,9 @@ test('R1 P1-3 (#3770): PART_SWITCH_FAILED stalling mid-round immediately settles
   // Drive 5 pre-commit overflow failures -> stalls mid-round.
   for (let i = 1; i <= 5; i += 1) {
     host.emit('g-b1-1', 'turn/start', { turn: i })
-    for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+    for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
       await listener(
-        { agent: b1Agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+        { agent: b1Agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
         async () => undefined,
       )
     }
@@ -1921,9 +1921,9 @@ test('R2 P1-1 (#3770): sync recoverStrandedRunningWork must NOT bypass hasHeldPa
 
   // 2. Even WITHOUT any delivery-status backend (no deliveryStatus, no page, no sessionQuery,
   //    no snapshotEvents on live agent), sync still defers AND async still runs hasHeldPartDelivery!
-  const origPage = host.ctx.sessionController.page
+  const origPage = host.ctx.sessionController.events
   const origSnapshotEvents = host.agentOf('g-b1-2').session.snapshotEvents
-  host.ctx.sessionController.page = undefined
+  host.ctx.sessionController.events = undefined
   host.agentOf('g-b1-2').session.snapshotEvents = undefined
   try {
     const syncNoBackend = rt.recoverStrandedRunningWork(work.workId, { reason: 'periodic_reconcile' })
@@ -1937,7 +1937,7 @@ test('R2 P1-1 (#3770): sync recoverStrandedRunningWork must NOT bypass hasHeldPa
     assert.equal(db.getWork(work.workId).activeDeliveryKey, deliveryKey)
     assert.equal(host.agentOf('g-b1-2').calls.length, 0)
   } finally {
-    host.ctx.sessionController.page = origPage
+    host.ctx.sessionController.events = origPage
     host.agentOf('g-b1-2').session.snapshotEvents = origSnapshotEvents
   }
 
@@ -2182,9 +2182,9 @@ test('R2 P1-3 (#3770): queued work blocked by isSwitchingPart dispatches immedia
     // Start a real mid-turn overflow switch on g-b1-1 and pause inside createSession.
     const b1Agent = host.agentOf('g-b1-1')
     host.emit('g-b1-1', 'turn/start', { turn: 1 })
-    for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+    for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
       await listener(
-        { agent: b1Agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+        { agent: b1Agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
         async () => undefined,
       )
     }
@@ -2241,9 +2241,9 @@ test('R2 P1-3 (#3770): queued work blocked by isSwitchingPart dispatches immedia
 
     const b1Agent = host.agentOf('g-b1-1')
     host.emit('g-b1-1', 'turn/start', { turn: 1 })
-    for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+    for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
       await listener(
-        { agent: b1Agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+        { agent: b1Agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
         async () => undefined,
       )
     }
@@ -2405,9 +2405,9 @@ test('R2 P2-2 (#3770): manual /new-part and recoverNewPart reset attempts/since/
   // Exhaust 5 pre-commit attempts so BOTH state.switching and in-memory switchFailures hold count=5 + old since.
   for (let i = 1; i <= 5; i += 1) {
     host.emit('g-b1-1', 'turn/start', { turn: i })
-    for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+    for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
       await listener(
-        { agent: b1Agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+        { agent: b1Agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
         async () => undefined,
       )
     }
@@ -2591,9 +2591,9 @@ test('R2 P2-4 (#3770): job.joined item.info failure keys are tracked so re-queue
     }
 
     if (decision.kind === 'proceed') {
-      for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+      for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
         await listener(
-          { agent: b1Agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+          { agent: b1Agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
           async () => undefined,
         )
       }
@@ -2782,7 +2782,7 @@ test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before 
     agentA.inbox.nextStep.length = 0
     agentA.inbox.nextTurn.length = 0
     const pageQueries = []
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       pageQueries.push(address.sessionId)
       if (address.sessionId === 'g-b1-1') {
         return { records: oldPartEvents.map(event => ({ event })), hasMore: false }
@@ -2851,9 +2851,9 @@ test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before 
       { seq: 2, type: 'user/message', data: { source: { kind: SOURCE_KIND, coordWorkId: w3.workId, idempotencyKey: key3, coordClaimToken: claim3.claimToken } } },
       { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'error', error: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'context length exceeded' } } } },
     )
-    const origPage = host.ctx.sessionController.page
+    const origPage = host.ctx.sessionController.events
     const origSnapB = host.agentOf('g-b1-2').session.snapshotEvents
-    host.ctx.sessionController.page = undefined
+    host.ctx.sessionController.events = undefined
     host.agentOf('g-b1-2').session.snapshotEvents = undefined
     try {
       const rec3 = await rt.recoverStrandedRunningWorkAsync(w3.workId, { reason: 'periodic_reconcile', kick: true })
@@ -2862,7 +2862,7 @@ test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before 
       assert.equal(db.getWork(w3.workId).status, 'running')
       assert.equal(db.getWork(w3.workId).activeDeliveryKey, key3)
     } finally {
-      host.ctx.sessionController.page = origPage
+      host.ctx.sessionController.events = origPage
       host.agentOf('g-b1-2').session.snapshotEvents = origSnapB
     }
   }
@@ -2926,7 +2926,7 @@ test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before 
 
     // Evict g-b1-1 from live agents so recoverStrandedRunningWorkAsync reads cold events via page().
     host.agents.delete('g-b1-1')
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-1') {
         return { records: step1TakeoverEvents.map(event => ({ event })), hasMore: false }
       }
@@ -2987,7 +2987,7 @@ test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before 
     ]
     host.agents.delete('g-b1-1')
     host.agents.delete('g-b1-2')
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-1') return { records: oldAbortedEvents.map(event => ({ event })), hasMore: false }
       if (address.sessionId === 'g-b1-2') return { records: destQueuedEvents.map(event => ({ event })), hasMore: false }
       return { records: [], hasMore: false }
@@ -3114,9 +3114,9 @@ test('R3 P2-1 (#3770): runSwitch constructs state.switching selectively without 
     const b1Agent = host.agentOf('g-b1-1')
     const beforeAuto = Date.now()
     host.emit('g-b1-1', 'turn/start', { turn: 1 })
-    for (const listener of host.ctx.listeners.get('agent/request-error') ?? []) {
+    for (const listener of host.ctx.listeners.get('agent/request-finish') ?? []) {
       await listener(
-        { agent: b1Agent, failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' }, signal: AbortSignal.timeout(5_000) },
+        { agent: b1Agent, reason: { kind: 'error', failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'overflow' } }, signal: AbortSignal.timeout(5_000) },
         async () => undefined,
       )
     }
@@ -4042,7 +4042,7 @@ test('R4 P2-6 (#3770): recoverStrandedRunningWorkAsync re-checks latestDestSid e
     host.agents.delete('g-b1-2')
     let bQueryCount = 0
     let bCompletedMidAwait = false
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-2') {
         bQueryCount += 1
         return {
@@ -4120,7 +4120,7 @@ test('R4 P2-6 (#3770): recoverStrandedRunningWorkAsync re-checks latestDestSid e
     host.agents.delete('g-b1-1')
     host.agents.delete('g-b1-2')
     let bAbortedMidAwait = false
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-2') {
         return {
           records: (bAbortedMidAwait ? destAbortedUnconsumedEvents : []).map(event => ({ event })),
@@ -4879,7 +4879,7 @@ test('R6 P1-2 + P2-2 (#3770): rebindPendingContinuation fails closed without del
 
     // Remove every delivery status backend for old session 'g-b1-1', while keeping cold inbox reader.
     host.agents.delete('g-b1-1')
-    delete host.ctx.sessionController.page
+    delete host.ctx.sessionController.events
     delete host.ctx.sessionController.deliveryStatus
     let coldInboxReads = 0
     rt.readSessionInbox = async () => {
@@ -5034,7 +5034,7 @@ test('R6 P1-2 + P2-2 (#3770): rebindPendingContinuation fails closed without del
     let releaseSecondPage
     const secondPageStarted = new Promise((resolve) => { secondPageEntered = resolve })
     const secondPageGate = new Promise((resolve) => { releaseSecondPage = resolve })
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-1') {
         pageAttempts += 1
         if (pageAttempts === 1) return new Promise(() => {})
@@ -5408,7 +5408,7 @@ test('R7 P1-A (#3770): fresh uncommitted direct continuation release clears meta
 
     // Remove every delivery status backend for old session 'g-b1-1'.
     host.agents.delete('g-b1-1')
-    delete host.ctx.sessionController.page
+    delete host.ctx.sessionController.events
     delete host.ctx.sessionController.deliveryStatus
 
     let bFollowups = 0
@@ -5506,7 +5506,7 @@ test('R7 P1-A (#3770): fresh uncommitted direct continuation release clears meta
 
     host.agents.delete('g-b1-1')
     let pageCalls = 0
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-1') {
         pageCalls += 1
         // Returning hasMore=true with an event lacking `seq` causes queryDeliveryStatus to set truncated=true.
@@ -5743,9 +5743,9 @@ test('R7 P1-B (#3770): post-restart alreadyClaimed direct continuation never yie
     assert.equal(afterAbort.meta?.activeDirectContinuation?.claimToken, preClaim.claimToken, 'meta.activeDirectContinuation must stay intact')
     assert.equal(rt.hasActiveWorkClaim(work.workId), false, 'newly inserted restart-adopted in-memory entry must be cleaned up on abort')
 
-    // Now verify recoverStrandedRunningWorkAsync can cleanly recover & settle the stranded work via D2.
-    host.ctx.sessionController.deliveryStatus = async (req) => {
-      if (req?.sessionId === 'g-b1-1' && req?.idempotencyKey === deliveryKey) {
+    // Now verify recoverStrandedRunningWorkAsync can cleanly recover & settle the stranded work via queryDeliveryStatus.
+    host.rt.queryDeliveryStatus = async (sessionId, query) => {
+      if (sessionId === 'g-b1-1' && query?.idempotencyKey === deliveryKey) {
         return { status: 'completed', consumed: true, assistantText: 'Finished on B before restart' }
       }
       return { status: 'not_found', consumed: false }
@@ -5882,7 +5882,7 @@ test('R7 P1-B (#3770): post-restart alreadyClaimed direct continuation never yie
       payload: { role: 'answer', renderedText: 'Unread answer awaiting recovery' },
     })
     host.agents.delete('g-b1-1')
-    host.ctx.sessionController.deliveryStatus = async () => ({ status: 'not_found', consumed: false })
+    host.rt.queryDeliveryStatus = async () => ({ status: 'not_found', consumed: false })
     const rec = await rt.recoverStrandedRunningWorkAsync(work.workId, { reason: 'r7_requeue_after_stall', kick: false })
     assert.equal(rec.requeued, true, `expected stranded work with unread answer to requeue cleanly, got ${JSON.stringify(rec)}`)
     assert.equal(db.getWork(work.workId).status, 'queued')

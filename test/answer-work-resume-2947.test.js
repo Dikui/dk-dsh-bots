@@ -608,7 +608,7 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
       agentsMap,
     })
     let statusQueries = 0
-    env.ctx.sessionController.deliveryStatus = async () => {
+    env.rt.queryDeliveryStatus = async () => {
       statusQueries += 1
       return { status: 'completed', consumed: true, toolCalls: 1, interruptedTools: [] }
     }
@@ -645,7 +645,7 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
       agentsMap,
     })
     let statusQueries = 0
-    env.ctx.sessionController.deliveryStatus = async () => {
+    env.rt.queryDeliveryStatus = async () => {
       statusQueries += 1
       return { status: 'queued', consumed: false, toolCalls: 0, interruptedTools: [] }
     }
@@ -878,15 +878,14 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
     const activeKey = env.rt.coordDb.getWork(delegated.childWork.workId).activeDeliveryKey
     assert.ok(activeKey)
 
-    // Stub native D2 deliveryStatus with the real `(req, signal)` object signature
-    // and assert it hits the `aborted / consumed: false` branch (not `not_found`).
+    // Stub `rt.queryDeliveryStatus` and assert it hits the `aborted / consumed: false` branch (not `not_found`).
     const seenRequests = []
-    env.ctx.sessionController.deliveryStatus = async (req) => {
-      seenRequests.push(req)
-      if (req?.sessionId === 'sess-worker' && req?.idempotencyKey === activeKey) {
+    env.rt.queryDeliveryStatus = async (sessionId, query) => {
+      seenRequests.push({ sessionId, ...query })
+      if (sessionId === 'sess-worker' && query?.idempotencyKey === activeKey) {
         return { status: 'aborted', consumed: false }
       }
-      throw new Error(`Unexpected deliveryStatus query: ${JSON.stringify(req)}`)
+      throw new Error(`Unexpected deliveryStatus query: ${JSON.stringify({ sessionId, ...query })}`)
     }
 
     const res = await env.rt.recoverStrandedRunningWorkAsync(delegated.childWork.workId, { reason: 'test_d2_recover' })
@@ -915,7 +914,7 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
       },
       agentsMap,
     })
-    // Confirm native D2 APIs are absent (DSH 0.2.2-rc.5 environment).
+    // Confirm event-log fallback path is active without removed 0.3 deliveryStatus API.
     assert.equal(env.ctx.sessionController.deliveryStatus, undefined)
 
     const fgMain = env.rt.ensureForegroundWorkForBot('main')
@@ -1238,7 +1237,7 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
 
     // Case 1: strict DSH rc.5 page() requiring an AbortSignal returns aborted / consumed: false.
     let signalCount = 0
-    env.ctx.sessionController.page = async (_req, signal) => {
+    env.ctx.sessionController.events = async (_req, signal) => {
       assert.ok(signal instanceof AbortSignal, 'page() must receive a real AbortSignal')
       signalCount += 1
       const msg = { id: 'm-page-1', source: { kind: 'bot', idempotencyKey: key1 } }
@@ -1259,7 +1258,7 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
     const key2 = env.rt.coordDb.getWork(delegated.childWork.workId).activeDeliveryKey
     assert.ok(key2 && key2 !== key1)
     let pageCalls = 0
-    env.ctx.sessionController.page = async ({ beforeSeq }, signal) => {
+    env.ctx.sessionController.events = async ({ beforeSeq }, signal) => {
       assert.ok(signal instanceof AbortSignal, 'page() must receive a real AbortSignal')
       pageCalls += 1
       const top = beforeSeq !== undefined ? beforeSeq - 1 : 5000
@@ -1389,7 +1388,7 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
       expectedRevision: c2Claim.claimedRevision,
       expectedInboxSeq: c2Claim.claimedInboxSeq,
     })
-    env.ctx.sessionController.deliveryStatus = async () => ({ status: 'not_found', consumed: false })
+    env.rt.queryDeliveryStatus = async () => ({ status: 'not_found', consumed: false })
     resolveErr = Object.assign(new Error('EIO: transient busy'), { code: 'EIO' })
     const eioReply = await answerTool.execute(
       { work_id: child2.workId, answer: 'Use v2' },

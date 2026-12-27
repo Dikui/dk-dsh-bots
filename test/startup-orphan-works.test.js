@@ -116,7 +116,7 @@ function startHost(t, { home: existingHome, team, inflight, agentSetup, attachme
       create: async () => ({ sessionId: 's-new' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async ({ address }) => {
+      events: async ({ address }) => {
         const sid = address?.sessionId ?? address?.childSessionId
         const records = (logs.get(sid) ?? []).map((event, idx) => ({ event: { seq: idx + 1, ...event } }))
         return { records, hasMore: false }

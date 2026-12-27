@@ -21,7 +21,7 @@ function harness({ service, page } = {}) {
     on: (type, listener) => { if (type === 'session/event') listeners.push(listener) },
     get: name => (name === 'workspaceChanges' ? service : undefined),
     sessionController: {
-      page: async (request) => {
+      events: async (request) => {
         pages.push(request)
         return { records: (page ?? []).map(item => ({ event: item })), hasMore: false }
       },
@@ -101,7 +101,7 @@ test('the line keeps at most eight names and its totals count the rest', async (
 
 test('a paging failure adds no row rather than failing the turn', async () => {
   const { rt } = harness({ service: { summary: () => undefined } })
-  rt.ctx.sessionController.page = async () => { throw new Error('no session') }
+  rt.ctx.sessionController.events = async () => { throw new Error('no session') }
   assert.equal(await rt.turnChanges('s1'), undefined)
 })
 

@@ -2,7 +2,7 @@
 // Only Bot-owned Sessions may be resolved by the private delivery runtime.
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { ScheduleService } from '@deepseek-ai/dsh-schedule'
+import { formatScheduleLocalTime, ScheduleService } from '@deepseek-ai/dsh-schedule'
 import { apply as registerScheduleTools } from '@deepseek-ai/dsh-tool-schedule'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
@@ -20,44 +20,6 @@ const MAX_TITLE = 120
 // high-frequency chat and surface as the notification storm of #2373. DS Bot therefore
 // (a) never writes a no-op change itself, and (b) coalesces pending notices for the same
 // task so only the newest one survives. Only genuine changes may still notify.
-
-// `formatScheduleLocalTime` exists on dsh-schedule 0.2.2-rc.x; older optional installs
-// may lack it entirely, and in strict pnpm plugin isolation the dynamic import may not
-// resolve at all. The no-op fast path only needs to mirror DSH's own edit output shape,
-// so when the real formatter cannot be imported a local `Intl` reproduction of the exact
-// same shape (`YYYY-MM-DDTHH:mm:ss±HH:MM` in the record's zone) is used instead of
-// silently degrading back into a real notice-storming edit.
-const localFallbackFormatters = {
-  formatScheduleLocalTime(record, instant) {
-    const tzid = record?.kind === 'rrule' && typeof record.rrule === 'string'
-      ? /(?:^|\n)DTSTART(?:;[^:\n;]*)*;TZID=([^:\n;]+)/m.exec(record.rrule)?.[1]
-      : undefined
-    const timeZone = record?.kind === 'rrule'
-      ? (tzid ?? 'UTC')
-      : (typeof record?.timeZone === 'string' && record.timeZone !== '' ? record.timeZone : 'UTC')
-    const parts = Object.fromEntries(
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone,
-        year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', second: '2-digit',
-        hourCycle: 'h23', timeZoneName: 'longOffset',
-      }).formatToParts(new Date(instant))
-        .filter(part => part.type !== 'literal')
-        .map(part => [part.type, part.value]),
-    )
-    const offset = parts.timeZoneName === 'GMT' ? '+00:00' : parts.timeZoneName.slice(3)
-    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}${offset}`
-  },
-}
-let scheduleFmtPromise = null
-const scheduleFormatters = () => {
-  if (scheduleFmtPromise === null) {
-    scheduleFmtPromise = import('@deepseek-ai/dsh-schedule')
-      .then(mod => (typeof mod?.formatScheduleLocalTime === 'function' ? mod : localFallbackFormatters))
-      .catch(() => localFallbackFormatters)
-  }
-  return scheduleFmtPromise
-}
 
 // Only real text blocks carry text: a leading non-text block (an image or file ref) must
 // not contribute a `''` that puts a phantom newline in front of the first line.
@@ -114,20 +76,6 @@ export function reminderText(text) {
   return lines.length === 0 ? text : lines.map(prompt => `[Scheduled task] ${prompt}`).join('\n')
 }
 
-// The create request that gives a stored record its timing again, for a move.
-function requestOf(record) {
-  const base = { title: record.title, prompt: record.prompt }
-  if (record.kind === 'after' || record.kind === 'at') return { ...base, at: record.scheduledAt }
-  if (record.kind === 'every') return { ...base, every_seconds: record.everySeconds }
-  if (record.kind === 'daily') return { ...base, daily: { time: record.time, time_zone: record.timeZone } }
-  if (record.kind === 'weekly') return { ...base, weekly: { time: record.time, time_zone: record.timeZone, weekdays: record.weekdays } }
-  if (record.kind === 'cron') return { ...base, cron: { expression: record.expression, time_zone: record.timeZone } }
-  return null
-}
-
-// DSH 0.2.2 keeps tasks Host-wide, each with a delivery target, and changes them through
-// edit(); DSH 0.2.1 keeps them by Session. Both are served.
-const hostWide = service => typeof service.edit === 'function'
 // The existing Session a task delivers to; a task that opens new Sessions has none.
 const sessionOf = entry => entry.target === undefined ? entry.sessionId : entry.target.kind === 'session' ? entry.target.sessionId : undefined
 const scheduleCoordinates = new Set(['id', 'sessionId', 'botId', 'roomId', 'kind', 'state', 'status',
@@ -215,7 +163,7 @@ export function install(rt, { mountPrivateSchedule } = {}) {
     scheduleGraceTimer.unref?.()
   }
 
-  const hasGroupScheduleService = () => service !== null && hostWide(service)
+  const hasGroupScheduleService = () => service !== null
   const setService = (next) => {
     const available = hasGroupScheduleService()
     service = next
@@ -411,7 +359,6 @@ export function install(rt, { mountPrivateSchedule } = {}) {
       const extra = Object.keys(args).find(key => !['title', 'prompt', 'rrule'].includes(key))
       if (extra !== undefined) throw invalid(`Unexpected argument "${extra}". This tool always targets your current group.`)
       await rt.load()
-      const { formatScheduleLocalTime } = await scheduleFormatters()
       await rt.loadSecrets?.()
       const readOnly = rt.readOnly()
       if (readOnly !== undefined) throw Object.assign(new Error(readOnly), { code: 'bot/read-only' })
@@ -647,10 +594,9 @@ export function install(rt, { mountPrivateSchedule } = {}) {
       ? [...tasks, ...scripts.listViewTasks(now)]
         .sort((a, b) => String(a.scheduledAt ?? '').localeCompare(String(b.scheduledAt ?? '')) || String(a.id).localeCompare(String(b.id)))
       : tasks
-    // DSH 0.2.1 keeps tasks by Session and has no pause.
     return {
       available: true,
-      canPause: hostWide(service),
+      canPause: true,
       ...(scriptReady || scriptTasks.length > 0 ? { scriptAvailable: scriptReady } : {}),
       tasks: merged,
     }
@@ -682,8 +628,7 @@ export function install(rt, { mountPrivateSchedule } = {}) {
       if (prompt === '') throw invalid('Say what the Bot should do')
       const sessionId = bot ? rt.chatOf(bot.id) : rt.sessionOfRoom(room)
       const selector = selectorOf(body.when)
-      if (hostWide(service)) await service.create({ title, prompt, timing: timingOf(selector), target: { kind: 'session', sessionId } })
-      else await service.create(sessionId, { title, prompt, ...selector })
+      await service.create({ title, prompt, timing: timingOf(selector), target: { kind: 'session', sessionId } })
       return schedulesView()
     },
     async 'schedule-delete'(body) {
@@ -693,13 +638,9 @@ export function install(rt, { mountPrivateSchedule } = {}) {
       }
       if (service === null) throw invalid('The private Bot scheduler is unavailable.')
       if (ownerOf(body.sessionId) === undefined) throw invalid('No such task')
-      if (hostWide(service)) {
-        // Ids are Host-wide here, so the task must still deliver to the team Session named.
-        if (await teamTask(body.id, body.sessionId) === undefined) throw invalid('No such task')
-        await service.edit({ id: body.id, action: 'delete' })
-      } else {
-        await service.delete({ sessionId: body.sessionId, id: body.id })
-      }
+      // Ids are Host-wide here, so the task must still deliver to the team Session named.
+      if (await teamTask(body.id, body.sessionId) === undefined) throw invalid('No such task')
+      await service.edit({ id: body.id, action: 'delete' })
       return schedulesView()
     },
     // Pause keeps the task and its timing; resume picks the next time it comes round.
@@ -711,7 +652,6 @@ export function install(rt, { mountPrivateSchedule } = {}) {
         return schedulesView()
       }
       if (service === null) throw invalid('The private Bot scheduler is unavailable.')
-      if (!hostWide(service)) throw invalid('No such task')
       const active = body.active === true
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const entry = await teamTask(body.id, body.sessionId)
@@ -752,48 +692,8 @@ export function install(rt, { mountPrivateSchedule } = {}) {
   }
 
   let scheduleMoves = Promise.resolve()
-  const movesFrom = fromId => (state.legacyScheduleMoves ?? []).filter(move => move.fromId === fromId)
-  const saveMoves = moves => {
-    if (moves.length === 0) delete state.legacyScheduleMoves
-    else state.legacyScheduleMoves = moves
-    return rt.save({ required: true })
-  }
-  const forgetMoves = moves => saveMoves((state.legacyScheduleMoves ?? []).filter(move => !moves.includes(move)))
 
-  async function moveLegacySchedules(schedule, fromId, toId, canStopActivity) {
-    const records = await schedule.list({ sessionId: fromId })
-    const active = new Set(records.map(record => record.id))
-    const stale = movesFrom(fromId).filter(move => !active.has(move.id))
-    if (stale.length > 0) await forgetMoves(stale)
-    const toStop = []
-    for (const record of records) {
-      let move = movesFrom(fromId).find(move => move.id === record.id && typeof move.copyId === 'string')
-      if (move === undefined) {
-        const request = requestOf(record)
-        if (request === null || (request.at !== undefined && Date.parse(request.at) <= Date.now())) continue
-        const copy = await schedule.create(toId, request)
-        move = { fromId, id: record.id, copyId: copy.id }
-        const other = (state.legacyScheduleMoves ?? []).filter(item => item.fromId !== fromId || item.id !== record.id)
-        await saveMoves([...other, move])
-      } else {
-        // The earlier destination may already have moved or forwarded its reminders.
-        // Keep the exact copy and ensure its receipt made it to disk before deleting.
-        await rt.save({ required: true })
-      }
-      try {
-        await schedule.delete({ sessionId: fromId, id: record.id })
-      } catch (error) {
-        if (!canStopActivity) throw error
-        toStop.push(move)
-        rt.warn('ds-bot: earlier copy of task %s not removed: %s', record.title, error?.message ?? error)
-        continue
-      }
-      await forgetMoves([move])
-    }
-    if (toStop.length > 0) return () => forgetMoves(toStop)
-  }
-
-  async function moveSchedules(fromId, toId, { stopActivity = false, resolveTarget } = {}) {
+  async function moveSchedules(fromId, toId, { resolveTarget } = {}) {
     if (fromId === toId && typeof resolveTarget !== 'function') return
     if (service === null) {
       if (schedulesPending()) {
@@ -810,7 +710,6 @@ export function install(rt, { mountPrivateSchedule } = {}) {
     const move = scheduleMoves.then(async () => {
       const targetId = typeof resolveTarget === 'function' ? resolveTarget() : toId
       if (targetId === undefined || fromId === targetId) return
-      if (!hostWide(schedule)) return moveLegacySchedules(schedule, fromId, targetId, stopActivity)
       // Moving in place keeps the next firing and carries paused tasks forward too.
       for (const entry of await schedule.catalog()) {
         // A task already delivering to the destination never shows up here: with
@@ -824,7 +723,7 @@ export function install(rt, { mountPrivateSchedule } = {}) {
     return move
   }
 
-  // DSH 0.2.2's task ids are Host-wide, so a Bot's schedule tools reach only the tasks
+  // DSH 0.4 task ids are Host-wide, so a Bot's schedule tools reach only the tasks
   // that deliver to its own chat, or to the same group place, in any of its parts.
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next()
@@ -833,7 +732,7 @@ export function install(rt, { mountPrivateSchedule } = {}) {
     const caller = exec.agent?.session?.id ?? exec.agent?.id
     if (!rt.isBotSession(caller) && !rt.isTeamSession?.(caller)) return decision
     if (!rt.isBotSession(caller) || ownerOf(caller) === undefined || service === null) return { kind: 'deny', reason: OTHER_TASK_REFUSAL }
-    if (!hostWide(service) || exec.name === 'schedule_list') return decision
+    if (exec.name === 'schedule_list') return decision
     const entry = (await service.catalog()).find(task => task.id === exec.arguments?.id)
     // An unknown id gets DSH's own not-found result.
     if (entry === undefined) return decision
@@ -858,7 +757,7 @@ export function install(rt, { mountPrivateSchedule } = {}) {
   // Both filters share this single `tools/execute` listener so plugin hook registration
   // order stays identical for downstream listeners (such as secret redaction).
   ctx.on('tools/execute', async function listOwnSchedules(exec, next) {
-    if (service === null || !hostWide(service)) return next()
+    if (service === null) return next()
     if (exec.name === 'schedule_edit') {
       // The no-op fast path answers from cache instead of running the tool, so it must never
       // bypass DSH's own caller authorization: a call without an Agent is `internal_error` in
@@ -923,15 +822,13 @@ export function install(rt, { mountPrivateSchedule } = {}) {
       // Any failure to reproduce that shape falls back to the real edit rather than risking
       // a malformed cached answer.
       try {
-        const mod = await scheduleFormatters()
-        if (mod === null) return next()
         const { involvedSessionIds: _involved, createdAt: _created, executionActive: _execution, deliveryFloorEndsAt: _floor, lastDelivery, ...record } = entry
         return {
           isError: false,
           value: {
             ...record,
             ...(typeof entry.scheduledAt === 'string'
-              ? { scheduledAtLocal: mod.formatScheduleLocalTime(entry, entry.scheduledAt) }
+              ? { scheduledAtLocal: formatScheduleLocalTime(entry, entry.scheduledAt) }
               : {}),
             ...(lastDelivery === undefined ? {} : {
               lastDelivery: {

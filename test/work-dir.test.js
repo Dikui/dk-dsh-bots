@@ -83,15 +83,28 @@ async function start({ services = {}, workspaces = [], llm, team: saved = TEAM, 
     }
     return agents.get(sessionId)
   }
-  const registry = new Map([['w1', { id: 'w1', path: team, title: 'DS Bot' }], ...workspaces.map(workspace => [workspace.id, workspace])])
+  const envPaths = new Map([['env-w1', team]])
+  const toWs = (w) => {
+    if (w?.defaultEnvironmentId) return w
+    const id = w.id
+    const envId = `env-${id}`
+    envPaths.set(envId, w.path)
+    return { ...w, defaultEnvironmentId: envId }
+  }
+  const registry = new Map([['w1', { id: 'w1', defaultEnvironmentId: 'env-w1', title: 'DS Bot' }], ...workspaces.map(workspace => [workspace.id, toWs(workspace)])])
+  let createdWs = 0
   Object.assign(ctx, {
     llm: llm ?? { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
       get: id => registry.get(id),
       list: () => [...registry.values()],
-      resolveByPath: async path => [...registry.values()].find(workspace => workspace.path === path),
+      environments: { mainDirectory: id => envPaths.get(id) },
+      findByMainDirectory: async path => [...registry.values()].filter(workspace => envPaths.get(workspace.defaultEnvironmentId) === path),
       create: async (path) => {
-        const workspace = { id: 'w-new', path, title: 'DS Bot' }
+        const id = `w-new-${++createdWs}`
+        const envId = `env-${id}`
+        envPaths.set(envId, path)
+        const workspace = { id, defaultEnvironmentId: envId, title: 'DS Bot' }
         registry.set(workspace.id, workspace)
         return workspace
       },
@@ -101,12 +114,12 @@ async function start({ services = {}, workspaces = [], llm, team: saved = TEAM, 
       create: async (options) => {
         const sessionId = `s${created.length + 1}`
         created.push(options)
-        cwds.set(sessionId, options.cwd ?? registry.get(options.workspaceId)?.path)
+        cwds.set(sessionId, options.cwd ?? envPaths.get(registry.get(options.workspaceId)?.defaultEnvironmentId))
         return { sessionId }
       },
       prompt: async () => { if (ctx.__promptError !== undefined) throw ctx.__promptError; return { accepted: true } },
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -1396,7 +1409,7 @@ test('a group\'s earlier parts page like a Bot\'s own chat', async (t) => {
     turn: 1, step: 2,
     message: createToolResultMessage({ callId: 'toolu_2', isError: false, content: [{ type: 'text', text: 'Saved to memory' }] }),
   }, { surfaceOp: 'append', sourceEventSeqs: [other.seq] })
-  ctx.sessionController.page = async ({ address }) => (address?.sessionId === 'r1'
+  ctx.sessionController.events = async ({ address }) => (address?.sessionId === 'r1'
     ? { records: events.map(event => ({ event })), hasMore: false }
     : { records: [], hasMore: false })
   assert.equal((await call('update-room', { id: 'r1', workDir: project })).ok, true)
@@ -1443,7 +1456,7 @@ test('compressed pre-ledger group replies are recovered from the migrated group 
     { seq: 4, type: 'tool/call', data: { name: 'group_relay', callId: 'relay' } },
     { seq: 5, type: 'tool/result', data: { message: { toolCallId: 'relay', content: [{ type: 'text', text }] } } },
   ]
-  ctx.sessionController.page = async ({ address }) => ({
+  ctx.sessionController.events = async ({ address }) => ({
     records: address.sessionId === 'r1' ? events.map(event => ({ event })) : [],
     hasMore: false,
   })

@@ -59,7 +59,7 @@ function mockCtx({ extraBots = {}, exchangeTurns = {} } = {}) {
       create: async () => ({ sessionId: 'dm-chief' }),
       resolveAgent: async (id) => ({ agent: agents.get(id) ?? agent }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
       prompt: async (req) => {
         promptCalls.push(req)
         sessionEvents.push({

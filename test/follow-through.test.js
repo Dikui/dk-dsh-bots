@@ -89,7 +89,7 @@ async function start(home, logs, { pageOverride, agentSetup, flushOverride, reso
         ? (sessionId => resolveAgentOverride(sessionId, agentOf))
         : (async sessionId => ({ agent: agentOf(sessionId) })),
       selectModel: async () => {},
-      page: pageOverride ?? (async ({ address }) => {
+      events: pageOverride ?? (async ({ address }) => {
         const sid = address?.sessionId ?? address?.childSessionId
         const list = logs?.get(sid) ?? []
         return { records: list.map((event, idx) => ({ event: { seq: idx + 1, ...event } })), hasMore: false }

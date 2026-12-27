@@ -43,9 +43,10 @@ async function start(team = TEAM) {
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: {
-      get: id => (id === 'w1' ? { id: 'w1', path: home } : undefined),
-      resolveByPath: async () => undefined,
-      create: async path => ({ id: 'w1', path }),
+      get: id => (id === 'w1' ? { id: 'w1', defaultEnvironmentId: 'env-w1' } : undefined),
+      environments: { mainDirectory: id => (id === 'env-w1' ? home : undefined) },
+      findByMainDirectory: async () => [],
+      create: async () => ({ id: 'w1', defaultEnvironmentId: 'env-w1' }),
       archiveSession: async (sessionId) => { archived.push(sessionId) },
     },
     sessionController: {

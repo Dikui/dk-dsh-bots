@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
 import {
   AmbiguousWorkspacePathError,
@@ -28,8 +25,8 @@ test('workspace directory uses the 0.4 environments service and never falls back
   assert.deepEqual(calls, ['e1', 'empty', 'missing'])
 })
 
-test('workspace directory keeps the 0.3 workspace.path for records without an environment', () => {
-  assert.equal(workspaceMainDirectory({}, { id: 'w', path: '/legacy' }), '/legacy')
+test('workspace directory rejects records without a DSH 0.4 defaultEnvironmentId', () => {
+  assert.equal(workspaceMainDirectory({}, { id: 'w', path: '/legacy' }), undefined)
   assert.equal(workspaceMainDirectory({}, { id: 'w', path: '' }), undefined)
   assert.equal(workspaceMainDirectory({}, {}), undefined)
   assert.equal(workspaceMainDirectory({}, undefined), undefined)
@@ -76,49 +73,12 @@ test('ambiguous 0.4 lookup rejects before a caller can create a duplicate Worksp
   assert.equal(created, 0)
 })
 
-test('0.3 lookup keeps its first result, but a matching preferred Workspace wins', async () => {
-  const found = { id: 'first', path: '/shared' }
-  const preferred = { id: 'preferred', path: '/shared' }
-  const calls = []
+test('lookup returns undefined when findByMainDirectory is unavailable', async () => {
   const registry = {
-    async resolveByPath(path) {
-      calls.push(['resolveByPath', path])
-      return path === '/none' ? undefined : found
-    },
-    get(id) {
-      calls.push(['get', id])
-      return id === 'preferred' ? preferred : undefined
-    },
+    async resolveByPath() { throw new Error('0.3 lookup must not be used') },
+    get() { throw new Error('0.3 get must not be used') },
   }
-  assert.equal(await resolveWorkspaceByPath(registry, '/shared'), found)
-  assert.equal(await resolveWorkspaceByPath(registry, '/shared', { preferredId: 'first' }), found)
-  assert.equal(await resolveWorkspaceByPath(registry, '/shared', { preferredId: 'preferred' }), preferred)
-  assert.equal(await resolveWorkspaceByPath(registry, '/shared', { preferredId: 'preferred', extra: true }), preferred)
-  assert.equal(await resolveWorkspaceByPath(registry, '/none', { preferredId: 'preferred' }), undefined)
-  assert.equal(await resolveWorkspaceByPath(registry, '/none'), undefined)
+  assert.equal(await resolveWorkspaceByPath(registry, '/shared'), undefined)
   assert.equal(await resolveWorkspaceByPath({}, '/shared'), undefined)
   assert.equal(await resolveWorkspaceByPath(null, '/shared'), undefined)
-  assert.deepEqual(calls, [
-    ['resolveByPath', '/shared'],
-    ['resolveByPath', '/shared'], ['get', 'first'],
-    ['resolveByPath', '/shared'], ['get', 'preferred'],
-    ['resolveByPath', '/shared'], ['get', 'preferred'],
-    ['resolveByPath', '/none'], ['get', 'preferred'],
-    ['resolveByPath', '/none'],
-  ])
-})
-
-test('0.3 preferred matching accepts a symlinked directory reporting the same path', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'dsb-ws-compat-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const directory = join(root, 'real')
-  const link = join(root, 'link')
-  await import('node:fs/promises').then(fs => fs.mkdir(directory))
-  symlinkSync(directory, link)
-  const preferred = { id: 'preferred', path: link }
-  const registry = {
-    async resolveByPath() { return { id: 'first', path: await realpathSync(directory) } },
-    get() { return preferred },
-  }
-  assert.equal(await resolveWorkspaceByPath(registry, realpathSync(directory), { preferredId: 'preferred' }), preferred)
 })

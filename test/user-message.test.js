@@ -5,9 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 
-// The user's own bubble on both sides of DSH 0.2.1-alpha.3: before it, the primitives
-// projected user text (`projectUserText`); since, the host draws user contents by the
-// `conversation.chat.user.content` factory it hands every slot (#1616).
+// DSH 0.4 draws user contents through the `conversation.chat.user.content` factory.
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const bundle = await build({
   stdin: { contents: "export * from './src/client/user-message.js'", resolveDir: root },
@@ -54,10 +52,8 @@ const load = (primitives) => {
   })
   return module.exports
 }
-// The DSH the tests pin (0.2.2-rc.5) and every release since 0.2.1-alpha.3: no projection.
+// DSH 0.4 primitives have no `projectUserText`.
 const current = load({ MarkdownText: () => null, UserTextRun: ({ text }) => text })
-// A release before 0.2.1-alpha.3, which projected user text itself.
-const older = load({ MarkdownText: () => null, projectUserText: text => [`projected:${text}`] })
 
 const find = (node, match) => {
   if (Array.isArray(node)) return node.flatMap(child => find(child, match))
@@ -94,10 +90,9 @@ const hostProps = (content, { sessionId = 'room', data = {} } = {}) => {
 const render = (exports, props) => { at = 0; return expand(exports.UserMessageCell(props), ['UserText', 'ProjectedContent', 'HostContent']) }
 const fresh = () => { hooks = [] }
 
-test('the bubble mounts on a DSH with the old text projection or with a user-text registry', () => {
+test('the bubble mounts on a DSH with a user-text registry', () => {
   assert.equal(current.canDrawUserMessages(true), true)
-  assert.equal(older.canDrawUserMessages(false), true)
-  // Neither: DSH keeps its own bubble.
+  // Without it: DSH keeps its own bubble.
   assert.equal(current.canDrawUserMessages(false), false)
 })
 
@@ -225,59 +220,47 @@ test('a source mark already there when DS Bot installs keeps DSH\'s own rows', (
   assert.equal(drawn, 0)
 })
 
-test('an older DSH still draws the text through its projection, folded', () => {
-  fresh()
-  const { props, drawn } = hostProps([{ type: 'text', text: lines(60) }])
-  const tree = render(older, props)
-  assert.equal(drawn.length, 0)
-  assert.match(words(tree), /projected:第 1 行/)
-  assert.doesNotMatch(words(tree), /第 11 行/)
-  assert.equal(find(tree, node => node.props?.['data-folded'] === true).length, 1)
-})
-
-test('API messages display via API · TokenName from apiVia and post-restart roster.api.tokens in both DSH modes', () => {
+test('API messages display via API · TokenName from apiVia and post-restart roster.api.tokens', () => {
   const expandVia = (mod, props) => {
     at = 0
-    return expand(mod.UserMessageCell(props), ['UserText', 'ProjectedContent', 'HostContent', 'ViaTag'])
+    return expand(mod.UserMessageCell(props), ['HostContent', 'ViaTag'])
   }
-  for (const [label, mod] of [['current', current], ['older', older]]) {
-    // 1. Live in-memory apiVia takes precedence over generic source.rpcId
-    fresh()
-    const liveRoster = {
-      ...roster,
-      apiVia: { room: { 7: 'Claude Code' } },
-      api: { tokens: [{ keyId: 'k1', name: 'Renamed Later' }] },
-    }
-    const live = hostProps([{ type: 'text', text: 'hi' }], {
-      data: { seq: 7, source: { kind: 'user', rpcId: 'api:k1:run_1' } },
-    })
-    let pickedValue
-    live.props.useRoster = (select) => {
-      pickedValue = select(liveRoster)
-      return pickedValue
-    }
-    const liveTree = expandVia(mod, live.props)
-    const liveVia = find(liveTree, node => node.props?.className === 'bt-uvia')
-    assert.equal(liveVia.length, 1, `${label}: live apiVia should render a via badge`)
-    assert.match(words(liveVia[0]), /Claude Code/, `${label}: live apiVia must not be shadowed by bare "api"`)
-    if (label === 'current') assert.equal(pickedValue, 'api:Claude Code', 'current mode selector must return primitive string for Object.is memoization')
+  // 1. Live in-memory apiVia takes precedence over generic source.rpcId
+  fresh()
+  const liveRoster = {
+    ...roster,
+    apiVia: { room: { 7: 'Claude Code' } },
+    api: { tokens: [{ keyId: 'k1', name: 'Renamed Later' }] },
+  }
+  const live = hostProps([{ type: 'text', text: 'hi' }], {
+    data: { seq: 7, source: { kind: 'user', rpcId: 'api:k1:run_1' } },
+  })
+  let pickedValue
+  live.props.useRoster = (select) => {
+    pickedValue = select(liveRoster)
+    return pickedValue
+  }
+  const liveTree = expandVia(current, live.props)
+  const liveVia = find(liveTree, node => node.props?.className === 'bt-uvia')
+  assert.equal(liveVia.length, 1, 'live apiVia should render a via badge')
+  assert.match(words(liveVia[0]), /Claude Code/, 'live apiVia must not be shadowed by bare "api"')
+  assert.equal(pickedValue, 'api:Claude Code', 'selector must return primitive string for Object.is memoization')
 
-    // 2. Post-restart fallback: apiVia is empty, resolves token name via roster.api.tokens
-    fresh()
-    const restartRoster = {
-      ...roster,
-      apiVia: {},
-      api: { tokens: [{ keyId: 'k2', name: 'CI Pipeline' }] },
-    }
-    const restarted = hostProps([{ type: 'text', text: 'hi' }], {
-      data: { seq: 9, source: { kind: 'user', rpcId: 'api:k2:run_2' } },
-    })
-    restarted.props.useRoster = select => select(restartRoster)
-    const restartedTree = expandVia(mod, restarted.props)
-    const restartedVia = find(restartedTree, node => node.props?.className === 'bt-uvia')
-    assert.equal(restartedVia.length, 1, `${label}: post-restart fallback should render a via badge`)
-    assert.match(words(restartedVia[0]), /CI Pipeline/, `${label}: post-restart fallback should resolve token name from roster.api.tokens`)
+  // 2. Post-restart fallback: apiVia is empty, resolves token name via roster.api.tokens
+  fresh()
+  const restartRoster = {
+    ...roster,
+    apiVia: {},
+    api: { tokens: [{ keyId: 'k2', name: 'CI Pipeline' }] },
   }
+  const restarted = hostProps([{ type: 'text', text: 'hi' }], {
+    data: { seq: 9, source: { kind: 'user', rpcId: 'api:k2:run_2' } },
+  })
+  restarted.props.useRoster = select => select(restartRoster)
+  const restartedTree = expandVia(current, restarted.props)
+  const restartedVia = find(restartedTree, node => node.props?.className === 'bt-uvia')
+  assert.equal(restartedVia.length, 1, 'post-restart fallback should render a via badge')
+  assert.match(words(restartedVia[0]), /CI Pipeline/, 'post-restart fallback should resolve token name from roster.api.tokens')
 })
 
 test('plugin user-message Copy masks tokens, URL passwords, and PEM keys by default and follows reveal state', async () => {
@@ -325,36 +308,4 @@ test('plugin user-message Copy masks tokens, URL passwords, and PEM keys by defa
   assert.equal(clipboardWrites[0].includes(token), false)
   assert.equal(clipboardWrites[0].includes(urlPass), false)
   assert.equal(clipboardWrites[0].includes(pemBody), false)
-
-  // 3. Legacy ProjectedContent mode: masks secrets in display & Copy, and revealing one secret updates only that secret in Copy.
-  fresh()
-  clipboardWrites.length = 0
-  const { props: olderProps } = hostProps([{ type: 'text', text }])
-  const renderOlder = () => {
-    at = 0
-    return expand(older.UserMessageCell(olderProps), ['UserText', 'ProjectedContent', 'HostContent', 'CopyButton'])
-  }
-  const maskedTree = renderOlder()
-  assert.equal(words(maskedTree).includes(token), false, 'older display masks token')
-  assert.equal(words(maskedTree).includes(urlPass), false, 'older display masks URL password')
-  assert.equal(words(maskedTree).includes(pemBody), false, 'older display masks PEM body')
-  const [olderCopyBefore] = find(maskedTree, node => node.type === 'button' && node.props?.className === 'bt-tool')
-  olderCopyBefore.props.onClick()
-  assert.equal(clipboardWrites[0].includes(token), false)
-  assert.equal(clipboardWrites[0].includes(urlPass), false)
-  assert.equal(clipboardWrites[0].includes(pemBody), false)
-
-  // Reveal only the first secret (the API token).
-  const toggles = find(maskedTree, node => node.type === 'button' && node.props?.className === 'dsb-secret-toggle')
-  assert.equal(toggles.length, 3, 'all 3 secrets have independent reveal toggles')
-  toggles[0].props.onClick({ stopPropagation() {} })
-  const revealedTree = renderOlder()
-  assert.equal(words(revealedTree).includes(token), true, 'revealed token displays verbatim')
-  assert.equal(words(revealedTree).includes(urlPass), false, 'unrevealed URL password stays masked')
-  assert.equal(words(revealedTree).includes(pemBody), false, 'unrevealed PEM stays masked')
-  const [olderCopyAfter] = find(revealedTree, node => node.type === 'button' && node.props?.className === 'bt-tool')
-  olderCopyAfter.props.onClick()
-  assert.equal(clipboardWrites[1].includes(token), true, 'Copy includes explicitly revealed token')
-  assert.equal(clipboardWrites[1].includes(urlPass), false, 'Copy keeps unrevealed URL password masked')
-  assert.equal(clipboardWrites[1].includes(pemBody), false, 'Copy keeps unrevealed PEM masked')
 })

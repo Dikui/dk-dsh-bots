@@ -1135,8 +1135,13 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
     try {
       const tools = serviceOf(rt?.ctx, 'tools')
       const root = agent && tools?.getAll?.(agent)
-      ptc = isPtcContainerOnly(root) && typeof tools?.registrations?.getAll === 'function'
-        && !tools.registrations.getAll(agent).some(def => def.name === 'run_code')
+      const hasNonContainerRunCode = typeof tools?.getRegistration === 'function'
+        ? tools.getRegistration('run_code', agent) !== undefined
+        : (typeof tools?.registrations?.getAll === 'function'
+            && tools.registrations.getAll(agent).some(def => def.name === 'run_code'))
+      ptc = isPtcContainerOnly(root)
+        && (typeof tools?.getRegistration === 'function' || typeof tools?.registrations?.getAll === 'function')
+        && !hasNonContainerRunCode
         && (!opts.definition || root[0] === opts.definition)
     } catch { /* no independently verifiable root */ }
     return ptc && held?.isolated === true && !held.foreign?.has(toolName)

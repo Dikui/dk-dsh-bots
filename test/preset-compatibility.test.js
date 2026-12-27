@@ -112,7 +112,7 @@ function hostWithRealPrompt({ acquireScope, presets }) {
         },
         resolveAgent: async sessionId => ({ agent: ctx.scopeAgent(sessionId) }),
         selectModel: async () => {},
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
       sessionTitle: { rename: async () => {} },
       sessions: { flush: async () => {} },

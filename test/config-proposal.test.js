@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createRuntime } from '../index.js'
 import { ROUTE, TEAM_TOOLS, INSTANT_WORK_TOOLS, USER_UI_TOOLS, TASK_HIDDEN_TEAM_TOOLS } from '../src/host/constants.js'
 import { install as installStore } from '../src/host/store.js'
@@ -1720,7 +1720,7 @@ test('PTC root keeps workspace tools with empty selected list and admits approve
     ? [{ pluginId: 'test-assets', version: '1.0.0', tool: name }]
     : undefined)
   await rt.load()
-  const agent = await root.agentLoop.create(SessionId('b1-s'), { provider: 'test', model: 'test' })
+  const agent = await createTestAgent(root, SessionId('b1-s'), { provider: 'test', model: 'test' })
   for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
     await fn({ agent })
   }

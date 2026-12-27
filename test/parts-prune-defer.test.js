@@ -122,7 +122,7 @@ async function bootRealBot(t, { contextWindow = 50_000, defaultMaxTokens = 4_000
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     create: async () => ({ sessionId: 'part-unused' }),
   })
   await new Promise(resolve => root.inject(['sessionTitle', 'workspaceRegistry', 'connection', 'sessionController'], resolve))

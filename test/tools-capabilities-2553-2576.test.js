@@ -841,7 +841,7 @@ test('#2553 toolSchemasByName resolves registrations through registered() on DSH
   const scheduleDef = { name: 'schedule_list', description: 'List scheduled tasks', parameters: { type: 'object' } }
   const tools = {
     get: name => (name === 'run_code' ? { name: 'run_code', description: 'PTC', parameters: {} } : undefined),
-    registered: name => (name === 'schedule_list' ? scheduleDef : undefined),
+    getRegistration: name => (name === 'schedule_list' ? scheduleDef : undefined),
   }
   const schemas = toolSchemasByName({ tools }, { id: 'a' }, new Set(['schedule_list', 'run_code_x']))
   assert.deepEqual(schemas?.map(schema => schema.name), ['schedule_list'], 'registered() resolves a binding the root get() cannot see')
@@ -856,7 +856,7 @@ test('#2553 toolSchemasByName keeps scope restrictions through registered(): a d
   const tools = {
     // registered() applies the scope chain: the Bot's restriction on the
     // inherited scheduling tool hides it exactly as on native roots.
-    registered: (name, scope) => (scope?.denied?.has(name) ? undefined : ({ name, description: name, parameters: {} })),
+    getRegistration: (name, scope) => (scope?.denied?.has(name) ? undefined : ({ name, description: name, parameters: {} })),
   }
   const schemas = toolSchemasByName({ tools }, { id: 'a', denied: new Set(['schedule_list']) }, new Set(['schedule_list', 'message_bot']))
   assert.deepEqual(schemas?.map(schema => schema.name), ['message_bot'], 'a restricted inherited binding is not offered to the bridge')
@@ -889,7 +889,7 @@ test('#2553 P1b DSH 0.2.3-alpha.3 root: inherited scheduling tools enter the loc
     ...agent.ctx.tools,
     getAll: () => [{ name: 'run_code', description: 'PTC transport', parameters: {} }],
     get: name => (name === 'run_code' ? { name: 'run_code', parameters: {} } : undefined),
-    registered: name => inherited.get(name),
+    getRegistration: name => inherited.get(name),
   }
   const schemas = toolSchemasByName(agent.ctx, agent, new Set(['schedule_list', 'message_bot', 'approve_agent_action']))
   assert.deepEqual(

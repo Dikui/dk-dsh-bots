@@ -1,16 +1,15 @@
-// Tool execution lookup helpers for DSH 0.2.3+ / 0.3.x.
+// Tool execution lookup helpers for DSH 0.4.
 // DSH snapshots each model step's tool definitions onto `exec.definition` and
 // revalidates at dispatch start that the live registry still offers that exact object:
 // top-level calls (`exec.parent === undefined`, even though `rootCallId` is set on every
 // execution) resolve against the selected root via `ctx.tools.get(name, agent)`. Nested
-// PTC calls (`exec.parent !== undefined`) resolve against `ctx.tools.registered(name, agent)`
-// when runtime-visible (note: `registered` is currently a private `ToolsService` helper,
-// not part of the public `ToolRegistry` surface; if absent, falling back to `get()` yields
-// `undefined` and safely defers to `next()`).
+// PTC calls (`exec.parent !== undefined`) resolve against `ctx.tools.getRegistration(name, agent)`
+// when runtime-visible (`getRegistration` is the public `ToolsService` lookup in DSH 0.4;
+// if absent, falling back to `get()` yields `undefined` and safely defers to `next()`).
 // Callers bypassing `next()` must neither fall back to live lookups when `exec.definition`
 // is absent nor run a stale `exec.definition` after replacement/unload.
 
-// DSH 0.3.0 execution-host wrappers attach `.origin` pointing to the underlying
+// DSH 0.4 execution-host wrappers attach `.origin` pointing to the underlying
 // ToolDefinition. Follow `.origin` (bounded against cycles) when matching live vs captured.
 export function unwrapToolOrigin(def) {
   let current = def
@@ -32,8 +31,8 @@ export function resolveExecutionDefinition(tools, exec) {
   const name = exec?.name
   if (typeof name === 'string' && name !== '') {
     const isNested = exec.parent !== undefined
-    const lookup = isNested && typeof tools?.registered === 'function'
-      ? () => tools.registered(name, exec.agent)
+    const lookup = isNested && typeof tools?.getRegistration === 'function'
+      ? () => tools.getRegistration(name, exec.agent)
       : typeof tools?.get === 'function'
         ? () => tools.get(name, exec.agent)
         : undefined
@@ -50,20 +49,20 @@ export function resolveExecutionDefinition(tools, exec) {
   return captured
 }
 
-// Check whether a named tool is currently executable for `exec.agent` on DSH >= 0.2.3:
+// Check whether a named tool is currently executable for `exec.agent` on DSH 0.4:
 // - Direct calls (`exec.parent === undefined`) check the selected root via `tools.get(name, agent)`
 //   AND honor `exec.toolStep.declares(live)` when a `ToolStep` snapshot is attached, so tools added
 //   or replaced after step capture are not admitted in the same step.
 // - Nested PTC calls (`exec.parent !== undefined`) have no public `ToolStep` API for pinned program
-//   bindings yet; they fall back to the runtime-visible private `tools.registered(name, agent)` when
+//   bindings yet; they fall back to `tools.getRegistration(name, agent)` when
 //   present and fail closed (`undefined`) otherwise.
 // Registry or snapshot lookup errors fail closed (`undefined`).
 export function lookupExecutableTool(tools, name, exec) {
   if (typeof name !== 'string' || name === '') return undefined
   if (exec?.parent !== undefined) {
-    if (typeof tools?.registered !== 'function') return undefined
+    if (typeof tools?.getRegistration !== 'function') return undefined
     try {
-      return tools.registered(name, exec?.agent)
+      return tools.getRegistration(name, exec?.agent)
     } catch {
       return undefined
     }
@@ -128,7 +127,7 @@ function readLayerToolDefs(layer) {
   return out
 }
 
-// DSH 0.3 has no public preset-catalog API that lists AgentToolRegistry entries
+// DSH 0.4 has no public preset-catalog API that lists AgentToolRegistry entries
 // (e.g. `web_search`, `web_fetch` registered inside the `standard` preset) before
 // an Agent instance activates them. This helper supplements a primary `base` read
 // using private `ToolsService`/`ToolLayer` internals (`tools.layers`, `layers.global`,

@@ -102,7 +102,7 @@ const minimalCtx = (services = {}) => {
       create: async () => ({ sessionId: `s-${Math.random().toString(36).slice(2, 8)}` }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -873,7 +873,7 @@ test('parts.js and turns.js preserve active session state on cold-unload agent/d
   const home = tempDir(t, 'ds-bot-perf-parts-turns-')
   const { ctx } = minimalCtx()
   let tailPageCalls = 0
-  ctx.sessionController.page = async ({ address }) => {
+  ctx.sessionController.events = async ({ address }) => {
     tailPageCalls += 1
     return {
       records: [{
@@ -1582,7 +1582,7 @@ test('mobile.js bounds string-only avatarRef cache with dispose cleanup and cach
     },
   }
   const { ctx } = minimalCtx({ attachments })
-  ctx.sessionController.page = async () => ({
+  ctx.sessionController.events = async () => ({
     records: [{
       event: {
         seq: 1,

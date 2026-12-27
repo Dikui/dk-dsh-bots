@@ -121,7 +121,7 @@ function isSystemOrSqliteError(node) {
 // Distinguishes permanently unreadable/missing persisted session logs for the
 // target `sessionId` from transient, timeout/abort, OS/SQLite I/O, whole-root
 // misconfiguration (encoding mismatch / flat-file layout), or cross-session
-// migration scan failures against DSH's `sessionController.page()` contract.
+// migration scan failures against DSH's `sessionController.events()` contract.
 export function isUnreadableHistoryPartError(error, signal, sessionId) {
   if (signal?.aborted === true) return false
   if (error === undefined || error === null || typeof error !== 'object') return false
@@ -369,7 +369,7 @@ export function install(rt) {
       const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
       let page
       try {
-        page = await ctx.sessionController.page({
+        page = await ctx.sessionController.events({
           address,
           ...(throughSeq !== undefined ? { throughSeq } : {}),
           ...(beforeSeq !== undefined ? { beforeSeq } : {}),
@@ -427,7 +427,7 @@ export function install(rt) {
     for (let i = 1; i < hops.length; i += 1) {
       const hopAddr = addressOf({ sessionId: hops[i].sessionId, parent: hops[i - 1].sessionId, mode: hops[i].mode })
       try {
-        await ctx.sessionController.page({ address: hopAddr, maxMessages: 1 }, AbortSignal.timeout(HISTORY_TIMEOUT_MS))
+        await ctx.sessionController.events({ address: hopAddr, maxMessages: 1 }, AbortSignal.timeout(HISTORY_TIMEOUT_MS))
       } catch {
         return false
       }
@@ -609,7 +609,7 @@ export function install(rt) {
         const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
         let page
         try {
-          page = await ctx.sessionController.page({
+          page = await ctx.sessionController.events({
             address: { kind: 'session', sessionId: targetId },
             ...(throughSeq !== undefined ? { throughSeq } : {}),
             ...(beforeSeq !== undefined ? { beforeSeq } : {}),

@@ -668,7 +668,7 @@ export function install(rt) {
   // Keep only a Session/turn pointer, and verify the original input in DSH after a crash.
   const pendingForegroundInputs = new Set()
   rt.ctx?.on?.('session/event', (session, event) => {
-    if (disposed || typeof rt.ctx.sessionController?.page !== 'function' || rt.readOnly?.() !== undefined) return
+    if (disposed || typeof rt.ctx.sessionController?.events !== 'function' || rt.readOnly?.() !== undefined) return
     const sessionId = session?.id
     const starting = event.type === 'turn/start' && pendingForegroundInputs.delete(sessionId)
     const opened = event.type === 'user/message' && isForegroundInput(event.data?.source)
@@ -696,7 +696,7 @@ export function install(rt) {
 
   async function foregroundRecoveries(coordDb) {
     const recoveries = []
-    if (typeof rt.ctx?.sessionController?.page !== 'function' || typeof rt.eventsBackwards !== 'function') return recoveries
+    if (typeof rt.ctx?.sessionController?.events !== 'function' || typeof rt.eventsBackwards !== 'function') return recoveries
     for (const bot of Object.values(rt.state?.bots ?? {})) {
       if (disposed || coordDb.isClosed() || rt.readOnly?.() !== undefined) break
       const tracked = coordDb.getForegroundWork(bot.id)?.meta?.directTurn
@@ -838,9 +838,10 @@ export function install(rt) {
         if (openApprovalWaits.length > 0) {
           coordDb.transaction(() => {
             for (const wait of openApprovalWaits) {
-              // Persistent config_proposal waits survive host restart; never cancel them
+              // Persistent proposal waits survive host restart; never cancel them
               // in transient tool-approval orphan cleanup.
               if (wait.meta?.kind === 'config_proposal'
+                || wait.meta?.kind === 'asset_intake'
                 || (typeof wait.targetId === 'string' && wait.targetId.startsWith('config_proposal:'))) {
                 continue
               }

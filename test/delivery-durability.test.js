@@ -7,7 +7,7 @@ import { setTimeout as realDelay } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createRuntime } from '../index.js'
 import { SOURCE_KIND } from '../src/host/constants.js'
 import { openCoordinationDb } from '../src/host/coordination-db.js'
@@ -164,7 +164,7 @@ async function startHost(t, { home: existingHome, team, logs = new Map(), flushI
       },
       resolveAgent: async sessionId => ({ agent: agents.get(sessionId) ?? makeAgent(sessionId) }),
       selectModel: async () => {},
-      page: async ({ address }) => {
+      events: async ({ address }) => {
         const sid = address?.sessionId ?? address?.childSessionId
         const list = logs.get(sid) ?? agents.get(sid)?.session?.snapshotEvents?.() ?? []
         return { records: list.map((event, idx) => ({ event: { seq: idx + 1, ...event } })), hasMore: false }
@@ -227,11 +227,10 @@ async function createRealAgentRig(t, { streamHandler, team = makeTeam(), hasDshC
   const agents = new Map()
   let nextCreated = 0
   const registerSession = async (sid) => {
-    const agent = await root.agentLoop.create(SessionId(sid), {
+    const agent = await createTestAgent(root, SessionId(sid), {
       provider: 'test',
       model: 'mock',
-      cwd: workDir,
-    })
+    }, { cwd: workDir })
     agents.set(sid, agent)
     return agent
   }
@@ -263,7 +262,7 @@ async function createRealAgentRig(t, { streamHandler, team = makeTeam(), hasDshC
         },
         resolveAgent: async sid => ({ agent: agents.get(sid) ?? root.agents.get(sid) ?? await registerSession(sid) }),
         selectModel: async () => {},
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
         inspect: async sid => ({ events: (agents.get(sid) ?? root.agents.get(sid))?.session?.snapshotEvents?.() ?? [] }),
       },
       sessionTitle: { rename: async () => {} },

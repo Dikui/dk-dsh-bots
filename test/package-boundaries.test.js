@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -134,8 +134,8 @@ test('runtime isolation: dk-dsh-bots registers zero global tools on ctx.tools an
   assert.equal(root.get('ocr'), undefined)
   assert.equal(root.get('deepView'), undefined)
 
-  const nativeAgent = await root.agentLoop.create(SessionId('native-s'), { provider: 'bnd-test', model: 'chat' })
-  const botAgent = await root.agentLoop.create(SessionId('b1-s'), { provider: 'bnd-test', model: 'chat' })
+  const nativeAgent = await createTestAgent(root, SessionId('native-s'), { provider: 'bnd-test', model: 'chat' })
+  const botAgent = await createTestAgent(root, SessionId('b1-s'), { provider: 'bnd-test', model: 'chat' })
   for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
     await fn({ agent: nativeAgent })
     await fn({ agent: botAgent })

@@ -875,7 +875,7 @@ test('strict Cordis host faithfully reproduces #2383 / #2384 when reading undecl
         },
       })
     },
-    /cannot get property "uiSession\.sessionStatus" without inject/,
+    /cannot get property "uiSession:sessionStatus" without inject/,
   )
 
   // Verify the same strict error fires for latent dotted sub-services too.
@@ -895,7 +895,7 @@ test('strict Cordis host faithfully reproduces #2383 / #2384 when reading undecl
           },
         })
       },
-      new RegExp(`cannot get property "${serviceName}\\.${propName}" without inject`),
+      new RegExp(`cannot get property "${serviceName}:${propName}" without inject`),
     )
   }
 
@@ -919,26 +919,34 @@ test('strict Cordis host faithfully reproduces #2383 / #2384 when reading undecl
   await parentFiber.dispose()
 })
 
-test('regression guard: removing uiSession from built client.js inject must fail mount', async (t) => {
+test('regression guard: built client.js uses split uiSession:sessionStatus and fails mount if directly-read inject is removed', async (t) => {
   const domEnv = installDomGlobals(t)
   const built = loadBuiltClientBundle(domEnv.window)
   assert.ok(built.inject.includes('uiSession'), 'built client.js must declare uiSession in inject')
 
   try {
-    for (const splitDotted of [false, true]) {
-      const host = await createStrictClientHost(t, { splitDotted })
-      const withoutUiSession = {
-        name: 'ds-bot-missing-uiSession',
-        inject: built.inject.filter(name => name !== 'uiSession'),
-        apply: built.apply,
-      }
-      await assert.rejects(
-        async () => { await host.root.plugin(withoutUiSession) },
-        /cannot get property "uiSession" without inject/,
-        `stripping uiSession from inject must fail when splitDotted=${splitDotted}`,
-      )
-      await host.root.fiber.dispose()
+    // DSH 0.4 / Cordis 4.3 exposes split colon-keyed services (uiSession:sessionStatus),
+    // so createSessionStatusSource subscribes via child ctx.inject without reading ctx.uiSession directly.
+    const host = await createStrictClientHost(t, { splitDotted: true })
+    const withoutUiSession = {
+      name: 'ds-bot-missing-uiSession',
+      inject: built.inject.filter(name => name !== 'uiSession'),
+      apply: built.apply,
     }
+    const okFiber = await host.root.plugin(withoutUiSession)
+    await okFiber.dispose()
+
+    const withoutUiConversation = {
+      name: 'ds-bot-missing-uiConversation',
+      inject: built.inject.filter(name => name !== 'uiConversation'),
+      apply: built.apply,
+    }
+    await assert.rejects(
+      async () => { await host.root.plugin(withoutUiConversation) },
+      /cannot get property "uiConversation" without inject/,
+      'stripping directly-read uiConversation from inject must fail on strict Cordis 4.3 host',
+    )
+    await host.root.fiber.dispose()
   } finally {
     domEnv.dispose()
   }
@@ -1209,46 +1217,9 @@ test('built client.js mounts cleanly on strict split-service DSH host (#2383/#23
   }
 })
 
-test('built client.js also activates cleanly on DSH 0.2.2-rc.5 host without dotted uiSession.sessionStatus and handles late arrival, reload, and dispose', async (t) => {
-  // 1. Pinned 0.2.2-rc.5 host: uiSession exposes plain `.sessionStatus`, no dotted service exists.
-  {
-    const domEnv = installDomGlobals(t)
-    const host = await createStrictClientHost(t, { splitDotted: false })
-    try {
-      const built = loadBuiltClientBundle(domEnv.window)
-
-      const fiber = await host.root.plugin({
-        name: 'ds-bot',
-        inject: built.inject,
-        apply: built.apply,
-      })
-      await delay(40)
-      assert.deepEqual(host.calls.fiberErrors, [], 'no fiber errors on 0.2.2-rc.5 host mount')
-
-      const sidebarEntry = host.slots.entries('sidebar.workspaces')[0]
-      assert.ok(sidebarEntry, 'ds-bot must activate on DSH 0.2.2-rc.5 where uiSession.sessionStatus is not a separate service')
-      const { hooks } = sidebarEntry.options.inject()
-      assert.equal(hooks.ui.getSnapshot().toast, null)
-
-      host.sessionStatusStore.set(new Map([
-        ['bot-main', { running: false, pendingInteraction: undefined, completionUnread: false }],
-        ['bot-helper', { running: false, pendingInteraction: undefined, completionUnread: true }],
-      ]))
-      assert.equal(hooks.botCompletions.getSnapshot()['bot-helper'], true, 'plain uiSession.sessionStatus updates must propagate')
-
-      const html = renderInDom(domEnv.document, sidebarEntry.component, buildSlotProps(host, sidebarEntry).props)
-      assert.match(html, /DeepSeek/)
-      await fiber.dispose()
-      assert.equal(host.sessionStatusStore.listenerCount(), 0, 'plain sessionStatus listeners must drop to zero on dispose')
-      assert.deepEqual(host.calls.fiberErrors, [], 'no fiber errors on 0.2.2-rc.5 host dispose')
-    } finally {
-      await host.root.fiber.dispose()
-      domEnv.dispose()
-    }
-  }
-
-  // 2. Late-arriving dotted `uiSession.sessionStatus` + unload/remount with a new observable +
-  //    reactive dotted `sidebarRight.mounted` late arrival/reload + listener cleanup on dispose.
+test('built client.js handles late arrival, reload, and dispose for DSH 0.4 uiSession:sessionStatus and sidebarRight.mounted', async (t) => {
+  // Late-arriving colon `uiSession:sessionStatus` + unload/remount with a new observable +
+  // reactive `sidebarRight.mounted` late arrival/reload + listener cleanup on dispose.
   {
     const domEnv = installDomGlobals(t)
     const host = await createStrictClientHost(t, {
@@ -1350,26 +1321,32 @@ test('DSH 0.4 colon-registered session status updates Bots without reading the p
 
 test('createSessionStatusSource is a no-op after dispose', async () => {
   const { createSessionStatusSource } = await import('../src/client/host-service.js')
-  const plainStatus = observable(new Map([['s1', { running: true }]]))
+  const status = observable(new Map([['s1', { running: true }]]))
   const ctx = {
-    uiSession: { sessionStatus: plainStatus },
-    reflect: { props: {} },
+    reflect: { props: { 'uiSession:sessionStatus': {} } },
+    inject([name], apply) {
+      let cleanup
+      if (name === 'uiSession:sessionStatus') {
+        apply({ [name]: status, effect(fn) { cleanup = fn() } })
+      }
+      return { dispose() { cleanup?.() } }
+    },
   }
   const bridge = createSessionStatusSource(ctx)
   let fired = 0
   const unsub = bridge.source.subscribe(() => { fired += 1 })
-  assert.equal(plainStatus.listenerCount(), 1)
+  assert.equal(status.listenerCount(), 1)
   assert.equal(bridge.source.getSnapshot().get('s1')?.running, true)
 
   bridge.dispose()
-  assert.equal(plainStatus.listenerCount(), 0, 'dispose must detach active source listener')
+  assert.equal(status.listenerCount(), 0, 'dispose must detach active source listener')
   assert.equal(bridge.source.getSnapshot().size, 0, 'getSnapshot after dispose must return empty map')
 
   // Subscribing or emitting after dispose must remain a strict no-op.
   const lateUnsub = bridge.source.subscribe(() => { fired += 1 })
-  plainStatus.set(new Map([['s1', { running: false }]]))
+  status.set(new Map([['s1', { running: false }]]))
   assert.equal(fired, 0, 'no listeners may fire after dispose')
-  assert.equal(plainStatus.listenerCount(), 0)
+  assert.equal(status.listenerCount(), 0)
   lateUnsub()
   unsub()
 })
@@ -1695,7 +1672,7 @@ test('plugin main host entry (plugin.js) mounts under strict sibling-fiber Cordi
       resolveAgent: async id => ({ agent: { session: { id, seq: 1 }, followup() {} } }),
       selectModel: async () => {},
       prompt: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

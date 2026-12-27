@@ -80,7 +80,7 @@ function start(config = {}) {
         }
         return { accepted: true }
       },
-      page: async ({ address, beforeSeq, throughSeq, maxMessages }) => {
+      events: async ({ address, beforeSeq, throughSeq, maxMessages }) => {
         const all = (history[address.sessionId] ?? []).filter(event => (
           (throughSeq === undefined || event.seq <= throughSeq)
           && (beforeSeq === undefined || event.seq < beforeSeq)
@@ -396,7 +396,7 @@ test('stage-file validates inputs, uploads via fileUploads after handoffForegrou
   await stop()
 })
 
-test('image endpoint passes throughSeq from resolveAgent to sessionController.page for strict DSH compatibility', async () => {
+test('image endpoint passes throughSeq from resolveAgent to sessionController.events for strict DSH compatibility', async () => {
   const { ctx, call, history, stop } = start()
   const { chief } = await team(call)
   const sessionId = (await call('state', {})).value.bots.find(bot => bot.id === chief).sessionId
@@ -408,8 +408,8 @@ test('image endpoint passes throughSeq from resolveAgent to sessionController.pa
     { seq: 1, time: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'image', attachment: ref }] } },
   ]
   const pageRequests = []
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (req, signal) => {
+  const origPage = ctx.sessionController.events
+  ctx.sessionController.events = async (req, signal) => {
     pageRequests.push(req)
     assert.equal(Number.isSafeInteger(req.throughSeq) && req.throughSeq >= -1, true, 'image must pass valid throughSeq')
     return origPage(req, signal)
@@ -456,8 +456,8 @@ test('image endpoint finds a spliced-only image in the claim-to-commit window an
     },
   ]
   const pageRequests = []
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (req, signal) => {
+  const origPage = ctx.sessionController.events
+  ctx.sessionController.events = async (req, signal) => {
     pageRequests.push(req)
     return origPage(req, signal)
   }
@@ -941,8 +941,8 @@ test('file attachment ranges read each byte once and locate history once', async
   const ref = await attachments.saveFile({ data: bytes, name: 'ranges.bin' })
   history[sessionId] = [{ seq: 1, type: 'user/message', data: { content: [{ type: 'file', attachment: ref }] } }]
   let pages = 0
-  const page = ctx.sessionController.page
-  ctx.sessionController.page = (...args) => { pages++; return page(...args) }
+  const page = ctx.sessionController.events
+  ctx.sessionController.events = (...args) => { pages++; return page(...args) }
   const chunks = []
   for await (const part of fileChunks(async (endpoint, payload) => {
     const result = await call(endpoint, payload)
@@ -1003,8 +1003,8 @@ test('chat with steps computes thinking time from the loaded page without re-rea
   }
   history[sessionId] = events
   let pageCalls = 0
-  const basePage = ctx.sessionController.page
-  ctx.sessionController.page = async (args, signal) => {
+  const basePage = ctx.sessionController.events
+  ctx.sessionController.events = async (args, signal) => {
     pageCalls += 1
     return basePage(args, signal)
   }
@@ -1095,8 +1095,8 @@ test('image and file-download pass throughSeq, skip empty seq=0 parts, and roomI
   history[olderSession] = [{ seq: 1, time: 10, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'file', attachment: ref }] } }]
   ctx.sessions.get = (id) => (id === currentSession ? { seq: 0 } : { seq: 2 })
   const seenCalls = []
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (args) => {
+  const origPage = ctx.sessionController.events
+  ctx.sessionController.events = async (args) => {
     seenCalls.push(args)
     if (args.throughSeq !== undefined && args.throughSeq < 0) throw new Error('throughSeq must be >= 0')
     return origPage(args)
