@@ -59,7 +59,7 @@ import { inlineToolSchemaRefs, plainToolSchema } from './tool-schema.js'
 import { resolveViewInput, showViewDescription, showViewParameters, viewCardText } from '../deep-view/core.js'
 import { BUILTIN_PACKS, install as installBuiltinPacks } from './builtin-packs.js'
 import { serviceOf } from './services.js'
-import { deniedByAccess, publicAccessProposal, proposeAccessApproval } from './grant-approvals.js'
+import { deniedByAccess, isActiveCard, publicAccessProposal, proposeAccessApproval } from './grant-approvals.js'
 import { parseSharedCapabilityId, sharedCapabilityId, sharedSaveId } from './grant-id.js'
 import { parseGrantId } from './grant-records.js'
 import { executionBoundaryRefusal, isExecutionCandidate } from './execution-boundary.js'
@@ -2685,7 +2685,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'propose_bot_config',
-    description: 'Propose high-risk configuration or capability changes (permission, workDir, extraDirs, dshAccess, capabilities, or secrets access) for user approval on an inline confirmation card. Never modifies settings directly: BOTH Normal and Main Bots must wait for the user to approve the card.',
+    description: 'Propose high-risk configuration changes (permission, workDir, extraDirs, secrets) or explicit capability grants (dshAccess.selected, capabilities) for user approval on an inline confirmation card. Request dshAccess/capabilities in a separate call from permission, workDir, extraDirs, or secrets. Never modifies settings directly: BOTH Normal and Main Bots must wait for the user to approve the card.',
     parameters: {
       bot: { type: 'string', description: 'Current name or id of the target Bot; leave out to propose changes for yourself (Main Bot only for other Bots)' },
       reason: { type: 'string', required: true, description: 'Short explanation of why these configuration changes are needed' },
@@ -2711,12 +2711,12 @@ export function install(rt) {
                 description: 'Explicit per-item allowlist using canonical IDs from list_capabilities (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>, dsh:mcp:<server>:<runtimeToolName>, or shared:mcp|skill:<name>). Pass the full list including any existing selected IDs you want to keep.',
               },
             },
-            description: 'DSH tool/skill/MCP access policy (deny exact global tool names, selected allowlist).',
+            description: 'Explicit DSH tool/skill/MCP selection request: pass dshAccess.selected (with optional mode "restrict") in a separate call from permission, workDir, extraDirs, or secrets. Legacy mode "inherit", skills, deny, and allow cannot be requested.',
           },
           capabilities: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Shared team capability IDs from list_capabilities (shared:mcp:<name>, shared:skill:<name>) to approve, attach, mount, and authorize in the same approval card.',
+            description: 'Shared team capability IDs from list_capabilities (shared:mcp:<name>, shared:skill:<name>, shared:pack:<name>) to approve, attach, mount, and authorize in the same approval card (combine only with dshAccess.selected, never with permission, workDir, extraDirs, or secrets).',
           },
           secrets: {
             type: 'object',
@@ -2763,50 +2763,6 @@ export function install(rt) {
         return 'Could not propose config change: specify at least one of permission, workDir, extraDirs, dshAccess, capabilities, or secrets.'
       }
       try {
-        const diff = []
-        if (Object.hasOwn(rawChanges, 'permission') && rawChanges.permission !== undefined) {
-          if (typeof rawChanges.permission !== 'string' || rawChanges.permission.trim() === '') {
-            throw new Error('permission must be a non-empty preset string.')
-          }
-          const wanted = rawChanges.permission.trim()
-          if (wanted === 'auto') {
-            throw new Error("Auto review applies to one Session only and cannot be a Bot's permission.")
-          }
-          const catalog = rt.permissionCatalog?.()
-          if (!catalog || !Array.isArray(catalog.options)) {
-            throw new Error('Permissions are not available in this DeepSeek Harness.')
-          }
-          if (!catalog.options.some(option => option.value === wanted)) {
-            throw new Error(`Unknown permission preset: ${wanted}.`)
-          }
-          diff.push({
-            key: 'permission',
-            before: target.permission ?? catalog.defaultPreset ?? null,
-            after: wanted,
-          })
-        }
-        if (Object.hasOwn(rawChanges, 'workDir') && rawChanges.workDir !== undefined) {
-          if (rawChanges.workDir !== null && typeof rawChanges.workDir !== 'string') {
-            throw new Error('workDir must be a folder path string or null.')
-          }
-          const cleaned = await rt.cleanWorkDir(rawChanges.workDir ?? '')
-          diff.push({
-            key: 'workDir',
-            before: target.workDir ?? null,
-            after: cleaned ?? null,
-          })
-        }
-        if (Object.hasOwn(rawChanges, 'extraDirs') && rawChanges.extraDirs !== undefined) {
-          if (!Array.isArray(rawChanges.extraDirs) || rawChanges.extraDirs.some(item => typeof item !== 'string')) {
-            throw new Error('extraDirs must be an array of folder path strings.')
-          }
-          const cleaned = await rt.cleanExtraDirs(rawChanges.extraDirs)
-          diff.push({
-            key: 'extraDirs',
-            before: Array.isArray(target.extraDirs) ? [...target.extraDirs] : [],
-            after: cleaned,
-          })
-        }
         const bridge = buildExternalProposalBridge(exec, caller, target, sessionId, extOwner)
         if (bridge.error) return bridge.error
         const { externalMeta, ensureExternalConfigWait } = bridge
@@ -2896,24 +2852,57 @@ export function install(rt) {
           yieldTurn(exec, 'waiting_config_approval')
           return result.message
         }
-        if (Object.hasOwn(rawChanges, 'capabilities') && rawChanges.capabilities !== undefined) {
-          return 'Could not propose config change: request shared capabilities separately or together with dshAccess.selected only.'
-        }
         if (taskOwner !== undefined) {
           return 'Background tasks can only request additional permissions via changes.dshAccess.selected or changes.capabilities.'
         }
         if (Object.hasOwn(rawChanges, 'dshAccess') && rawChanges.dshAccess !== undefined) {
-          // A multi-field legacy proposal may still carry dshAccess for display and
-          // confirmation of the other fields, but it can never grant DSH access: the
-          // answer route refuses legacy dshAccess cards (bot/legacy-card). Only the
-          // explicit selection-only path above can request capabilities.
-          const currentAccess = target.dshAccess === undefined ? normalizeDshAccess(undefined) : normalizeDshAccess(target.dshAccess)
-          const mcpToolDefs = hasMcpServerShorthand(rawChanges.dshAccess) ? await readBotToolDefs(rt) : undefined
-          const nextAccess = validateConfigProposalDshAccess(rawChanges.dshAccess, { rt, current: currentAccess, ...(mcpToolDefs === undefined ? {} : { toolDefs: mcpToolDefs }) })
+          return 'Could not propose config change: request dshAccess.selected (and optional capabilities) in a separate propose_bot_config call; do not combine dshAccess with permission, workDir, extraDirs, or secrets.'
+        }
+        if (Object.hasOwn(rawChanges, 'capabilities') && rawChanges.capabilities !== undefined) {
+          return 'Could not propose config change: request shared capabilities separately or together with dshAccess.selected only (do not combine with permission, workDir, extraDirs, or secrets).'
+        }
+        const diff = []
+        if (Object.hasOwn(rawChanges, 'permission') && rawChanges.permission !== undefined) {
+          if (typeof rawChanges.permission !== 'string' || rawChanges.permission.trim() === '') {
+            throw new Error('permission must be a non-empty preset string.')
+          }
+          const wanted = rawChanges.permission.trim()
+          if (wanted === 'auto') {
+            throw new Error("Auto review applies to one Session only and cannot be a Bot's permission.")
+          }
+          const catalog = rt.permissionCatalog?.()
+          if (!catalog || !Array.isArray(catalog.options)) {
+            throw new Error('Permissions are not available in this DeepSeek Harness.')
+          }
+          if (!catalog.options.some(option => option.value === wanted)) {
+            throw new Error(`Unknown permission preset: ${wanted}.`)
+          }
           diff.push({
-            key: 'dshAccess',
-            before: currentAccess,
-            after: nextAccess,
+            key: 'permission',
+            before: target.permission ?? catalog.defaultPreset ?? null,
+            after: wanted,
+          })
+        }
+        if (Object.hasOwn(rawChanges, 'workDir') && rawChanges.workDir !== undefined) {
+          if (rawChanges.workDir !== null && typeof rawChanges.workDir !== 'string') {
+            throw new Error('workDir must be a folder path string or null.')
+          }
+          const cleaned = await rt.cleanWorkDir(rawChanges.workDir ?? '')
+          diff.push({
+            key: 'workDir',
+            before: target.workDir ?? null,
+            after: cleaned ?? null,
+          })
+        }
+        if (Object.hasOwn(rawChanges, 'extraDirs') && rawChanges.extraDirs !== undefined) {
+          if (!Array.isArray(rawChanges.extraDirs) || rawChanges.extraDirs.some(item => typeof item !== 'string')) {
+            throw new Error('extraDirs must be an array of folder path strings.')
+          }
+          const cleaned = await rt.cleanExtraDirs(rawChanges.extraDirs)
+          diff.push({
+            key: 'extraDirs',
+            before: Array.isArray(target.extraDirs) ? [...target.extraDirs] : [],
+            after: cleaned,
           })
         }
         if (Object.hasOwn(rawChanges, 'secrets') && rawChanges.secrets !== undefined) {
@@ -2946,16 +2935,39 @@ export function install(rt) {
           status: 'pending',
           createdAt: Date.now(),
         }
-        ensureExternalConfigWait(proposalId, proposal.createdAt)
-        const storeMap = (state.configProposals && typeof state.configProposals === 'object' && !Array.isArray(state.configProposals))
-          ? state.configProposals
-          : (state.configProposals = {})
-        const existingList = Object.hasOwn(storeMap, caller.id) && Array.isArray(storeMap[caller.id]) ? storeMap[caller.id] : []
-        const list = [...existingList, proposal]
-        const pending = list.filter(entry => entry.status === 'pending')
-        const settled = list.filter(entry => entry.status !== 'pending').slice(-CONFIG_PROPOSAL_SETTLED_KEEP)
-        storeMap[caller.id] = [...pending, ...settled].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
-        await rt.save()
+        const commitStandardProposal = async () => {
+          const storeMap = (state.configProposals && typeof state.configProposals === 'object' && !Array.isArray(state.configProposals))
+            ? state.configProposals
+            : (state.configProposals = {})
+          const hadPrevList = Object.hasOwn(storeMap, caller.id)
+          const existingList = hadPrevList && Array.isArray(storeMap[caller.id]) ? storeMap[caller.id] : []
+          const list = [...existingList, proposal]
+          const active = list.filter(isActiveCard)
+          const settled = list.filter(entry => !isActiveCard(entry)).slice(-CONFIG_PROPOSAL_SETTLED_KEEP)
+          storeMap[caller.id] = [...active, ...settled].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+          const removeCommittedProposal = () => {
+            const current = state.configProposals?.[caller.id]
+            if (!Array.isArray(current)) return
+            const next = current.filter(entry => entry?.id !== proposalId)
+            if (next.length === 0 && !hadPrevList) delete storeMap[caller.id]
+            else storeMap[caller.id] = next
+          }
+          try {
+            await rt.save()
+          } catch (saveError) {
+            removeCommittedProposal()
+            throw saveError
+          }
+          try {
+            ensureExternalConfigWait(proposalId, proposal.createdAt)
+          } catch (waitError) {
+            removeCommittedProposal()
+            await rt.save().catch(() => {})
+            throw waitError
+          }
+        }
+        if (typeof rt.withBotLock === 'function') await rt.withBotLock(target.id, commitStandardProposal)
+        else await commitStandardProposal()
         yieldTurn(exec, 'waiting_config_approval')
         return `The config change proposal for ${target.name} is on screen awaiting user approval. No settings have been changed yet.`
       } catch (error) {
@@ -5252,7 +5264,7 @@ export function install(rt) {
         ...mcpLines,
         'DSH global skills:',
         ...skillLines,
-        'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain). To request shared capabilities (including unapproved or pending shared MCPs or skills), pass their [shared:...] IDs to propose_bot_config or call attach_capability — one desktop approval card handles approval, mounting, and member authorization together. In your own chat, call propose_bot_config directly to show an inline approval card instead of only asking in text (or attach_capability / save_capability for shared capabilities).',
+        'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain, in a separate call from workDir, extraDirs, permission, or secrets). To request shared capabilities (including unapproved or pending shared MCPs or skills), pass their [shared:...] IDs to propose_bot_config or call attach_capability — one desktop approval card handles approval, mounting, and member authorization together. In your own chat, call propose_bot_config directly to show an inline approval card instead of only asking in text (or attach_capability / save_capability for shared capabilities).',
       ].join('\n')
       return `${sharedSection}\n\n${dshSection}`
     },

@@ -12,7 +12,8 @@ import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarn
 import { createRuntime } from '../index.js'
 import { ROUTE, TEAM_TOOLS, INSTANT_WORK_TOOLS, USER_UI_TOOLS, TASK_HIDDEN_TEAM_TOOLS } from '../src/host/constants.js'
 import { install as installStore } from '../src/host/store.js'
-import { install as installTools, buildConfigRiskNote, computeSecretScopeUpdates, validateConfigProposalDshAccess, validateConfigProposalSecrets } from '../src/host/tools.js'
+import { install as installTools, buildConfigRiskNote, computeSecretScopeUpdates, publicConfigProposal, validateConfigProposalDshAccess, validateConfigProposalSecrets } from '../src/host/tools.js'
+import { publicProposalsView } from '../src/host/grant-approvals.js'
 import { install as installChannel } from '../src/host/channel.js'
 import { install as installRoster } from '../src/host/roster.js'
 import { install as installFolders } from '../src/host/folders.js'
@@ -446,7 +447,9 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
   const { rt, home, altDir, extraDir, secrets, calls, execTool, callChannel } = makeHarness(t)
   await rt.load()
 
-  await execTool({
+  // Mixed dshAccess + config field calls are refused so propose_bot_config never mints
+  // an unapprovable legacy dshAccess card.
+  const mixedReply = await execTool({
     reason: 'Grant workspace and secrets',
     changes: {
       permission: 'workspace-write',
@@ -455,11 +458,34 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
       dshAccess: { mode: 'inherit', skills: true, deny: [], allow: ['mcp:docs'] },
       secrets: { grant: ['GITHUB_TOKEN'], revoke: ['SHARED_KEY'] },
     },
-  }, { sessionId: 'b1', callId: 'c-approve' })
+  }, { sessionId: 'b1', callId: 'c-approve-mixed' })
+  assert.match(mixedReply, /separate propose_bot_config call/i)
+  assert.match(mixedReply, /do not combine dshAccess/i)
+  assert.deepEqual(rt.state.configProposals, {})
 
-  const proposal = rt.state.configProposals.b1[0]
-  // Permission v1: a legacy full-config card that includes dshAccess can never be approved
-  // (it would grant DSH access). Rejecting it still settles the card without changes.
+  // Permission v1: a historical persisted legacy full-config card that includes dshAccess
+  // can never be approved (it would grant DSH access). Rejecting it still settles the card without changes.
+  const proposal = {
+    id: 'legacy-dsh-1',
+    botId: 'b1',
+    requestedBy: 'b1',
+    sessionId: 'b1',
+    callId: 'c-approve',
+    changes: [
+      { key: 'permission', before: 'read-only', after: 'workspace-write' },
+      { key: 'workDir', before: null, after: altDir },
+      { key: 'extraDirs', before: [], after: [extraDir] },
+      { key: 'dshAccess', before: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] }, after: { mode: 'inherit', skills: true, deny: [], allow: ['mcp:docs'] } },
+      { key: 'secrets', before: { GITHUB_TOKEN: 'denied', SHARED_KEY: 'allowed' }, after: { GITHUB_TOKEN: 'allowed', SHARED_KEY: 'denied' } },
+    ],
+    riskKeys: [],
+    riskNote: '',
+    reason: 'Grant workspace and secrets',
+    status: 'pending',
+    createdAt: 1,
+  }
+  rt.state.configProposals.b1 = [proposal]
+  await rt.save()
   const refused = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
   assert.equal(refused.ok, false)
   assert.equal(refused.error.code, 'bot/legacy-card')
@@ -481,7 +507,7 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
       secrets: { grant: ['GITHUB_TOKEN'], revoke: ['SHARED_KEY'] },
     },
   }, { sessionId: 'b1', callId: 'c-approve-config' })
-  const proposal2 = rt.state.configProposals.b1[1]
+  const proposal2 = rt.state.configProposals.b1.find(entry => entry.status === 'pending')
   const res1 = await callChannel('bot-config-proposal-answer', { id: proposal2.id, approve: true })
   assert.equal(res1.ok, true)
   assert.equal(res1.value.alreadySettled, false)
@@ -1999,4 +2025,156 @@ test('access proposal answer wakes the Bot via real delivery + foreground logica
   assert.equal(isContextOnlySource({ kind: 'bot', form: 'relay', role: 'update', silent: true }), true)
   assert.equal(isSilentBotSource({ kind: 'bot', form: 'relay', role: 'update' }), false)
   assert.equal(isContextOnlySource({ kind: 'bot', form: 'relay', role: 'update' }), false)
+})
+
+test('mixed extraDirs + dshAccess/capabilities calls are refused without creating legacy cards; separate concurrent calls both approve cleanly', async (t) => {
+  const { rt, extraDir, calls, execTool, callChannel } = makeHarness(t)
+  await rt.load()
+  rt.ctx.tools = {
+    getAll: () => [{ name: 'asset_catalog', description: 'Catalog' }],
+  }
+  rt.toolSources = name => (name === 'asset_catalog'
+    ? [{ pluginId: 'test-assets', version: '1.0.0', tool: name }]
+    : undefined)
+  calls.yields.length = 0
+
+  for (const [label, sessionId, extraArgs] of [
+    ['main-mixed-dsh', 'm1', { bot: 'b1', changes: { extraDirs: [extraDir], dshAccess: { selected: ['dsh:tool:asset_catalog'] } } }],
+    ['main-mixed-cap', 'm1', { bot: 'b1', changes: { extraDirs: [extraDir], capabilities: ['shared:skill:guide'] } }],
+    ['worker-mixed-dsh', 'b1', { changes: { extraDirs: [extraDir], dshAccess: { selected: ['dsh:tool:asset_catalog'] } } }],
+    ['worker-mixed-cap', 'b1', { changes: { extraDirs: [extraDir], capabilities: ['shared:skill:guide'] } }],
+  ]) {
+    const reply = await execTool({ reason: 'Grant folder and tools', ...extraArgs }, { sessionId, callId: `c-${label}` })
+    assert.match(reply, /do not combine/i, `${label}: ${reply}`)
+    assert.match(reply, /separate/i, `${label}: ${reply}`)
+  }
+  assert.deepEqual(rt.state.configProposals, {})
+  assert.equal(calls.yields.length, 0)
+  assert.equal(rt.botOf('b1').extraDirs, undefined)
+  assert.deepEqual(rt.botOf('b1').dshAccess.selected, [])
+
+  const [dirReply, accessReply] = await Promise.all([
+    execTool({ reason: 'Grant extra folder', changes: { extraDirs: [extraDir] } }, { sessionId: 'b1', callId: 'c-split-dir' }),
+    execTool({ reason: 'Grant catalog tool', changes: { dshAccess: { mode: 'restrict', selected: ['dsh:tool:asset_catalog'] } } }, { sessionId: 'b1', callId: 'c-split-access' }),
+  ])
+  assert.match(dirReply, /awaiting user approval/i)
+  assert.match(accessReply, /awaiting user approval/i)
+
+  const cards = publicProposalsView(rt.state, publicConfigProposal).b1 ?? []
+  assert.equal(cards.length, 2)
+  assert.equal(cards.some(card => card.kind === 'legacy'), false)
+  const configCard = cards.find(card => card.kind === 'config')
+  const accessCard = cards.find(card => card.kind === 'access')
+  assert.ok(configCard, `expected config card in ${JSON.stringify(cards)}`)
+  assert.ok(accessCard, `expected access card in ${JSON.stringify(cards)}`)
+
+  const dirRes = await callChannel('bot-config-proposal-answer', { id: configCard.id, approve: true })
+  assert.equal(dirRes.ok, true, JSON.stringify(dirRes))
+  assert.equal(dirRes.value.applied, true)
+  const accessRes = await callChannel('bot-config-proposal-answer', { id: accessCard.id, approve: true, version: accessCard.version })
+  assert.equal(accessRes.ok, true, JSON.stringify(accessRes))
+  assert.equal(accessRes.value.applied, true)
+
+  assert.deepEqual(rt.botOf('b1').extraDirs, [extraDir])
+  assert.deepEqual(rt.botOf('b1').dshAccess.selected, ['dsh:tool:asset_catalog'])
+})
+
+test('main Bot concurrent split proposals, failed cross-Bot save rollback, and external wait failure rollback stay consistent', async (t) => {
+  const { rt, home, extraDir, calls, execTool, callChannel } = makeHarness(t)
+  await rt.load()
+  rt.state.bots.b2 = {
+    id: 'b2',
+    sessionId: 'b2',
+    name: 'Worker2',
+    role: 'Engineer',
+    instructions: 'Build more things',
+    permission: 'read-only',
+    dshAccess: { mode: 'restrict', skills: false, deny: [], allow: [], selected: [] },
+    createdAt: 3,
+  }
+  rt.chatOwners.set('b2', 'b2')
+  rt.ctx.tools = {
+    getAll: () => [{ name: 'asset_catalog', description: 'Catalog' }],
+  }
+  rt.toolSources = name => (name === 'asset_catalog'
+    ? [{ pluginId: 'test-assets', version: '1.0.0', tool: name }]
+    : undefined)
+  await rt.save()
+
+  // 1) Main Bot issues two concurrent separate calls (extraDirs + dshAccess.selected) for b1 and approves both.
+  const [mDirReply, mAccessReply] = await Promise.all([
+    execTool({ bot: 'b1', reason: 'Main grants extra folder', changes: { extraDirs: [extraDir] } }, { sessionId: 'm1', callId: 'c-main-dir' }),
+    execTool({ bot: 'b1', reason: 'Main grants catalog tool', changes: { dshAccess: { mode: 'restrict', selected: ['dsh:tool:asset_catalog'] } } }, { sessionId: 'm1', callId: 'c-main-access' }),
+  ])
+  assert.match(mDirReply, /awaiting user approval/i)
+  assert.match(mAccessReply, /awaiting user approval/i)
+  const mainCards = publicProposalsView(rt.state, publicConfigProposal).m1 ?? []
+  assert.equal(mainCards.length, 2)
+  assert.equal(mainCards.some(card => card.kind === 'legacy'), false)
+  const mainConfigCard = mainCards.find(card => card.kind === 'config')
+  const mainAccessCard = mainCards.find(card => card.kind === 'access')
+  assert.ok(mainConfigCard)
+  assert.ok(mainAccessCard)
+  assert.equal((await callChannel('bot-config-proposal-answer', { id: mainConfigCard.id, approve: true })).ok, true)
+  assert.equal((await callChannel('bot-config-proposal-answer', { id: mainAccessCard.id, approve: true, version: mainAccessCard.version })).ok, true)
+  assert.deepEqual(rt.botOf('b1').extraDirs, [extraDir])
+  assert.deepEqual(rt.botOf('b1').dshAccess.selected, ['dsh:tool:asset_catalog'])
+
+  // 2) Main Bot issues concurrent config proposals for b1 and b2 starting with no prior m1 list;
+  // b1's save pauses, b2's save succeeds, then b1's save throws -> b2's proposal must remain intact.
+  delete rt.state.configProposals.m1
+  await rt.save()
+  const origSave = rt.save
+  let markB1Saving
+  const b1Saving = new Promise(resolve => { markB1Saving = resolve })
+  let releaseB1Save
+  const b1Gate = new Promise(resolve => { releaseB1Save = resolve })
+  let interceptedB1 = false
+  rt.save = async (...args) => {
+    const list = rt.state.configProposals?.m1 ?? []
+    if (!interceptedB1 && list.some(entry => entry.botId === 'b1' && entry.callId === 'c-race-b1')) {
+      interceptedB1 = true
+      markB1Saving()
+      await b1Gate
+      throw new Error('Injected save failure for b1')
+    }
+    return origSave(...args)
+  }
+  const b1RacePromise = execTool({ bot: 'b1', reason: 'Update b1 dir', changes: { extraDirs: [extraDir] } }, { sessionId: 'm1', callId: 'c-race-b1' })
+  await b1Saving
+  const b2RaceReply = await execTool({ bot: 'b2', reason: 'Update b2 dir', changes: { extraDirs: [extraDir] } }, { sessionId: 'm1', callId: 'c-race-b2' })
+  releaseB1Save()
+  const b1RaceReply = await b1RacePromise
+  rt.save = origSave
+
+  assert.match(b1RaceReply, /Injected save failure for b1/)
+  assert.match(b2RaceReply, /awaiting user approval/i)
+  const raceList = rt.state.configProposals.m1 ?? []
+  assert.equal(raceList.some(entry => entry.callId === 'c-race-b1'), false)
+  assert.equal(raceList.some(entry => entry.callId === 'c-race-b2'), true)
+
+  // 3) External session wait failure after rt.save() rolls back the persisted proposal and never yields.
+  rt.state.configProposals = {}
+  await rt.save()
+  calls.yields.length = 0
+  rt.externalOwners = new Map([
+    ['ext-s1', { role: 'root', botId: 'b1', rootWorkId: 'w_ext_1', workId: 'w_ext_1', threadId: 'thr_1', sessionEpoch: 1 }],
+  ])
+  rt.coordDb = {
+    readonly: false,
+    isClosed: () => false,
+    getWork: () => ({ workId: 'w_ext_1', botId: 'b1', externalRunId: 'run_1' }),
+    isExternalRootStoppingOrTerminal: () => false,
+    getWait: () => undefined,
+    addWait: () => { throw new Error('Injected addWait failure') },
+  }
+  const extReply = await execTool(
+    { reason: 'Grant extra dir from external thread', changes: { extraDirs: [extraDir] } },
+    { sessionId: 'ext-s1', callId: 'c-ext-fail' },
+  )
+  assert.match(extReply, /Injected addWait failure/)
+  assert.equal(calls.yields.length, 0)
+  assert.deepEqual(rt.state.configProposals, {})
+  const persistedAfterWaitFail = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
+  assert.deepEqual(persistedAfterWaitFail.configProposals, {})
 })

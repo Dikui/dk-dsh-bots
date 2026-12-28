@@ -38,7 +38,7 @@ function hasPendingItems(proposal) {
   return Array.isArray(proposal?.accessItems) && proposal.accessItems.some(item => item?.state === 'pending')
 }
 
-function isActiveCard(proposal) {
+export function isActiveCard(proposal) {
   if (!proposal) return false
   if (proposal.status === 'pending') return true
   return proposal.kind === CARD_KIND_ACCESS && proposal.status === 'partially_approved' && hasPendingItems(proposal)
