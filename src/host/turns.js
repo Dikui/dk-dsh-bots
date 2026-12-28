@@ -7,6 +7,7 @@ import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import { carrierKeyOf } from '@deepseek-ai/dsh-scope'
 import { CONSECUTIVE_TOOL_ERROR_PAUSE, HANDOFF_ACK, isSilentTurnText, isWorkTool, LATE_ANSWER, MESSAGE_INLINE_MAX, REFERENCE_KIND, REPEAT_TOOL_CALL_PAUSE, REPEAT_TOOL_CYCLE_PAUSE, REPLY_KIND, SOURCE_KIND, STEER_CUT, USER_UI_TOOLS, VAULT_SHELL_TOOL } from './constants.js'
 import { cleanText } from './diagnostics.js'
+import { shouldPruneStaleFailureSession } from './external-failure-prune.js'
 import { ownsRuntimeSession } from './job-owner.js'
 import { absoluteLinks } from './links.js'
 import { splitRef, stripReasoning, textOf } from './text.js'
@@ -2235,8 +2236,18 @@ export function install(rt) {
   }
   const forgetFailure = (id) => {
     const bot = rt.botOf(rt.selfOf(id))
-    if (bot?.failures?.[id] === undefined) return
-    delete bot.failures[id]
+    if (!bot?.failures || typeof bot.failures !== 'object') return
+    let changed = false
+    if (bot.failures[id] !== undefined) {
+      delete bot.failures[id]
+      changed = true
+    }
+    for (const [sid, failRec] of Object.entries(bot.failures)) {
+      if (!shouldPruneStaleFailureSession(rt, bot.id, sid, failRec, { liveMap: live })) continue
+      delete bot.failures[sid]
+      changed = true
+    }
+    if (!changed) return
     if (Object.keys(bot.failures).length === 0) delete bot.failures
     void rt.save().catch(() => {})
   }

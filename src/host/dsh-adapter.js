@@ -3660,6 +3660,25 @@ export function install(rt) {
     } catch { /* best-effort */ }
   }
 
+  const stopFailedExternalTreeSessions = (coordDb, rootWorkId, reason = 'External run failed') => {
+    if (typeof rootWorkId !== 'string' || rootWorkId === '') return
+    let treeWorks = []
+    try {
+      treeWorks = coordDb?.listExternalTreeWorks?.(rootWorkId) ?? []
+    } catch {
+      return
+    }
+    const seen = new Set()
+    for (const child of treeWorks) {
+      if (!child || child.workId === rootWorkId || child.status === 'done') continue
+      const sid = child.sessionId
+      if (typeof sid !== 'string' || sid === '' || seen.has(sid)) continue
+      if (!rt.externalOwners?.has?.(sid) && (rt.chatOwners?.has?.(sid) || rt.groupOwners?.has?.(sid) || rt.taskOwners?.has?.(sid))) continue
+      seen.add(sid)
+      void Promise.resolve(rt.stopSession?.(sid, { stopJobs: true, reason })).catch(() => {})
+    }
+  }
+
   async function dispatchClaimedWork(claim, { onError, syncCallerWaiting = false } = {}) {
     const coordDb = rt.coordDb
     const dispatchLease = rt.teamWriteLease?.()
@@ -3815,6 +3834,9 @@ export function install(rt) {
           outcomeHint: 'unrecoverable_failure',
           error: { code: unresolvableErr.code, message: unresolvableErr.message },
         })
+        if (ev?.settled === true && ev?.status === 'failed') {
+          stopFailedExternalTreeSessions(coordDb, work.workId, unresolvableErr.message)
+        }
         if (ev?.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
       } else if (work.kind !== 'foreground') {
         const notifyParents = !syncCallerWaiting
@@ -4016,10 +4038,14 @@ export function install(rt) {
         }
         if (stillOwnsClaim && !externalOwnerValid) {
           if (latestBeforeSend.workId === latestBeforeSend.rootWorkId) {
+            const errMsg = `External session ${sessionId} is no longer valid for ${latestBeforeSend.logicalAddress}`
             const ev = coordDb.evaluateExternalRootTransition?.(latestBeforeSend.workId, {
               outcomeHint: 'unrecoverable_failure',
-              error: { code: 'coordination/unresolvable_address', message: `External session ${sessionId} is no longer valid for ${latestBeforeSend.logicalAddress}` },
+              error: { code: 'coordination/unresolvable_address', message: errMsg },
             })
+            if (ev?.settled === true && ev?.status === 'failed') {
+              stopFailedExternalTreeSessions(coordDb, latestBeforeSend.workId, errMsg)
+            }
             if (ev?.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
           }
           return 'stopped'
@@ -4784,6 +4810,9 @@ export function install(rt) {
               outcomeHint: 'failed',
               error: effectiveFailure,
             })
+            if (ev?.settled === true && ev?.status === 'failed') {
+              stopFailedExternalTreeSessions(coordDb, active.workId, effectiveFailure?.message ?? 'External run failed')
+            }
             if (ev?.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
             res = { settled: ev?.settled === true, conflict: false, work: ev?.work, wokenParents: [], wokenAskers: [] }
           } else {
@@ -4814,6 +4843,9 @@ export function install(rt) {
                 outcomeHint: 'failed',
                 error: failure,
               })
+              if (qEv?.settled === true && qEv?.status === 'failed') {
+                stopFailedExternalTreeSessions(coordDb, queued.workId, failure?.message ?? 'External run failed')
+              }
               if (qEv?.snapshot) rt.emitExternalRunChanged?.(qEv.snapshot)
               continue
             }
@@ -4881,6 +4913,9 @@ export function install(rt) {
             hasPendingApproval,
             hasActiveSubagents,
           })
+          if (ev?.settled === true && ev?.status === 'failed') {
+            stopFailedExternalTreeSessions(coordDb, active.workId, ev?.work?.error?.message ?? 'External run failed')
+          }
           if (ev?.snapshot && (ev.changed || ev.settled)) rt.emitExternalRunChanged?.(ev.snapshot)
           if (ev?.settled) {
             emitWorkSettled({ outcome: ev.status === 'completed' ? 'done' : ev.status, work: ev.work, settled: true, settledCalls: [], wokenParents: [], wokenAskers: [] })

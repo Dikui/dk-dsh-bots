@@ -13,6 +13,7 @@ import { install as installTurns } from '../src/host/turns.js'
 import { install as installParts } from '../src/host/parts.js'
 import { HANDOFF_ACK, SOURCE_KIND } from '../src/host/constants.js'
 import { estimateTokens } from '../src/host/text.js'
+import { stripLongNote } from '../src/shared/assistant-text.js'
 
 let rt
 
@@ -1761,9 +1762,14 @@ test('a message past 20,000 characters goes as a file, which the exchange dialog
   assert.match(answer, /^Delegated work #W\d+ to Writer/)
   const [, delivered] = agentOf('b').calls.find(([kind]) => kind === 'steer' || kind === 'followup')
   const [text, file] = delivered.content
-  assert.match(text.text, new RegExp(`^\\[Work #W\\d+ from Chief[^\\n]*\\]\\n\\[A long message: ${long.length} characters\\. Its start is below; all of it is in the attached file\\. Read the file before you act on it\\.\\]\\n第 1 行`))
-  assert.ok(!text.text.includes('shell command'), 'no line is past what the read tool shows')
-  assert.ok(text.text.length < 1200)
+  const expectedNote = `[A long message: ${long.length} characters. Its start is below; all of it is in the attached file. Call read_own_chat with attachment_id "${file.attachment.attachmentId}" (and offset to paginate) to read the full message before you act on it.]`
+  assert.match(text.text, new RegExp(`^\\[Work #W\\d+ from Chief[^\\n]*\\]\\n`))
+  const bodyAfterHeader = text.text.split('\n').slice(1).join('\n')
+  assert.ok(bodyAfterHeader.startsWith(`${expectedNote}\n第 1 行`))
+  assert.ok(stripLongNote(bodyAfterHeader).startsWith('第 1 行'))
+  assert.ok(!stripLongNote(bodyAfterHeader).includes('[A long message:'))
+  assert.ok(!text.text.includes('shell command'), 'read_own_chat paginates without the read tool line cap')
+  assert.ok(text.text.length < 1400)
   assert.equal(file.type, 'file')
   assert.equal(file.attachment.name, 'Work from Chief.txt')
   assert.equal(new TextDecoder().decode(store.files.get(file.attachment.attachmentId)), long)
@@ -1775,13 +1781,58 @@ test('a message past 20,000 characters goes as a file, which the exchange dialog
   assert.deepEqual((await call('file-text', { file: file.attachment })).value, { text: long, whole: true })
 })
 
-test('a long message with a line past what the read tool shows says how to read it', async (t) => {
+test('a long message with a line past 2000 characters points to read_own_chat without requiring a shell command', async (t) => {
   const { ctx, agentOf, tool, stop } = await start(team())
   t.after(stop)
   ctx.get = name => (name === 'attachments' ? fakeAttachments() : undefined)
-  await tool('delegate_work', { to: 'Writer', goal: 'x'.repeat(25_000) }, 'a')
+  const payload = 'x'.repeat(25_000)
+  await tool('delegate_work', { to: 'Writer', goal: payload }, 'a')
   const [, delivered] = agentOf('b').calls.find(([kind]) => kind === 'steer' || kind === 'followup')
-  assert.match(delivered.content[0].text, /Some lines are longer than the 2000 characters the read tool shows of a line; read those with a shell command\./)
+  const [text, file] = delivered.content
+  const bodyAfterHeader = text.text.split('\n').slice(1).join('\n')
+  assert.ok(bodyAfterHeader.startsWith(`[A long message: ${payload.length} characters. Its start is below; all of it is in the attached file. Call read_own_chat with attachment_id "${file.attachment.attachmentId}" (and offset to paginate) to read the full message before you act on it.]\n`))
+  assert.ok(!text.text.includes('shell command'))
+  assert.ok(!stripLongNote(bodyAfterHeader).includes('[A long message:'))
+})
+
+test('a restricted Bot reads a folded >25,000-character message via read_own_chat, isolated from other Bots', async (t) => {
+  const seed = team()
+  seed.bots.b.dshAccess = { mode: 'restrict', selected: [] }
+  seed.bots.c = { id: 'c', name: 'Observer', role: 'Watch', sessionId: 'c', createdAt: 3 }
+  const { ctx, agentOf, tool, stop } = await start(seed)
+  t.after(stop)
+  const store = fakeAttachments()
+  ctx.get = name => (name === 'attachments' ? store : undefined)
+
+  const longSingleLine = `WIDE:${'W'.repeat(3200)}:ENDWIDE`
+  const long = `${'HEAD-LINE\n'}${longSingleLine}\n${'BODY-'.repeat(4600)}TAIL-MARKER`
+  assert.ok(long.length > 25_000)
+  const answer = await tool('delegate_work', { to: 'Writer', goal: long }, 'a')
+  assert.match(answer, /^Delegated work #W\d+ to Writer/)
+  const [, delivered] = agentOf('b').calls.find(([kind]) => kind === 'steer' || kind === 'followup')
+  const attachmentId = delivered.content[1].attachment.attachmentId
+
+  const page1 = await tool('read_own_chat', { attachment_id: attachmentId, offset: 0 }, 'b')
+  const header = `Attachment "Work from Chief.txt" (${attachmentId}, ${long.length} characters):\n`
+  const footer1 = `\n… (showing characters 0–20000 of ${long.length}; pass attachment_id: ${JSON.stringify(attachmentId)}, offset: 20000 to read more)`
+  assert.ok(page1.startsWith(header))
+  assert.ok(page1.endsWith(footer1))
+  const chunk1 = page1.slice(header.length, page1.length - footer1.length)
+  assert.equal(chunk1.length, 20_000)
+
+  const page2 = await tool('read_own_chat', { attachment_id: attachmentId, offset: 20_000 }, 'b')
+  const footer2 = `\n… (showing characters 20000–${long.length} of ${long.length})`
+  assert.ok(page2.startsWith(header))
+  assert.ok(page2.endsWith(footer2))
+  const chunk2 = page2.slice(header.length, page2.length - footer2.length)
+  assert.equal(chunk1 + chunk2, long)
+  assert.ok((chunk1 + chunk2).includes(longSingleLine))
+
+  const pastEnd = await tool('read_own_chat', { attachment_id: attachmentId, offset: long.length }, 'b')
+  assert.equal(pastEnd, `Attachment "Work from Chief.txt" (${attachmentId}): offset ${long.length} is past the end (${long.length} characters in all).`)
+
+  const denied = await tool('read_own_chat', { attachment_id: attachmentId }, 'c')
+  assert.equal(denied, 'That attachment is not in this conversation.')
 })
 
 test('without file storage a message past 20,000 characters is not sent', async (t) => {
@@ -1822,4 +1873,130 @@ test('a message between Bots that the book cannot keep is not sent', { skip: pro
     chmodSync(join(home, 'ledger'), 0o700)
   }
   assert.deepEqual(await exchanges(), [])
+})
+
+test('group in-place attachment avoids lookup notice, supports rolled-over parts, and enforces vault lock/redaction on cross-scope reads', async (t) => {
+  const seed = team({ group: true })
+  seed.rooms.r1.segments = { b: [{ sessionId: 'gb-old', endedAt: 10 }] }
+  const { rt, ctx, emit, tool, stop } = await start(seed)
+  t.after(stop)
+  const store = fakeAttachments()
+  ctx.get = name => (name === 'attachments' ? store : undefined)
+
+  const groupLong = `${'G'.repeat(19_990)}-GROUP-BOUNDARY-${'H'.repeat(2000)}`
+  const groupAtt = await store.saveFile({ data: Buffer.from(groupLong), name: 'Group Note.txt' })
+  emit('gb', 'user/message', {
+    content: [{ type: 'text', text: 'long group msg' }, { type: 'file', attachment: groupAtt }],
+    source: { kind: 'user' },
+  })
+
+  const oldGroupText = 'rolled-over group attachment text'
+  const oldGroupAtt = await store.saveFile({ data: Buffer.from(oldGroupText), name: 'Old Group.txt' })
+  const origEventsBackwards = rt.eventsBackwards
+  rt.eventsBackwards = async function* (sessionId, ...rest) {
+    if (sessionId === 'gb-old') {
+      yield {
+        type: 'user/message',
+        seq: 1,
+        data: { content: [{ type: 'file', attachment: oldGroupAtt }] },
+      }
+      return
+    }
+    if (typeof origEventsBackwards === 'function') yield* origEventsBackwards(sessionId, ...rest)
+  }
+
+  const privateAtt = await store.saveFile({
+    data: Buffer.from('body has secret-token inside'),
+    name: 'Private secret-token.txt',
+  })
+  emit('b', 'user/message', {
+    content: [{ type: 'text', text: 'private msg' }, { type: 'file', attachment: privateAtt }],
+    source: { kind: 'user' },
+  })
+
+  const page1 = await tool('read_own_chat', { attachment_id: groupAtt.attachmentId, offset: 0 }, 'gb')
+  const groupHeader = `Attachment "Group Note.txt" (${groupAtt.attachmentId}, ${groupLong.length} characters):\n`
+  const groupFooter1 = `\n… (showing characters 0–20000 of ${groupLong.length}; pass attachment_id: ${JSON.stringify(groupAtt.attachmentId)}, offset: 20000, group: "Ops" to read more)`
+  assert.ok(page1.startsWith(groupHeader))
+  assert.ok(page1.endsWith(groupFooter1))
+  const page2 = await tool('read_own_chat', { attachment_id: groupAtt.attachmentId, offset: 20_000 }, 'gb')
+  const groupFooter2 = `\n… (showing characters 20000–${groupLong.length} of ${groupLong.length})`
+  assert.ok(page2.endsWith(groupFooter2))
+  assert.equal(
+    page1.slice(groupHeader.length, page1.length - groupFooter1.length)
+      + page2.slice(groupHeader.length, page2.length - groupFooter2.length),
+    groupLong,
+  )
+
+  const oldGroupRead = await tool('read_own_chat', { attachment_id: oldGroupAtt.attachmentId }, 'gb')
+  assert.equal(
+    oldGroupRead,
+    `Attachment "Old Group.txt" (${oldGroupAtt.attachmentId}, ${oldGroupText.length} characters):\n${oldGroupText}`,
+  )
+  const wrongPart = await tool('read_own_chat', { attachment_id: oldGroupAtt.attachmentId, group: 'Ops', part: 2 }, 'gb')
+  assert.equal(wrongPart, 'That attachment is not in this conversation.')
+  const rightPart = await tool('read_own_chat', { attachment_id: oldGroupAtt.attachmentId, group: 'Ops', part: 1 }, 'gb')
+  assert.equal(
+    rightPart,
+    `Attachment "Old Group.txt" (${oldGroupAtt.attachmentId}, ${oldGroupText.length} characters):\n${oldGroupText}`,
+  )
+
+  const lookupsBefore = (rt.roomOf('r1').log ?? []).filter(line => line.kind === 'lookup')
+  assert.equal(lookupsBefore.length, 0)
+
+  const origMask = rt.groupVaultMask
+  rt.groupVaultMask = sid => (sid === 'gb' ? (s => s.replaceAll('secret-token', '[masked]')) : origMask?.(sid))
+  const privateRead = await tool('read_own_chat', { attachment_id: privateAtt.attachmentId }, 'gb')
+  assert.ok(!privateRead.includes('secret-token'))
+  assert.equal(
+    privateRead,
+    `Attachment "Private [masked].txt" (${privateAtt.attachmentId}, ${'body has [masked] inside'.length} characters):\nbody has [masked] inside`,
+  )
+  const lookupsAfter = (rt.roomOf('r1').log ?? []).filter(line => line.kind === 'lookup')
+  assert.equal(lookupsAfter.length, 1)
+  assert.equal(lookupsAfter[0].botId, 'b')
+  assert.equal(lookupsAfter[0].text, 'attachment')
+
+  rt.groupVaultUnavailable = () => true
+  assert.equal(await tool('read_own_chat', { attachment_id: privateAtt.attachmentId }, 'gb'), '[hidden until vault unlocks]')
+  assert.equal(await tool('read_own_chat', { attachment_id: groupAtt.attachmentId }, 'gb'), '[hidden until vault unlocks]')
+})
+
+test('read_own_chat keeps surrogate pairs intact across pages and rejects offset > 0 on empty attachments', async (t) => {
+  const { ctx, emit, tool, stop } = await start(team())
+  t.after(stop)
+  const store = fakeAttachments()
+  ctx.get = name => (name === 'attachments' ? store : undefined)
+
+  const payload = `${'a'.repeat(19_999)}🚀${'b'.repeat(5000)}`
+  const att = await store.saveFile({ data: Buffer.from(payload), name: 'Emoji Boundary.txt' })
+  emit('b', 'user/message', {
+    content: [{ type: 'file', attachment: att }],
+    source: { kind: 'user' },
+  })
+
+  const page1 = await tool('read_own_chat', { attachment_id: att.attachmentId, offset: 0 }, 'b')
+  const header = `Attachment "Emoji Boundary.txt" (${att.attachmentId}, ${payload.length} characters):\n`
+  const footer1 = `\n… (showing characters 0–19999 of ${payload.length}; pass attachment_id: ${JSON.stringify(att.attachmentId)}, offset: 19999 to read more)`
+  assert.ok(page1.startsWith(header))
+  assert.ok(page1.endsWith(footer1))
+  const chunk1 = page1.slice(header.length, page1.length - footer1.length)
+  assert.equal(chunk1.length, 19_999)
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(chunk1))
+
+  const page2 = await tool('read_own_chat', { attachment_id: att.attachmentId, offset: 19_999 }, 'b')
+  const footer2 = `\n… (showing characters 19999–${payload.length} of ${payload.length})`
+  assert.ok(page2.startsWith(header))
+  assert.ok(page2.endsWith(footer2))
+  const chunk2 = page2.slice(header.length, page2.length - footer2.length)
+  assert.ok(chunk2.startsWith('🚀'))
+  assert.equal(chunk1 + chunk2, payload)
+
+  const emptyAtt = await store.saveFile({ data: Buffer.alloc(0), name: 'Empty.txt' })
+  emit('b', 'user/message', {
+    content: [{ type: 'file', attachment: emptyAtt }],
+    source: { kind: 'user' },
+  })
+  const emptyPastEnd = await tool('read_own_chat', { attachment_id: emptyAtt.attachmentId, offset: 5 }, 'b')
+  assert.equal(emptyPastEnd, `Attachment "Empty.txt" (${emptyAtt.attachmentId}): offset 5 is past the end (0 characters in all).`)
 })

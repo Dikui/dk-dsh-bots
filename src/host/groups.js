@@ -224,7 +224,7 @@ const fileLine = file => `[File "${file.name}" (${file.bytes} bytes) attached]`
 const lineOverflow = line => {
   if (line?.files?.length !== 1 || typeof line.botId !== 'string' || line.kind !== undefined) return undefined
   const [file] = line.files
-  if (line.overflow === true || /^\[A long message: \d+ characters\. Its start is below; all of it is in the attached file\. Read the file before you act on it\./.test(line.text)) return file
+  if (line.overflow === true || /^\[A long message: \d+ characters\. Its start is below; all of it is in the attached file\. (?:Read the file|Call read_own_chat)/.test(line.text)) return file
   // Legacy Bot posts can lose the preview marker; their linked file still has the overflow writer's name and size.
   if (file.bytes > MESSAGE_INLINE_MAX && /^Post from .*\.txt$/su.test(file.name)) return file
 }
@@ -9483,7 +9483,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'read_own_chat',
-    description: 'Explore your own saved history archive (private chat parts, your own background tasks via `task`, your own earlier parts in a joined group via `group`, or — from your desktop main chat only — your own root external threads via `external_thread`), including earlier parts and condensed messages. Supports: `view: "overview"` (catalog of all parts, counts, handoff notes, background tasks, groups, and external threads), `query` (full-text search across messages and/or tool calls via `scope`), `view: "tools"` or `tool`/`file`/`only_errors` (search past tool calls, file history, and errors to find `call_id`s), `view: "browse"` or `before_seq`/`after_seq` (sequential pagination through any part, optionally with `include_tools: true`), `around` + `offset` (read around an anchor and paginate past long messages), `part` alone (closing handoff note of that part), and `call_id` + `offset` (full saved output of any tool call). In a group chat, looking outside that group is visible to the group, so share only what the group needs.',
+    description: 'Explore your own saved history archive (private chat parts, your own background tasks via `task`, your own earlier parts in a joined group via `group`, or — from your desktop main chat only — your own root external threads via `external_thread`), including earlier parts and condensed messages. Supports: `view: "overview"` (catalog of all parts, counts, handoff notes, background tasks, groups, and external threads), `query` (full-text search across messages and/or tool calls via `scope`), `view: "tools"` or `tool`/`file`/`only_errors` (search past tool calls, file history, and errors to find `call_id`s), `view: "browse"` or `before_seq`/`after_seq` (sequential pagination through any part, optionally with `include_tools: true`), `around` + `offset` (read around an anchor and paginate past long messages), `part` alone (closing handoff note of that part), `call_id` + `offset` (full saved output of any tool call), and `attachment_id` + `offset` (full text of a file attachment delivered in this conversation, such as a folded >20,000-character message). In a group chat, looking outside that group is visible to the group, so share only what the group needs.',
     parameters: {
       view: { type: 'string', enum: ['overview', 'browse', 'tools'], description: '"overview": catalog of parts (counts, notes), background tasks, and groups; "browse": paginate sequentially through a part; "tools": search or list past tool calls and outputs' },
       query: { type: 'string', description: 'Words to look for, separated by spaces. Matches all words first, then best partial matches. Omit to read latest messages or list filtered tool calls' },
@@ -9498,7 +9498,8 @@ export function install(rt) {
       file: { type: 'string', description: 'Filter past tool calls by file path or filename (e.g. "parts.js" or "src/host/"); with `scope: "all"` also searches messages' },
       only_errors: { type: 'boolean', description: 'When true, list or search only failed tool calls and their error snippets' },
       call_id: { type: 'string', description: 'Recall the full saved output of an earlier tool call by its call_id (e.g. from tool search, browse, Recent tool activity, or after pruning)' },
-      offset: { type: 'integer', description: 'Character offset for reading long messages via `around` or long tool outputs via `call_id`' },
+      attachment_id: { type: 'string', description: 'Read the full text of a file attachment delivered in this conversation (such as a folded >20,000-character message), paginated by offset' },
+      offset: { type: 'integer', description: 'Character offset for reading long messages via `around`, long tool outputs via `call_id`, or file attachments via `attachment_id`' },
       group: { type: 'string', description: 'Optional group id or name you belong to: query your own conversation parts in that group instead of your private chat' },
       task: { type: 'string', description: 'Optional id of a legacy archived background task (from `view: "overview"`): query that task\'s conversation and tool history' },
       external_thread: { type: 'string', description: 'Optional threadId, threadKey, or "<caller> · <threadKey>" of one of your own root external threads (from `view: "overview"`), read-only from your desktop main chat' },
@@ -9521,6 +9522,7 @@ export function install(rt) {
       const query = String(args.query ?? '').trim().slice(0, 160)
       const around = String(args.around ?? '').trim().slice(0, 40)
       const callId = String(args.call_id ?? '').trim().slice(0, 120)
+      const attachmentId = typeof args.attachment_id === 'string' ? args.attachment_id.trim().slice(0, 200) : ''
       const toolFilter = String(args.tool ?? '').trim().slice(0, 80)
       const fileFilter = String(args.file ?? '').trim().slice(0, 160)
       const onlyErrors = args.only_errors === true
@@ -9649,16 +9651,18 @@ export function install(rt) {
             : rt.partsOfThread(botId, askingSession)
       const number = Number.isInteger(args.part) ? args.part : undefined
       const lookupRoomId = targetTask?.roomId ?? targetRoomId
-      if (room !== undefined && member !== undefined && lookupRoomId !== room.id) {
-        const text = callId !== '' ? `call ${callId}`
-          : view !== '' ? view
-            : query !== '' ? query
-              : around !== '' ? `around ${around}`
-                : toolFilter !== '' ? `tool ${toolFilter}`
-                  : fileFilter !== '' ? 'file'
-                    : onlyErrors ? 'errors'
-                      : targetTaskId !== undefined ? 'task'
-                        : number !== undefined ? `part ${number}` : ''
+      const deferImplicitGroupAttachmentLookup = attachmentId !== '' && room !== undefined && targetRoom === undefined && targetTask === undefined && targetExtThread === undefined
+      if (room !== undefined && member !== undefined && lookupRoomId !== room.id && !deferImplicitGroupAttachmentLookup) {
+        const text = attachmentId !== '' ? 'attachment'
+          : callId !== '' ? `call ${callId}`
+            : view !== '' ? view
+              : query !== '' ? query
+                : around !== '' ? `around ${around}`
+                  : toolFilter !== '' ? `tool ${toolFilter}`
+                    : fileFilter !== '' ? 'file'
+                      : onlyErrors ? 'errors'
+                        : targetTaskId !== undefined ? 'task'
+                          : number !== undefined ? `part ${number}` : ''
         say(room, { who: member.name, botId: member.id, kind: 'lookup', text })
         saveSoon()
       }
@@ -9672,6 +9676,225 @@ export function install(rt) {
         targetExtThread !== undefined ? `, external_thread: ${JSON.stringify(targetExtThread.threadId)}` : '',
       ].join('')
       const partsNote = parts.length > 1 ? `\n\n${scopeLabel} has ${parts.length} parts: ${rt.partIndex(parts)}. Call read_own_chat with part N${extraHint} for the note that closed an earlier part, view "overview"${extraHint} for counts and tasks, or words/filters to search all parts.` : ''
+
+      // 0) Read the full text of a file attachment delivered in this conversation.
+      if (attachmentId !== '') {
+        if ((room !== undefined || lookupRoomId !== undefined) && rt.groupVaultUnavailable?.()) {
+          return '[hidden until vault unlocks]'
+        }
+        const attachments = rt.ctx?.get?.('attachments')
+        if (!attachments || typeof attachments.readFileStream !== 'function') {
+          return 'This runtime cannot read message attachments.'
+        }
+        const MAX_ATTACHMENT_READ_BYTES = 2 * 1024 * 1024
+        const PAGE_CHARS = MESSAGE_INLINE_MAX
+        const findInContent = (content) => {
+          if (!Array.isArray(content)) return undefined
+          for (const block of content) {
+            if ((block?.type === 'file' || block?.type === 'image') && String(block?.attachment?.attachmentId ?? '') === attachmentId) {
+              return { kind: block.type, ref: block.attachment }
+            }
+          }
+          return undefined
+        }
+        const findInSession = (session, sessionId, throughSeq) => {
+          if (session === undefined) return undefined
+          if (typeof session.eventAt === 'function' && session.surface?.nodes) {
+            const nodes = [...session.surface.nodes]
+            for (let i = nodes.length - 1; i >= 0; i -= 1) {
+              const seq = nodes[i]
+              if (Number.isInteger(throughSeq) && Number.isInteger(seq) && seq > throughSeq) continue
+              const event = session.eventAt(seq)
+              if (event?.type !== 'user/message' && event?.type !== 'tool/result') continue
+              const derived = session.deriveEventMessage?.(event)
+              const hit = findInContent(derived?.content)
+                ?? findInContent(event.data?.content)
+                ?? findInContent(event.data?.message?.content)
+              if (hit !== undefined) return { ...hit, sessionId }
+            }
+          }
+          if (!Number.isInteger(throughSeq) && typeof session.deriveMessages === 'function') {
+            const messages = session.deriveMessages()
+            if (Array.isArray(messages)) {
+              for (let i = messages.length - 1; i >= 0; i -= 1) {
+                const hit = findInContent(messages[i]?.content)
+                if (hit !== undefined) return { ...hit, sessionId }
+              }
+            }
+          }
+          return undefined
+        }
+        const findAttachmentInScope = async (scopeParts, liveFallbackSessionId, extraSegments = []) => {
+          const allScopeParts = Array.isArray(scopeParts) ? scopeParts : []
+          const filteredParts = number === undefined ? allScopeParts : allScopeParts.filter(p => p?.number === number)
+          const filteredExtra = number === undefined
+            ? extraSegments
+            : extraSegments.filter((seg, idx) => (Number.isInteger(seg?.number) ? seg.number : idx + 1) === number)
+          const authorized = new Map()
+          const addAuthorized = (sessionId, throughSeq) => {
+            if (typeof sessionId !== 'string' || sessionId === '') return
+            const bound = Number.isInteger(throughSeq) ? throughSeq : undefined
+            if (!authorized.has(sessionId)) {
+              authorized.set(sessionId, { sessionId, throughSeq: bound })
+            }
+          }
+          for (const part of filteredParts) {
+            addAuthorized(part?.sessionId, part?.throughSeq)
+          }
+          const allowLiveFallback = number === undefined
+            || (allScopeParts.length === 0 && extraSegments.length === 0 && number === 1 && targetExtThread !== undefined)
+          if (allowLiveFallback && liveFallbackSessionId) {
+            addAuthorized(liveFallbackSessionId, undefined)
+          }
+          for (const seg of filteredExtra) {
+            addAuthorized(seg?.sessionId, seg?.throughSeq)
+          }
+          if (authorized.size === 0) return undefined
+          const orderedParts = []
+          if (liveFallbackSessionId && authorized.has(liveFallbackSessionId)) {
+            orderedParts.push(authorized.get(liveFallbackSessionId))
+          }
+          for (const part of [...authorized.values()].reverse()) {
+            if (part.sessionId === liveFallbackSessionId) continue
+            orderedParts.push(part)
+          }
+          const partMeta = new Map()
+          for (const p of [...filteredParts, ...filteredExtra]) {
+            if (typeof p?.sessionId === 'string' && p.sessionId !== '' && !partMeta.has(p.sessionId)) {
+              partMeta.set(p.sessionId, p)
+            }
+          }
+          let hitFound
+          const execSessionId = exec?.agent?.session?.id ?? exec?.agent?.id
+          if (exec?.agent?.session && authorized.has(execSessionId)) {
+            hitFound = findInSession(exec.agent.session, execSessionId, authorized.get(execSessionId).throughSeq)
+          }
+          if (hitFound === undefined && typeof rt.eventsBackwards === 'function') {
+            const scanSignal = exec?.signal ?? AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+            for (const part of orderedParts) {
+              try {
+                for await (const event of rt.eventsBackwards(part.sessionId, scanSignal, Infinity, undefined, part.throughSeq)) {
+                  if (Number.isInteger(part.throughSeq) && Number.isInteger(event?.seq) && event.seq > part.throughSeq) continue
+                  if (event?.type !== 'user/message' && event?.type !== 'tool/result') continue
+                  const hit = findInContent(event.data?.content) ?? findInContent(event.data?.message?.content)
+                  if (hit !== undefined) {
+                    hitFound = { ...hit, sessionId: part.sessionId }
+                    break
+                  }
+                }
+              } catch (error) {
+                rt.warn?.('ds-bot: scanning %s for attachment %s failed: %s', part.sessionId, attachmentId, error)
+              }
+              if (hitFound !== undefined) break
+            }
+          }
+          if (hitFound === undefined) {
+            for (const part of orderedParts) {
+              if (Number.isInteger(part.throughSeq)) continue
+              const meta = partMeta.get(part.sessionId)
+              const canResolveLive = meta?.endedAt === undefined
+                || part.sessionId === liveFallbackSessionId
+                || part.sessionId === askingSession
+                || part.sessionId === targetTask?.sessionId
+                || part.sessionId === targetExtThread?.sessionId
+                || rt.ctx?.get?.('agents')?.has?.(part.sessionId) === true
+              if (!canResolveLive) continue
+              const resolved = await rt.ctx?.sessionController?.resolveAgent?.(part.sessionId).catch(() => undefined)
+              const agent = resolved?.agent
+              if (agent === undefined) continue
+              hitFound = findInSession(agent.session, part.sessionId, undefined)
+              if (hitFound === undefined && Array.isArray(agent.calls)) {
+                for (let i = agent.calls.length - 1; i >= 0; i -= 1) {
+                  const entry = agent.calls[i]
+                  if (!Array.isArray(entry) || (entry[0] !== 'followup' && entry[0] !== 'steer')) continue
+                  const hit = findInContent(entry[1]?.content)
+                  if (hit !== undefined) {
+                    hitFound = { ...hit, sessionId: part.sessionId }
+                    break
+                  }
+                }
+              }
+              if (hitFound !== undefined) break
+            }
+          }
+          return hitFound
+        }
+        let effectiveExtraHint = extraHint
+        let found
+        if (deferImplicitGroupAttachmentLookup) {
+          const currentGroupParts = rt.partsOf(botId, room.id) ?? []
+          found = await findAttachmentInScope(currentGroupParts, owner?.roomId === room.id ? id : undefined)
+          if (found !== undefined) {
+            effectiveExtraHint = `, group: ${JSON.stringify(room.name)}`
+          } else {
+            if (member !== undefined) {
+              say(room, { who: member.name, botId: member.id, kind: 'lookup', text: 'attachment' })
+              saveSoon()
+            }
+            const privateParts = rt.partsOf(botId) ?? []
+            found = await findAttachmentInScope(privateParts, rt.chatOf?.(botId))
+          }
+        } else {
+          const fallbackSid = targetExtThread !== undefined
+            ? (parts.length === 0 ? targetExtThread.sessionId : undefined)
+            : askingSession
+          const extraSegments = parts.length === 0 && targetExtThread !== undefined && Array.isArray(targetExtThread.segments)
+            ? targetExtThread.segments
+            : []
+          found = await findAttachmentInScope(parts, fallbackSid, extraSegments)
+        }
+        if (found === undefined) return 'That attachment is not in this conversation.'
+        if (found.kind === 'image') return 'That attachment is an image, not a text file.'
+        const signal = exec?.signal ?? AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+        const chunks = []
+        let totalBytes = 0
+        try {
+          for await (const chunk of attachments.readFileStream(found.ref, signal)) {
+            const buf = chunk instanceof Uint8Array ? chunk : Buffer.from(chunk)
+            totalBytes += buf.byteLength
+            if (totalBytes > MAX_ATTACHMENT_READ_BYTES) {
+              return 'That attached file is larger than 2 MB and cannot be read inline with read_own_chat.'
+            }
+            chunks.push(buf)
+          }
+        } catch (error) {
+          rt.warn?.('ds-bot: reading attachment %s failed: %s', attachmentId, error)
+          return 'Could not read that attachment right now.'
+        }
+        const merged = new Uint8Array(totalBytes)
+        let cursor = 0
+        for (const buf of chunks) {
+          merged.set(buf, cursor)
+          cursor += buf.byteLength
+        }
+        const decoded = new TextDecoder().decode(merged)
+        const baseRedact = typeof rt.redactSecrets === 'function' ? rt.redactSecrets : s => s
+        const sourceMask = rt.groupVaultMask?.(found.sessionId) ?? baseRedact
+        const callerGroupMask = id && id !== found.sessionId ? rt.groupVaultMask?.(id) : undefined
+        const applyMasks = (val) => {
+          const first = sourceMask(val)
+          return typeof callerGroupMask === 'function' ? callerGroupMask(first) : first
+        }
+        const fullText = applyMasks(decoded)
+        const labelName = applyMasks(String(found.ref?.name ?? 'attachment').replace(/[\r\n]/g, ' '))
+        if (offset > 0 && offset >= fullText.length) {
+          return `Attachment "${labelName}" (${attachmentId}): offset ${offset} is past the end (${fullText.length} characters in all).`
+        }
+        let sliceEnd = Math.min(fullText.length, offset + PAGE_CHARS)
+        if (sliceEnd < fullText.length && sliceEnd > offset) {
+          const high = fullText.charCodeAt(sliceEnd - 1)
+          const low = fullText.charCodeAt(sliceEnd)
+          if (high >= 0xD800 && high <= 0xDBFF && low >= 0xDC00 && low <= 0xDFFF) {
+            sliceEnd -= 1
+          }
+        }
+        const slice = fullText.slice(offset, sliceEnd)
+        const end = offset + slice.length
+        const more = end < fullText.length
+          ? `\n… (showing characters ${offset}–${end} of ${fullText.length}; pass attachment_id: ${JSON.stringify(attachmentId)}, offset: ${end}${effectiveExtraHint} to read more)`
+          : (offset > 0 ? `\n… (showing characters ${offset}–${end} of ${fullText.length})` : '')
+        return `Attachment "${labelName}" (${attachmentId}, ${fullText.length} characters):\n${slice}${more}`
+      }
 
       // 1) Recall full saved tool output by call_id.
       if (callId !== '') {

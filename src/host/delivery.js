@@ -6,7 +6,7 @@
 // in-memory `pendingSilent` buffers or `agent.inject()` while busy.
 import { randomUUID } from 'node:crypto'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { HISTORY_TIMEOUT_MS, LONG_HEAD, MESSAGE_INLINE_MAX, READ_LINE_MAX, SOURCE_KIND, TEXT_KEPT, TEXT_SHOW_MAX } from './constants.js'
+import { HISTORY_TIMEOUT_MS, LONG_HEAD, MESSAGE_INLINE_MAX, SOURCE_KIND, TEXT_KEPT, TEXT_SHOW_MAX } from './constants.js'
 import { headOf, textOf } from './text.js'
 import { parseLogicalAddress, roomMemberAddress, sameConversation } from './threads.js'
 import { visibleCharCount } from '../shared/text-count.js'
@@ -672,8 +672,10 @@ export function install(rt) {
     try {
       const file = await ctx.get?.('attachments')?.saveFile({ data: new TextEncoder().encode(text), name })
       if (file === undefined) return undefined
-      const wide = text.split('\n').some(line => line.length > READ_LINE_MAX)
-      const note = `[A long message: ${text.length} characters. Its start is below; all of it is in the attached file. Read the file before you act on it.${wide ? ` Some lines are longer than the ${READ_LINE_MAX} characters the read tool shows of a line; read those with a shell command.` : ''}]`
+      const safeAttachmentId = typeof file?.attachmentId === 'string' ? file.attachmentId.replace(/[\]\r\n"]/g, '').trim() : ''
+      const note = safeAttachmentId !== ''
+        ? `[A long message: ${text.length} characters. Its start is below; all of it is in the attached file. Call read_own_chat with attachment_id "${safeAttachmentId}" (and offset to paginate) to read the full message before you act on it.]`
+        : `[A long message: ${text.length} characters. Its start is below; all of it is in the attached file. Read the file before you act on it.]`
       return { text: `${note}\n${headOf(text, LONG_HEAD)}…`, files: [file], length: text.length, displayLength: visibleCharCount(text, { markdown: true }) }
     } catch (error) {
       rt.warn('ds-bot: long message not stored as a file: %s', error)

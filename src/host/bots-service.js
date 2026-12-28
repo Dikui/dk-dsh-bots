@@ -14,6 +14,7 @@ import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOO
 import { effectiveGrantIds, pendingLegacyGrantIds } from './grant-records.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
 import { isUnreadableHistoryPartError } from './media.js'
+import { isProtectedLiveFailureSession } from './external-failure-prune.js'
 import { formatExternalAttachmentPreview } from './external-preview.js'
 import { textOf } from './text.js'
 import {
@@ -933,6 +934,10 @@ export function createRtBackend(rt) {
     const archivedAt = Date.now()
     entry.archivedAt = archivedAt
     entry.updatedAt = archivedAt
+    const sids = [...new Set([
+      entry.sessionId,
+      ...(Array.isArray(entry.segments) ? entry.segments.map(seg => seg?.sessionId) : []),
+    ].filter(sid => typeof sid === 'string' && sid !== ''))]
     if (entry.sessionId) {
       rt.externalOwners?.delete?.(entry.sessionId)
       rt.externalPastOwners?.set?.(entry.sessionId, {
@@ -942,12 +947,17 @@ export function createRtBackend(rt) {
         rootWorkId: entry.rootWorkId ?? null,
       })
     }
+    const bot = rt.botOf?.(entry.botId) ?? rt.state?.bots?.[entry.botId]
+    if (bot?.failures && typeof bot.failures === 'object') {
+      for (const sid of sids) {
+        if (!isProtectedLiveFailureSession(rt, entry.botId, sid) && bot.failures[sid] !== undefined) {
+          delete bot.failures[sid]
+        }
+      }
+      if (Object.keys(bot.failures).length === 0) delete bot.failures
+    }
     await rt.save?.()
     if (typeof rt.ctx?.workspaceRegistry?.archiveSession === 'function') {
-      const sids = [...new Set([
-        entry.sessionId,
-        ...(Array.isArray(entry.segments) ? entry.segments.map(seg => seg?.sessionId) : []),
-      ].filter(sid => typeof sid === 'string' && sid !== ''))]
       for (const sid of sids) {
         try {
           await rt.ctx.workspaceRegistry.archiveSession(sid, { stopActivity: true })

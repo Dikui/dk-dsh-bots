@@ -1243,6 +1243,12 @@ export function openCoordinationDb({
     archiveInboxRow: db.prepare(hasInboxArchived
       ? 'UPDATE inbox SET archived = 1, read_at = COALESCE(read_at, ?) WHERE work_id = ? AND seq = ?'
       : 'UPDATE inbox SET read_at = COALESCE(read_at, ?) WHERE work_id = ? AND seq = ?'),
+    archiveWorkInbox: db.prepare(hasInboxArchived
+      ? 'UPDATE inbox SET read_at = COALESCE(read_at, ?), archived = 1 WHERE work_id = ? AND (read_at IS NULL OR archived = 0)'
+      : 'UPDATE inbox SET read_at = COALESCE(read_at, ?) WHERE work_id = ? AND read_at IS NULL'),
+    archiveUnreadWorkInbox: db.prepare(hasInboxArchived
+      ? 'UPDATE inbox SET read_at = ?, archived = 1 WHERE work_id = ? AND read_at IS NULL'
+      : 'UPDATE inbox SET read_at = ? WHERE work_id = ? AND read_at IS NULL'),
     ackInbox: db.prepare('UPDATE inbox SET read_at = COALESCE(read_at, ?) WHERE work_id = ? AND seq <= ?'),
     ackInboxExact: db.prepare('UPDATE inbox SET read_at = COALESCE(read_at, ?) WHERE work_id = ? AND seq = ?'),
     bumpRevision: db.prepare('UPDATE works SET revision = revision + 1, updated_at = ? WHERE work_id = ?'),
@@ -4485,6 +4491,27 @@ export function openCoordinationDb({
         }
       }
 
+      // Archive remaining unread rows on terminal non-foreground works while preserving
+      // `archived = 0` on already-read rows so post-settle `markWorkDeliveredPairs`
+      // callers (`dsh-adapter.js`, `resume.js`) still record consumed pair exchanges.
+      if (work.kind !== 'foreground') {
+        stmt.archiveUnreadWorkInbox.run(ts, workId)
+      }
+
+      if (work.origin_kind === 'external' && work.work_id === work.root_work_id && (outcome === 'failed' || outcome === 'stopped')) {
+        for (const member of stmt.listExternalTreeWorks.all(work.root_work_id)) {
+          if (member.work_id !== workId && !TERMINAL_WORK_STATUSES.has(member.status)) {
+            stopWork(member.work_id, {
+              reason: `External root ${workId} ${outcome}`,
+              cascadeChildren: false,
+              notifyParents: false,
+              ...(deletingBotId !== undefined ? { deletingBotId } : {}),
+            })
+          }
+          stmt.archiveWorkInbox.run(ts, member.work_id)
+        }
+      }
+
       if (work.origin_kind === 'external') {
         syncExternalRootVersionInternal(work.root_work_id ?? work.work_id, ts)
       }
@@ -4955,14 +4982,28 @@ export function openCoordinationDb({
   function hasRuntimeReconcileCandidates() {
     if (hasIdleSweepCandidateStmt === undefined) {
       // Uses indexed status/read_at lookups outside any write transaction; if none of
-      // these 4 predicates match, sweepStarvedWaitingWorks({ includeStrandedIdleChildren: false })
+      // these 5 predicates match, sweepStarvedWaitingWorks({ includeStrandedIdleChildren: false })
       // is provably a no-op and avoids acquiring SQLite's BEGIN IMMEDIATE write lock while idle.
       hasIdleSweepCandidateStmt = db.prepare(`
         SELECT 1 WHERE
           EXISTS (SELECT 1 FROM waits WHERE status = 'open')
           OR EXISTS (SELECT 1 FROM calls WHERE status = 'open')
           OR EXISTS (SELECT 1 FROM works WHERE status IN ('queued', 'waiting'))
-          OR EXISTS (SELECT 1 FROM inbox WHERE read_at IS NULL AND kind <> 'note')
+          OR EXISTS (
+            SELECT 1 FROM inbox i
+            JOIN works w ON w.work_id = i.work_id
+            WHERE i.read_at IS NULL
+              AND i.kind <> 'note'
+              AND w.status NOT IN ('done', 'failed', 'stopped')
+          )
+          OR EXISTS (
+            SELECT 1 FROM works w
+            JOIN works r ON r.work_id = w.root_work_id
+            WHERE w.origin_kind = 'external'
+              AND w.work_id <> w.root_work_id
+              AND w.status NOT IN ('done', 'failed', 'stopped')
+              AND r.status IN ('done', 'failed', 'stopped')
+          )
       `)
     }
     return hasIdleSweepCandidateStmt.get() !== undefined
@@ -5029,6 +5070,23 @@ export function openCoordinationDb({
       const archivedCalls = stmt.archiveOrphanedOpenCalls.run(ts, ts).changes
 
       const results = []
+      const orphanExternalChildren = db.prepare(`
+        SELECT w.* FROM works w
+        JOIN works r ON r.work_id = w.root_work_id
+        WHERE w.origin_kind = 'external'
+          AND w.work_id <> w.root_work_id
+          AND w.status NOT IN ('done', 'failed', 'stopped')
+          AND r.status IN ('done', 'failed', 'stopped')
+        ORDER BY w.created_at ASC, w.work_id ASC
+      `).all()
+      for (const orphan of orphanExternalChildren) {
+        if (!includeStrandedIdleChildren && busySessions !== undefined && orphan.session_id && busySessions.has(orphan.session_id)) continue
+        const current = stmt.getWork.get(orphan.work_id)
+        if (!current || TERMINAL_WORK_STATUSES.has(current.status)) continue
+        const stopped = stopWork(orphan.work_id, { reason: 'external_root_terminal', cascadeChildren: false, notifyParents: false })
+        stmt.archiveWorkInbox.run(ts, orphan.work_id)
+        results.push({ workId: orphan.work_id, action: 'stopped_orphan_external_child', reason, outcome: 'stopped', ...stopped })
+      }
       if (includeStrandedIdleChildren) {
         // Clear any leftover `pendingSessionBind` reservations from a crashed process on boot.
         const stalePendingBinds = db.prepare(`
@@ -5039,6 +5097,12 @@ export function openCoordinationDb({
         for (const row of stalePendingBinds) {
           clearPendingSessionBindMeta(row, ts)
         }
+        // Heal historical unread inbox rows on already-terminal non-foreground works while
+        // preserving `archived = 0` on already-read rows (consumed/delivered semantics).
+        db.prepare(hasInboxArchived
+          ? "UPDATE inbox SET read_at = ?, archived = 1 WHERE read_at IS NULL AND work_id IN (SELECT work_id FROM works WHERE kind <> 'foreground' AND status IN ('done', 'failed', 'stopped'))"
+          : "UPDATE inbox SET read_at = ? WHERE read_at IS NULL AND work_id IN (SELECT work_id FROM works WHERE kind <> 'foreground' AND status IN ('done', 'failed', 'stopped'))"
+        ).run(ts)
       }
 
       // Settle delegated non-group child works that already ran/consumed input (or were

@@ -7,6 +7,7 @@ import { existsSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { HISTORY_SCAN_PAGES, HISTORY_TIMEOUT_MS, isWorkTool, SOURCE_KIND, STEER_CUT } from './constants.js'
 import { secretWaitTargetOf } from './coordination-db.js'
+import { shouldPruneStaleFailureSession } from './external-failure-prune.js'
 import { textOf } from './text.js'
 import { isActiveTask } from './threads.js'
 import { terminalWorkResultText } from './work-result.js'
@@ -1339,8 +1340,8 @@ export function install(rt) {
       // `waiting` with zero open required waits. Every wait-closing path repairs its waiter
       // atomically now, but a database recovered from a crash before those repairs existed
       // (or killed between them) self-heals here instead of deadlocking silently forever.
+      const busySessionIds = new Set()
       try {
-        const busySessionIds = new Set()
         const agents = rt.ctx?.get?.('agents')
         for (const work of coordDb.listWorks({ statuses: ['running', 'waiting', 'idle'], limit: null })) {
           const sid = work.sessionId
@@ -1365,6 +1366,39 @@ export function install(rt) {
         coordDb.sweepStarvedWaitingWorks?.({ busySessionIds, pendingSecretTargetIds })
       } catch (error) {
         rt.warn?.('ds-bot: starved-waiter invariant sweep failed: %s', error?.message ?? error)
+      }
+      try {
+        if (!disposed && !coordDb.isClosed() && rt.readOnly?.() === undefined) {
+          let failuresPruned = false
+          for (const bot of Object.values(rt.state?.bots ?? {})) {
+            if (!bot?.failures || typeof bot.failures !== 'object') continue
+            let latestDoneAt
+            const getLatestDoneAt = () => {
+              if (latestDoneAt !== undefined) return latestDoneAt
+              const works = coordDb.listWorks?.({ botId: bot.id, statuses: ['done'], limit: 50 }) ?? []
+              latestDoneAt = Math.max(0, ...works.map(w => Number(w.finishedAt ?? w.updatedAt ?? 0) || 0))
+              return latestDoneAt
+            }
+            let botPruned = false
+            for (const [sid, failRec] of Object.entries(bot.failures)) {
+              if (!shouldPruneStaleFailureSession(rt, bot.id, sid, failRec, {
+                busySessionIds,
+                coordDb,
+                requireRecoveryForFailed: true,
+                getLatestDoneAt,
+              })) {
+                continue
+              }
+              delete bot.failures[sid]
+              botPruned = true
+              failuresPruned = true
+            }
+            if (botPruned && Object.keys(bot.failures).length === 0) delete bot.failures
+          }
+          if (failuresPruned) await rt.save?.().catch(() => {})
+        }
+      } catch (error) {
+        rt.warn?.('ds-bot: pruning stale external failures on startup failed: %s', error?.message ?? error)
       }
       await rt.kickScheduler?.()
     })().finally(() => {
