@@ -46,14 +46,16 @@ test('Bots reject unsafe-only defaults and keep review mutually exclusive', asyn
   const presets = rt.ctx.get('permissionPresets')
   presets.catalog = () => ({ defaultPreset: 'danger-full-access', options: [{ value: 'danger-full-access' }, { value: 'auto' }, { value: 'read-only' }] })
   assert.equal(rt.permissionCatalog().defaultPreset, 'read-only')
-  assert.deepEqual(rt.permissionCatalog().options.map(option => option.value), ['danger-full-access', 'read-only', 'review'])
+  assert.deepEqual(rt.permissionCatalog().options.map(option => option.value), ['read-only', 'review'])
   await rt.setPermission(bot, 'review')
   assert.equal(bot.permission, 'review')
   assert.equal(policies.get('b'), 'ask')
   assert.equal(modes.get('b'), 'workspace-write')
-  await rt.setPermission(bot, 'danger-full-access')
-  assert.equal(policies.get('b'), 'never')
-  assert.equal(modes.get('b'), 'danger-full-access')
+  await assert.rejects(rt.setPermission(bot, 'danger-full-access'), /not available for Bots/)
+  assert.equal(bot.permission, 'review')
+  await rt.setPermission(bot, 'workspace-write')
+  assert.equal(policies.get('b'), 'ask')
+  assert.equal(modes.get('b'), 'workspace-write')
   await rt.setPermission(bot, 'review')
   await rt.setPermission(bot, 'read-only')
   assert.equal(policies.get('b'), 'ask')
@@ -67,10 +69,11 @@ test('groups inherit member review unless they select a shared mode', async () =
   assert.equal(policies.get('g'), 'ask')
   assert.equal(modes.get('g'), 'workspace-write')
   assert.deepEqual(cancelled, [{ botId: 'b' }, { botId: 'b', roomId: 'r' }])
-  await rt.setRoomPermission(room, 'danger-full-access')
-  assert.equal(policies.get('g'), 'never')
+  await assert.rejects(rt.setRoomPermission(room, 'danger-full-access'), /not available for Bots/)
+  await rt.setRoomPermission(room, 'workspace-write')
+  assert.equal(modes.get('g'), 'workspace-write')
   await rt.setPermission(bot, 'read-only')
-  assert.equal(modes.get('g'), 'danger-full-access')
+  assert.equal(modes.get('g'), 'workspace-write')
   await rt.setRoomPermission(room, 'review')
   await rt.applyPermission(bot, 'fresh-group', room)
   assert.equal(policies.get('fresh-group'), 'ask')
@@ -150,6 +153,9 @@ test('a fresh part gets the committed preset even before it replaces the current
 
 test('children keep inherited policies and read-only boundaries while review caps full access', async () => {
   const { rt, bot, policies, modes } = setup()
+  // A legacy full-access Bot keeps its saved permission until changed.
+  await rt.applyPermission(bot, 'legacy-check')
+  assert.equal(modes.get('legacy-check'), 'danger-full-access')
   await rt.setPermission(bot, 'review')
   for (const mode of ['read-only', 'danger-full-access']) {
     const child = await rt.resolveAgent(mode)
@@ -160,7 +166,7 @@ test('children keep inherited policies and read-only boundaries while review cap
     assert.equal(policies.has(child.id), false, 'an inherited approval policy is never replaced')
     assert.equal(modes.get(child.id), mode === 'read-only' ? mode : 'workspace-write')
   }
-  await rt.setPermission(bot, 'danger-full-access')
+  await rt.setPermission(bot, 'workspace-write')
   const child = await rt.resolveAgent('read-only')
   await rt.applyReviewPolicy(child)
   assert.equal(policies.has(child.id), false)
@@ -191,14 +197,14 @@ test('a late resolution cannot stop a resumed CLI or apply an older mode', async
   let release
   rt.resolveAgent = async id => { if (!release) await new Promise(done => { release = done }); return resolve(id) }
   const first = rt.setPermission(bot, 'review')
-  await rt.setPermission(bot, 'danger-full-access')
+  await rt.setPermission(bot, 'read-only')
   closed.length = 0
   release()
   await first
   assert.deepEqual(closed, [], 'the superseded request leaves the newly resumed CLI alone')
-  assert.equal(bot.permission, 'danger-full-access')
-  assert.equal(modes.get('b'), 'danger-full-access')
-  assert.equal(policies.get('b'), 'never')
+  assert.equal(bot.permission, 'read-only')
+  assert.equal(modes.get('b'), 'read-only')
+  assert.equal(policies.get('b'), 'ask')
 })
 
 test('a request superseded while its CLI closes cannot apply the old preset', async () => {
@@ -211,11 +217,11 @@ test('a request superseded while its CLI closes cannot apply the old preset', as
   rt.closeLocalAgentSession = async () => { if (++calls === 1) { started(); await holding } }
   const first = rt.setPermission(bot, 'review')
   await reached
-  await rt.setPermission(bot, 'danger-full-access')
+  await rt.setPermission(bot, 'read-only')
   release()
   await first
-  assert.equal(modes.get('b'), 'danger-full-access')
-  assert.equal(policies.get('b'), 'never')
+  assert.equal(modes.get('b'), 'read-only')
+  assert.equal(policies.get('b'), 'ask')
 })
 
 for (const stage of ['resolve', 'close']) for (const next of [null, 'read-only']) {
@@ -311,7 +317,7 @@ test('mode changes reopen affected CLI sessions, ordinary turn setup keeps them'
   closed.length = 0
   await rt.applyPermission(bot, 'b')
   assert.deepEqual(closed, [])
-  await rt.setRoomPermission(room, 'danger-full-access')
+  await rt.setRoomPermission(room, 'read-only')
   assert.deepEqual(closed, ['g'])
   closed.length = 0
   await rt.setPermission(bot, 'workspace-write')

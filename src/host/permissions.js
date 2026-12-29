@@ -28,12 +28,18 @@ export function install(rt) {
     throw new Error('Bots require a workspace-write or read-only permission preset with approval enabled.')
   }
 
+  function isFullAccessPreset(service, value) {
+    if (value === 'danger-full-access') return true
+    if (value === SESSION_ONLY || value === 'review') return false
+    try { return service?.resolve?.(value)?.sandbox === 'danger-full-access' } catch { return false }
+  }
+
   function permissionCatalog() {
     const service = presets()
     if (service === undefined) return undefined
     const { options } = service.catalog()
     const defaultPreset = botDefault()
-    const choices = options.filter(option => option.value !== SESSION_ONLY && option.value !== 'review')
+    const choices = options.filter(option => option.value !== SESSION_ONLY && option.value !== 'review' && !isFullAccessPreset(service, option.value))
     if (reviewAvailable()) choices.push({ value: 'review', name: 'Review for me', description: 'Workspace sandbox with model review; uncertain decisions come back to you.' })
     return { options: choices, defaultPreset }
   }
@@ -83,7 +89,12 @@ export function install(rt) {
     if (wanted === SESSION_ONLY) throw new Error(`Auto review applies to one Session only and cannot be ${whose} permission`)
     if (wanted === 'review') {
       if (!reviewAvailable()) throw new Error('Approval review is unavailable in this DeepSeek Harness')
-    } else service.resolve(wanted)
+    } else {
+      const spec = service.resolve(wanted)
+      if (wanted === 'danger-full-access' || spec?.sandbox === 'danger-full-access') {
+        throw new Error(`Full access (danger-full-access) is not available for Bots and cannot be ${whose} permission`)
+      }
+    }
     return wanted
   }
 

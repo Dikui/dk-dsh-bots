@@ -2986,7 +2986,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'ask_user',
-    description: 'Show the user a short multiple-choice question card in the chat (in your own chat, the user can also type their own answer). Group cards accept listed choices only; do not set allowCustom in a group. Calling it ends your turn; the chosen answer arrives later as the user\'s next message.',
+    description: 'Show the user a short multiple-choice question card in the chat (in your own chat, the user can also type their own answer). Use only when genuinely blocked on a user decision, approval, or missing intent — not for reversible details inside your authorized scope or optional post-completion follow-ups. Group cards accept listed choices only; do not set allowCustom in a group. Calling it ends your turn; the chosen answer arrives later as the user\'s next message.',
     parameters: {
       question: { type: 'string', required: true, description: 'One short question' },
       options: {

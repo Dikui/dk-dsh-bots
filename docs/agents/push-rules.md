@@ -79,4 +79,8 @@ test/delegation-topology.test.js claimToken:[[:space:]]*claim\.claimToken
 packages/dk-dsh-edge-gateway/src/oauth.js (poll_secret:[[:space:]]*pollSecret|csrfToken[[:space:]]*=[[:space:]]*randomBytes\(16\)|csrfToken:[[:space:]]*cookieCsrf|pollSecret[[:space:]]*=[[:space:]]*randomBytes\(24\)|access_token:[[:space:]]*result\.accessToken)
 packages/dk-dsh-edge-gateway/src/store.js accessToken:[[:space:]]*issued\.raw
 packages/dk-dsh-edge-gateway/test/edge-oauth.test.js csrf_token:[[:space:]]*authGet\.csrf
+
+# Bot 自主续跑、审批脱敏与私有 Worker 闭环：内部协调锁字段与单测脱敏占位串（非真实密钥）
+src/host/turns.js claimToken:[[:space:]]*info\.coordClaimToken
+test/autonomy-closed-loop.test.js ((expectedClaimToken|claimToken):[[:space:]]*(claimed|reclaimed)\.claimToken|vaultSecret[[:space:]]*=[[:space:]]*'sk[-]ctx-secret-999'|API_KEY[=]unregistered-secret-value-12345)
 ```

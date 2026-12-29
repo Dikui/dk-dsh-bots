@@ -174,7 +174,7 @@ export function secretWaitTargetOf(request) {
   return undefined
 }
 export const INBOX_KINDS = Object.freeze(['request', 'revise', 'ask', 'answer', 'result', 'note'])
-export const WAIT_KINDS = Object.freeze(['call', 'ask', 'approval', 'user_question', 'secret'])
+export const WAIT_KINDS = Object.freeze(['call', 'ask', 'approval', 'user_question', 'secret', 'worker'])
 export const WAIT_STATUSES = Object.freeze(['open', 'resolved', 'cancelled'])
 export const PRIORITIES = Object.freeze(['foreground', 'interactive', 'background'])
 export const PRIORITY_RANK = Object.freeze({ foreground: 0, interactive: 1, background: 2 })
@@ -518,7 +518,7 @@ CREATE INDEX IF NOT EXISTS idx_inbox_unread
 CREATE TABLE IF NOT EXISTS waits (
   wait_id TEXT PRIMARY KEY,
   work_id TEXT NOT NULL REFERENCES works(work_id),
-  kind TEXT NOT NULL CHECK (kind IN ('call', 'ask', 'approval', 'user_question', 'secret')),
+  kind TEXT NOT NULL CHECK (kind IN ('call', 'ask', 'approval', 'user_question', 'secret', 'worker')),
   target_id TEXT NOT NULL,
   target_work_id TEXT REFERENCES works(work_id),
   required INTEGER NOT NULL DEFAULT 1 CHECK (required IN (0, 1)),
@@ -987,6 +987,45 @@ export function openCoordinationDb({
                     AND w.status IN ('done', 'failed', 'stopped')
                     AND inbox.seq > COALESCE(w.last_consumed_seq, 0)
                 )
+            `)
+          })
+        }
+        // Additive CHECK widening for already-initialized v5 databases so durable `worker`
+        // waits can be stored without bumping SCHEMA_VERSION.
+        const waitsDef = conn.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'waits'").get()?.sql ?? ''
+        if (waitsDef !== '' && !waitsDef.includes("'worker'")) {
+          schemaTransaction(() => {
+            conn.exec(`
+              CREATE TABLE waits_v5_worker (
+                wait_id TEXT PRIMARY KEY,
+                work_id TEXT NOT NULL REFERENCES works(work_id),
+                kind TEXT NOT NULL CHECK (kind IN ('call', 'ask', 'approval', 'user_question', 'secret', 'worker')),
+                target_id TEXT NOT NULL,
+                target_work_id TEXT REFERENCES works(work_id),
+                required INTEGER NOT NULL DEFAULT 1 CHECK (required IN (0, 1)),
+                status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'cancelled')),
+                resolution_json TEXT,
+                meta_json TEXT,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                resolved_at INTEGER
+              );
+              INSERT INTO waits_v5_worker (
+                wait_id, work_id, kind, target_id, target_work_id, required, status,
+                resolution_json, meta_json, created_at, updated_at, resolved_at
+              )
+              SELECT
+                wait_id, work_id, kind, target_id, target_work_id, required, status,
+                resolution_json, meta_json, created_at, updated_at, resolved_at
+              FROM waits;
+              DROP TABLE waits;
+              ALTER TABLE waits_v5_worker RENAME TO waits;
+              CREATE UNIQUE INDEX IF NOT EXISTS idx_waits_open_unique
+                ON waits (work_id, kind, target_id)
+                WHERE status = 'open';
+              CREATE INDEX IF NOT EXISTS idx_waits_work_status ON waits (work_id, status);
+              CREATE INDEX IF NOT EXISTS idx_waits_target ON waits (kind, target_id, status);
+              CREATE INDEX IF NOT EXISTS idx_waits_target_work ON waits (target_work_id, status) WHERE target_work_id IS NOT NULL;
             `)
           })
         }
@@ -1566,7 +1605,7 @@ export function openCoordinationDb({
       || childApprovals.length > 0
     ) return 'waiting_approval'
     const nonTerminalChildren = treeWorks.filter(w => w.work_id !== root.work_id && !TERMINAL_WORK_STATUSES.has(w.status))
-    if (nonTerminalChildren.length > 0 || rootWaits.some(w => w.status === 'open' && (w.kind === 'call' || w.kind === 'ask'))) {
+    if (nonTerminalChildren.length > 0 || rootWaits.some(w => w.status === 'open' && (w.kind === 'call' || w.kind === 'ask' || w.kind === 'worker'))) {
       return 'delegating'
     }
     if (root.status === 'running' || hasRunningJobs || hasActiveSubagents) return 'running'
@@ -3081,6 +3120,7 @@ export function openCoordinationDb({
               consumesInbox: (work.claimed_inbox_seq ?? 0) > 0,
             },
       }
+      delete nextMeta.pendingRetry
       db.prepare(`
         UPDATE works
         SET delivery_attempt = ?,
@@ -3096,6 +3136,71 @@ export function openCoordinationDb({
         attempt,
         work: mapWork(stmt.getWork.get(workId)),
       }
+    })
+  }
+
+  function setPendingRetry({
+    workId,
+    claimToken,
+    expectedDeliveryKey,
+    nextDeliveryKey,
+    note,
+    text,
+  }) {
+    nonEmptyString(workId, 'workId')
+    nonEmptyString(expectedDeliveryKey, 'expectedDeliveryKey')
+    nonEmptyString(nextDeliveryKey, 'nextDeliveryKey')
+    return transaction(() => {
+      const work = stmt.getWork.get(workId)
+      if (!work || work.status !== 'running') return { updated: false }
+      if (typeof claimToken === 'string' && claimToken !== '' && work.claim_token !== claimToken) {
+        return { updated: false }
+      }
+      if (work.active_delivery_key !== expectedDeliveryKey) return { updated: false }
+      const meta = fromJson(work.meta_json) ?? {}
+      const nextMeta = {
+        ...meta,
+        pendingRetry: {
+          fromDeliveryKey: expectedDeliveryKey,
+          nextDeliveryKey,
+          ...(typeof claimToken === 'string' && claimToken !== '' ? { claimToken } : {}),
+          ...(typeof note === 'string' && note !== '' ? { note } : {}),
+          ...(typeof text === 'string' && text !== '' ? { text } : {}),
+        },
+      }
+      db.prepare('UPDATE works SET meta_json = ?, updated_at = ? WHERE work_id = ?')
+        .run(toJson(nextMeta), now(), workId)
+      return { updated: true, work: mapWork(stmt.getWork.get(workId)) }
+    })
+  }
+
+  function clearPendingRetry({
+    workId,
+    claimToken,
+    expectedDeliveryKey,
+    nextDeliveryKey,
+  }) {
+    nonEmptyString(workId, 'workId')
+    return transaction(() => {
+      const work = stmt.getWork.get(workId)
+      if (!work) return { cleared: false }
+      const meta = fromJson(work.meta_json) ?? {}
+      const pending = meta.pendingRetry
+      if (!pending || typeof pending !== 'object') return { cleared: false }
+      if (typeof claimToken === 'string' && claimToken !== '' && pending.claimToken && pending.claimToken !== claimToken) {
+        return { cleared: false }
+      }
+      if (typeof expectedDeliveryKey === 'string' && expectedDeliveryKey !== '' && pending.fromDeliveryKey !== expectedDeliveryKey) {
+        return { cleared: false }
+      }
+      if (typeof nextDeliveryKey === 'string' && nextDeliveryKey !== '' && pending.nextDeliveryKey !== nextDeliveryKey) {
+        return { cleared: false }
+      }
+      const nextMeta = { ...meta }
+      delete nextMeta.pendingRetry
+      db.prepare('UPDATE works SET meta_json = ?, updated_at = ? WHERE work_id = ?')
+        .run(Object.keys(nextMeta).length > 0 ? toJson(nextMeta) : null, now(), workId)
+      return { cleared: true, work: mapWork(stmt.getWork.get(workId)) }
     })
   }
 
@@ -3513,6 +3618,46 @@ export function openCoordinationDb({
       }
 
       if (status === 'completed') {
+        const workMeta = fromJson(work.meta_json) ?? {}
+        const pendingRetry = workMeta.pendingRetry
+        if (pendingRetry && typeof pendingRetry === 'object'
+          && pendingRetry.fromDeliveryKey === work.active_delivery_key
+          && (!pendingRetry.claimToken || pendingRetry.claimToken === work.claim_token)) {
+          const ackBound = consumeDelivered()
+          const nextMeta = { ...workMeta }
+          delete nextMeta.pendingRetry
+          db.prepare(`
+            UPDATE works
+            SET last_consumed_seq = MAX(last_consumed_seq, ?),
+                status = 'queued',
+                claim_token = NULL,
+                claim_owner = NULL,
+                claimed_at = NULL,
+                active_delivery_key = NULL,
+                active_turn = NULL,
+                meta_json = ?,
+                updated_at = ?
+            WHERE work_id = ?
+          `).run(ackBound, Object.keys(nextMeta).length > 0 ? toJson(nextMeta) : null, ts, workId)
+          receiveMessage({
+            workId,
+            kind: 'answer',
+            dedupKey: `retry-recovery:${pendingRetry.nextDeliveryKey}`,
+            dshIdempotencyKey: pendingRetry.nextDeliveryKey,
+            bodyPreview: typeof pendingRetry.text === 'string' && pendingRetry.text !== ''
+              ? pendingRetry.text
+              : 'Your last reply stopped with unfinished work. Continue with the necessary tool calls and finish the task.',
+            payload: {
+              role: 'retry',
+              note: typeof pendingRetry.note === 'string' && pendingRetry.note !== '' ? pendingRetry.note : 'unfinished work remains',
+              retried: true,
+            },
+            wake: false,
+          })
+          const refreshed = stmt.getWork.get(workId)
+          enqueueReadyInternal(refreshed, refreshed.kind === 'foreground' ? 'foreground' : 'interactive', 'retry_recovery', ts)
+          return { action: 'requeue', reason: 'retry_recovery', work: mapWork(stmt.getWork.get(workId)) }
+        }
         const ackBound = consumeDelivered()
         db.prepare(`
           UPDATE works
@@ -6794,6 +6939,8 @@ export function openCoordinationDb({
     claimDirectContinuation,
     beginDeliveryAttempt,
     rotateDeliveryKey,
+    setPendingRetry,
+    clearPendingRetry,
     markDelivered,
     ackInbox,
     ackInboxSeq,

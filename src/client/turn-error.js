@@ -27,7 +27,7 @@ const KEY_CODES = new Set(['MISSING_CREDENTIAL', 'INVALID_CREDENTIAL', 'AUTH'])
 // Until the credentials change the host keeps these on the Bot, and a retry would fail
 // the same way, so Retry waits for the fix.
 const CREDENTIAL_CODES = new Set([...KEY_CODES, ...SIGNED_OUT])
-const PAUSED_CODES = new Set(['TURN_PAUSED_LOOP', 'TURN_PAUSED_SWITCH_LIMIT'])
+const PAUSED_CODES = new Set(['TURN_PAUSED_LOOP', 'TURN_PAUSED_SWITCH_LIMIT', 'TURN_PAUSED_INCOMPLETE'])
 const INPUT_CONTENT_BLOCKED = 'INPUT_CONTENT_BLOCKED'
 const REQUEST_TOO_LARGE = 'REQUEST_TOO_LARGE'
 const TOOL_HISTORY_INVALID = 'TOOL_HISTORY_INVALID'
@@ -96,6 +96,7 @@ export function failureText(code, { name, provider, status }) {
     case 'MODEL_SWITCH_COMPACTION_FAILED': return t("The conversation could not be compacted for this model. Try again or choose another model.")
     case 'TURN_PAUSED_LOOP': return t('{name} paused because tool calls kept failing or repeating. Reply with guidance or click Continue.', { name })
     case 'TURN_PAUSED_SWITCH_LIMIT': return t('{name} paused after switching conversation parts several times without stopping. Reply with guidance or click Continue.', { name })
+    case 'TURN_PAUSED_INCOMPLETE': return t('{name} stopped after reaching the automatic continuation limit with unfinished work remaining. Check the unverified items, reply with guidance, or click Continue.', { name })
     default: return knownFailure(code) ?? t('This turn failed.')
   }
 }

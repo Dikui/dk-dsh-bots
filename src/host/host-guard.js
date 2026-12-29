@@ -4793,6 +4793,8 @@ export function install(rt) {
   const callerOf = async (exec) => {
     const own = rt.selfOf(exec.agent?.id) ?? rt.selfOf(exec.agent?.session?.id)
     if (own !== undefined) return own
+    const workerOwner = rt.workerOf?.(exec.agent?.session?.id ?? exec.agent?.id)?.botId
+    if (typeof workerOwner === 'string' && workerOwner !== '') return workerOwner
     let parent = exec.agent?.session?.header?.parentSession
     const seen = new Set()
     while (parent !== undefined && !seen.has(parent)) {

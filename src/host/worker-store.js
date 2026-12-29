@@ -63,7 +63,8 @@ function createIntent(input) {
   // A generated worktree path differs on every attempt, so when the caller's
   // raw requested cwd is present it (with isolate) stands in for `cwd`.
   const location = requestedCwd !== '' ? requestedCwd : nonEmpty(input.cwd, 'cwd')
-  return { title, prompt, mode, model, itemId, isolate, location, requestId: optionalRequestId(input.requestId) }
+  const originWorkId = optionalText(input.originWorkId, 'originWorkId')
+  return { title, prompt, mode, model, itemId, isolate, location, originWorkId, requestId: optionalRequestId(input.requestId) }
 }
 
 function digestPayload(payload) {
@@ -72,7 +73,7 @@ function digestPayload(payload) {
 
 function createSignature(intent) {
   return digestPayload({
-    v: 2,
+    v: 3,
     title: intent.title,
     prompt: intent.prompt,
     mode: intent.mode,
@@ -80,6 +81,7 @@ function createSignature(intent) {
     itemId: intent.itemId,
     isolate: intent.isolate,
     location: intent.location,
+    originWorkId: intent.originWorkId,
   })
 }
 
@@ -166,6 +168,8 @@ CREATE TABLE IF NOT EXISTS runs (
   prompt TEXT NOT NULL,
   result TEXT,
   status TEXT NOT NULL,
+  origin_work_id TEXT,
+  wait_ready INTEGER NOT NULL DEFAULT 1,
   delivered_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -220,6 +224,9 @@ export function createWorkerStore(path) {
     try { db.exec('PRAGMA journal_mode = WAL') } catch { /* in-memory databases stay in memory mode */ }
     db.exec('PRAGMA synchronous = FULL')
     db.exec(SCHEMA)
+    const runsColumns = new Set(db.prepare('PRAGMA table_info(runs)').all().map(col => col.name))
+    if (!runsColumns.has('origin_work_id')) db.exec('ALTER TABLE runs ADD COLUMN origin_work_id TEXT')
+    if (!runsColumns.has('wait_ready')) db.exec('ALTER TABLE runs ADD COLUMN wait_ready INTEGER NOT NULL DEFAULT 1')
     if (version === 0) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
   } catch (error) {
     try { db?.close() } catch { /* ignore cleanup failure */ }
@@ -395,17 +402,21 @@ export function createWorkerStore(path) {
     ensureOpen()
     nonEmpty(botId, 'botId')
     const rows = all(
-      `SELECT r.id AS run_id, r.worker_id AS worker_id
+      `SELECT r.id AS run_id, r.worker_id AS worker_id, r.origin_work_id AS origin_work_id
        FROM runs r JOIN workers w ON w.id = r.worker_id
        WHERE r.bot_id = ? AND w.deleted_at IS NULL
-         AND r.status IN ('completed', 'failed') AND r.delivered_at IS NULL
+         AND r.delivered_at IS NULL
+         AND (
+           r.status IN ('completed', 'failed')
+           OR (r.origin_work_id IS NOT NULL AND r.status IN ('cancelled', 'interrupted'))
+         )
        ORDER BY r.updated_at ASC, r.seq ASC`,
       botId,
     )
     return rows.map(row => {
       const worker = readWorker(row.worker_id)
       const runRowData = readRun(row.run_id)
-      return { worker: workerRow(worker), run: runRow(runRowData) }
+      return { worker: workerRow(worker), run: runRow(runRowData), originWorkId: row.origin_work_id ?? null }
     })
   }
 
@@ -420,15 +431,118 @@ export function createWorkerStore(path) {
         runId, botId,
       )
       if (!row) throw notFound('run not found')
-      if (!OUTBOX_STATUSES.has(row.status)) throw conflict(`run in status ${row.status} has no deliverable result`)
-      if (row.status === 'completed' || row.status === 'failed') {
-        if (row.delivered_at == null) {
-          run('UPDATE runs SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL', Date.now(), runId)
-        }
+      const deliverable = OUTBOX_STATUSES.has(row.status)
+        || (row.origin_work_id != null && (row.status === 'cancelled' || row.status === 'interrupted'))
+      if (!deliverable) throw conflict(`run in status ${row.status} has no deliverable result`)
+      if (row.delivered_at == null) {
+        run('UPDATE runs SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL', Date.now(), runId)
       }
       const worker = readWorker(row.worker_id)
       const storedRun = readRun(runId)
       return { worker: workerRow(worker), run: runRow(storedRun) }
+    })
+  }
+
+  function hasRunId(runId) {
+    ensureOpen()
+    if (typeof runId !== 'string' || runId === '') return false
+    return Boolean(get('SELECT 1 AS present FROM runs WHERE id = ? LIMIT 1', runId))
+  }
+
+  function markWaitReady(botId, runId) {
+    ensureOpen()
+    nonEmpty(botId, 'botId')
+    nonEmpty(runId, 'runId')
+    return transact(() => {
+      const changed = run('UPDATE runs SET wait_ready = 1 WHERE id = ? AND bot_id = ?', runId, botId)
+      return Number(changed.changes) > 0
+    })
+  }
+
+  function originWorkOfRun(botId, runId) {
+    ensureOpen()
+    nonEmpty(botId, 'botId')
+    nonEmpty(runId, 'runId')
+    const row = get('SELECT origin_work_id, wait_ready FROM runs WHERE id = ? AND bot_id = ?', runId, botId)
+    if (!row) return null
+    return { originWorkId: row.origin_work_id ?? null, waitReady: Boolean(row.wait_ready) }
+  }
+
+  function queuedRunsOfWorker(botId, workerId) {
+    ensureOpen()
+    nonEmpty(botId, 'botId')
+    nonEmpty(workerId, 'workerId')
+    return all(
+      "SELECT id AS run_id, origin_work_id AS origin_work_id, wait_ready AS wait_ready FROM runs WHERE bot_id = ? AND worker_id = ? AND status = 'queued' ORDER BY seq ASC",
+      botId, workerId,
+    ).map(row => ({ runId: row.run_id, originWorkId: row.origin_work_id ?? null, waitReady: Boolean(row.wait_ready) }))
+  }
+
+  function boundRunsOfWorker(botId, workerId) {
+    ensureOpen()
+    nonEmpty(botId, 'botId')
+    nonEmpty(workerId, 'workerId')
+    return all(
+      'SELECT id AS run_id, origin_work_id AS origin_work_id, status, delivered_at FROM runs WHERE bot_id = ? AND worker_id = ? AND origin_work_id IS NOT NULL ORDER BY seq ASC',
+      botId, workerId,
+    ).map(row => ({ runId: row.run_id, originWorkId: row.origin_work_id, status: row.status, delivered: row.delivered_at != null }))
+  }
+
+  function nonDeliveredBoundRuns() {
+    ensureOpen()
+    return all(
+      `SELECT r.id AS run_id, r.bot_id AS bot_id, r.worker_id AS worker_id, w.item_id AS item_id,
+              r.origin_work_id AS origin_work_id, r.status AS status, r.wait_ready AS wait_ready
+       FROM runs r JOIN workers w ON w.id = r.worker_id
+       WHERE w.deleted_at IS NULL AND r.origin_work_id IS NOT NULL AND r.delivered_at IS NULL
+       ORDER BY r.seq ASC`,
+    ).map(row => ({
+      runId: row.run_id,
+      botId: row.bot_id,
+      workerId: row.worker_id,
+      itemId: row.item_id,
+      originWorkId: row.origin_work_id,
+      status: row.status,
+      waitReady: Boolean(row.wait_ready),
+    }))
+  }
+
+  function cancelRunsForOriginWork(botId, workId, { runId } = {}) {
+    ensureOpen()
+    nonEmpty(botId, 'botId')
+    nonEmpty(workId, 'workId')
+    const targetRunId = runId === undefined ? null : nonEmpty(runId, 'runId')
+    return transact(() => {
+      const now = Date.now()
+      const queuedRows = targetRunId !== null
+        ? all("SELECT id, worker_id FROM runs WHERE bot_id = ? AND origin_work_id = ? AND id = ? AND status = 'queued'", botId, workId, targetRunId)
+        : all("SELECT id, worker_id FROM runs WHERE bot_id = ? AND origin_work_id = ? AND status = 'queued'", botId, workId)
+      const affectedWorkers = new Set()
+      const cancelledQueuedRunIds = []
+      for (const row of queuedRows) {
+        run("UPDATE runs SET status = 'cancelled', result = NULL, wait_ready = 1, updated_at = ? WHERE id = ? AND status = 'queued'", now, row.id)
+        cancelledQueuedRunIds.push(row.id)
+        affectedWorkers.add(row.worker_id)
+      }
+      for (const workerId of affectedWorkers) {
+        const updated = refreshWorker(workerId, now)
+        if (updated) refreshItem(updated.item_id, now)
+      }
+      const runningRows = targetRunId !== null
+        ? all(
+            `SELECT r.id AS run_id, r.worker_id AS worker_id FROM runs r JOIN workers w ON w.id = r.worker_id
+             WHERE r.bot_id = ? AND r.origin_work_id = ? AND r.id = ? AND r.status = 'running' AND w.deleted_at IS NULL`,
+            botId, workId, targetRunId,
+          )
+        : all(
+            `SELECT r.id AS run_id, r.worker_id AS worker_id FROM runs r JOIN workers w ON w.id = r.worker_id
+             WHERE r.bot_id = ? AND r.origin_work_id = ? AND r.status = 'running' AND w.deleted_at IS NULL`,
+            botId, workId,
+          )
+      return {
+        cancelledQueuedRunIds,
+        runningMatches: runningRows.map(row => ({ workerId: row.worker_id, runId: row.run_id })),
+      }
     })
   }
 
@@ -469,7 +583,7 @@ export function createWorkerStore(path) {
   function commandCreate(botId, input) {
     const intent = createIntent(input)
     const cwd = nonEmpty(input.cwd, 'cwd')
-    const { title, prompt, mode, model, itemId: requestedItemId, requestId } = intent
+    const { title, prompt, mode, model, itemId: requestedItemId, originWorkId, requestId } = intent
     const signature = createSignature(intent)
 
     return transact(() => {
@@ -505,11 +619,12 @@ export function createWorkerStore(path) {
         workerId, botId, item.id, title, cwd, mode, model, now, now,
       )
       const runId = `run_${randomUUID()}`
+      const waitReady = originWorkId === null ? 1 : 0
       run(
         `INSERT INTO runs
-         (id, bot_id, worker_id, prompt, result, status, delivered_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, NULL, 'queued', NULL, ?, ?)`,
-        runId, botId, workerId, prompt, now, now,
+         (id, bot_id, worker_id, prompt, result, status, origin_work_id, wait_ready, delivered_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, NULL, 'queued', ?, ?, NULL, ?, ?)`,
+        runId, botId, workerId, prompt, originWorkId, waitReady, now, now,
       )
       const freshItem = refreshItem(item.id, now)
       if (requestId) rememberRequest(botId, 'create', requestId, signature, workerId, item.id, runId, now)
@@ -524,8 +639,9 @@ export function createWorkerStore(path) {
   function commandSend(botId, input) {
     const workerId = nonEmpty(input.workerId, 'workerId')
     const prompt = nonEmpty(input.prompt, 'prompt')
+    const originWorkId = optionalText(input.originWorkId, 'originWorkId')
     const requestId = optionalRequestId(input.requestId)
-    const signature = digestPayload({ v: 2, action: 'send', workerId, prompt })
+    const signature = digestPayload({ v: 3, action: 'send', workerId, prompt, originWorkId })
 
     return transact(() => {
       if (requestId) {
@@ -546,11 +662,12 @@ export function createWorkerStore(path) {
       if (worker.status === 'stopped') throw conflict('worker is stopped')
       const now = Date.now()
       const runId = `run_${randomUUID()}`
+      const waitReady = originWorkId === null ? 1 : 0
       run(
         `INSERT INTO runs
-         (id, bot_id, worker_id, prompt, result, status, delivered_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, NULL, 'queued', NULL, ?, ?)`,
-        runId, botId, workerId, prompt, now, now,
+         (id, bot_id, worker_id, prompt, result, status, origin_work_id, wait_ready, delivered_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, NULL, 'queued', ?, ?, NULL, ?, ?)`,
+        runId, botId, workerId, prompt, originWorkId, waitReady, now, now,
       )
       refreshWorker(workerId, now)
       const freshItem = refreshItem(worker.item_id, now)
@@ -715,6 +832,7 @@ export function createWorkerStore(path) {
          JOIN workers w ON w.id = r.worker_id
          JOIN items i ON i.id = w.item_id
          WHERE r.bot_id = ? AND r.status = 'queued'
+           AND COALESCE(r.wait_ready, 1) = 1
            AND w.bot_id = ? AND i.bot_id = ?
            AND w.deleted_at IS NULL
            AND w.status NOT IN ('paused', 'stopped')
@@ -829,5 +947,12 @@ export function createWorkerStore(path) {
     workerOf,
     pendingResults,
     markDelivered,
+    hasRunId,
+    markWaitReady,
+    originWorkOfRun,
+    queuedRunsOfWorker,
+    boundRunsOfWorker,
+    nonDeliveredBoundRuns,
+    cancelRunsForOriginWork,
   }
 }

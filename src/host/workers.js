@@ -19,6 +19,18 @@ function isLoopbackOrigin(origin) {
   }
 }
 
+const pickFields = (source, keys) => {
+  const out = {}
+  if (source && typeof source === 'object') {
+    for (const key of keys) {
+      if (Object.hasOwn(source, key)) out[key] = source[key]
+    }
+  }
+  return out
+}
+const ROUTE_COMMAND_FIELDS = ['action', 'workerId', 'itemId', 'title', 'prompt', 'mode', 'cwd', 'isolate', 'model', 'limit', 'requestId', 'runId', 'excerpt']
+const TOOL_COMMAND_FIELDS = ['action', 'workerId', 'itemId', 'title', 'prompt', 'mode', 'cwd', 'isolate', 'requestId']
+
 export function workerRoutes(runtime) {
   function local({ remote, meta, body }) {
     if (remote === true || meta?.localDesktop !== true) throw refused()
@@ -29,7 +41,7 @@ export function workerRoutes(runtime) {
     workerSnapshot: { handler: request => runtime.snapshot(local(request)) },
     workerCommand: { async handler(request) {
       const id = local(request)
-      await runtime.command(id, request.body)
+      await runtime.command(id, pickFields(request.body, ROUTE_COMMAND_FIELDS))
       return runtime.snapshot(id)
     } },
   }
@@ -38,7 +50,7 @@ export function workerRoutes(runtime) {
 export function privateWorkerTool(rt, runtime) {
   return defineTool({
     name: 'private_worker',
-    description: 'Manage your own private project work in your Home only. List before creating: continue the same goal via send; create a separate Worker for unrelated work or an independent review. Never share a Worker ID, its history or private context with other Bots. Return only authorized results via delegate_work. No shell access. Creation queues work; end your turn rather than polling. Results arrive in Home. Pause defers queued work; stop cancels it and interrupts the current run.',
+    description: 'Manage your own private project work in your Home only. List before creating: continue the same goal via send; create a separate Worker for unrelated work or an independent review. Never share a Worker ID, its history or private context with other Bots. Return only authorized results via delegate_work. No shell access; run verification commands in your own chat after the Worker reports back. Creation queues work; end your turn rather than polling. Results arrive in Home or wake your delegated work. Pause defers queued work; stop cancels it and interrupts the current run.',
     parameters: {
       action: { type: 'string', required: true, enum: ['list', 'create', 'send', 'pause', 'resume', 'stop', 'close'], description: 'Action in your private workspace.' },
       workerId: { type: 'string', description: 'Your Worker ID for send, pause, resume or stop.' },
@@ -61,7 +73,15 @@ export function privateWorkerTool(rt, runtime) {
         return JSON.stringify({ items: items.slice(-50), workers: workers.slice(-50), recent: runs.slice(-20).map(({ id, workerId, status }) => ({ id, workerId, status })) })
       }
       if (!['create', 'send', 'pause', 'resume', 'stop', 'close'].includes(args.action)) throw refused()
-      const { worker, item, run } = await runtime.command(id, { ...args, model: undefined })
+      const activeWork = ['create', 'send', 'resume'].includes(args.action)
+        ? rt.resolveWorkForSession?.(sid, { ensureForeground: false })
+        : undefined
+      const originWorkId = activeWork && activeWork.botId === id && activeWork.kind !== 'foreground'
+        && !['done', 'failed', 'stopped'].includes(activeWork.status)
+        ? activeWork.workId
+        : undefined
+      const cleanInput = pickFields(args, TOOL_COMMAND_FIELDS)
+      const { worker, item, run } = await runtime.command(id, cleanInput, originWorkId ? { originWorkId } : undefined)
       return JSON.stringify({ workerId: worker?.id, itemId: item?.id, runId: run?.id, status: worker?.status ?? item?.status })
     },
   })
@@ -96,6 +116,14 @@ export function install(rt) {
   rt.teamTools.push(privateWorkerTool(rt, runtime))
   rt.ctx.effect(() => {
     void rt.load().then(runtime.recover).catch(error => rt.warn('Worker recovery unavailable: %s', error.message))
-    return runtime.dispose
+    const offSettled = rt.onWorkSettled?.(({ outcome, work }) => {
+      if ((outcome === 'stopped' || outcome === 'failed') && work?.botId && work?.workId) {
+        void runtime.cancelForWork(work.botId, work.workId).catch(error => rt.warn('Worker cancel on work settle failed: %s', error.message))
+      }
+    })
+    return () => {
+      offSettled?.()
+      runtime.dispose()
+    }
   }, 'dk-bots: private workers')
 }

@@ -901,7 +901,7 @@ export function install(rt) {
       return 'waiting_approval'
     }
     // Keep delegated root thread as 'delegating' while sub-Bot handles its own approval.
-    if (openWaits.some(w => w?.kind === 'call' || w?.kind === 'ask')) return 'delegating'
+    if (openWaits.some(w => w?.kind === 'call' || w?.kind === 'ask' || w?.kind === 'worker')) return 'delegating'
     if (work.status === 'running' || turnLive) return 'running'
     return 'queued'
   }

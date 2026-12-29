@@ -6,6 +6,7 @@ import { symbols as cordisSymbols } from '@deepseek-ai/cordis'
 import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import { carrierKeyOf } from '@deepseek-ai/dsh-scope'
 import { CONSECUTIVE_TOOL_ERROR_PAUSE, HANDOFF_ACK, isSilentTurnText, isWorkTool, LATE_ANSWER, MESSAGE_INLINE_MAX, REFERENCE_KIND, REPEAT_TOOL_CALL_PAUSE, REPEAT_TOOL_CYCLE_PAUSE, REPLY_KIND, SOURCE_KIND, STEER_CUT, USER_UI_TOOLS, VAULT_SHELL_TOOL } from './constants.js'
+import { hasOptionalSuggestion, promisesNextStep } from './claims.js'
 import { cleanText } from './diagnostics.js'
 import { shouldPruneStaleFailureSession } from './external-failure-prune.js'
 import { ownsRuntimeSession } from './job-owner.js'
@@ -26,7 +27,7 @@ import { ensureSessionInboxFlushed, markSessionInboxDirty, serviceOf } from './s
 export const BLOCKING_CODES = new Set(['MISSING_CREDENTIAL', 'INVALID_CREDENTIAL', 'AUTH', 'QUOTA', 'ACCOUNT_QUOTA', 'ACCOUNT_SIGN_IN_REQUIRED', 'ACCOUNT_SIGNED_OUT', 'ACCOUNT_TOKEN_INVALID', 'LOCAL_AGENT_MISSING', 'LOCAL_AGENT_SIGNIN', 'LOCAL_AGENT_QUOTA', 'LOCAL_AGENT_EXIT', 'LOCAL_AGENT_ERROR'])
 // Automatic loop/runaway pauses: stop visibly so the user can steer or click Continue,
 // without auto-waking queued inbox messages behind them.
-export const PAUSED_CODES = new Set(['TURN_PAUSED_LOOP', 'TURN_PAUSED_SWITCH_LIMIT'])
+export const PAUSED_CODES = new Set(['TURN_PAUSED_LOOP', 'TURN_PAUSED_SWITCH_LIMIT', 'TURN_PAUSED_INCOMPLETE'])
 // Host-originated structural recovery failures that require user intervention or retry
 // once bounded automatic retries are exhausted (e.g. a stalled part rollover).
 export const HOST_BLOCKING_CODES = new Set(['PART_SWITCH_FAILED'])
@@ -241,6 +242,9 @@ const noticeStopReason = (source, content) => {
 
 const RETRY_TEXT = 'Your last reply wrote a tool call as plain text (<tool_call>…), so it did not run and nothing happened. Call the tool through the tool interface now, then reply as you meant to.'
 const RETRY_PROMISE_TEXT = 'Your last reply said you would start working, but you ended the turn without calling any tool, so nothing ran. Call the tools you need and do the work now. If your last reply already was your whole answer, reply [PASS]; it stays posted.'
+const RETRY_PROMISE_WORK_TEXT = 'Your last reply said you would start working, but you ended the turn without calling any tool, so nothing ran. Call the tools you need and finish the work before replying.'
+const RETRY_INCOMPLETE_TEXT = 'Your last reply stopped with unfinished work (open todo items or an unexecuted next step). Continue with the necessary tool calls, verify the result, update your todo list, and reply only once the work is complete. If you are genuinely blocked on the user or caller, call ask_user or ask_back.'
+const MAX_CONTINUATION_NUDGES = 2
 // The turn number a running turn gets when it started before this plugin was loaded and
 // dsh does not say which number it has. dsh numbers turns from 1, so this one is unused.
 const RECOVERED_TURN = -1
@@ -290,6 +294,7 @@ export function install(rt) {
       coordWorkId: source.coordWorkId,
       ...(Number.isInteger(source?.coordThroughSeq) ? { coordThroughSeq: source.coordThroughSeq } : {}),
       ...(Number.isInteger(source?.coordExactSeq) ? { coordExactSeq: source.coordExactSeq } : {}),
+      ...(Number.isInteger(source?.coordRevision) ? { coordRevision: source.coordRevision } : {}),
       ...(coordClaimToken !== undefined ? { coordClaimToken } : {}),
       ...(coordDeliveryKey !== undefined ? { coordDeliveryKey } : {}),
       ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
@@ -325,6 +330,7 @@ export function install(rt) {
       ...(hasCoordWork ? { coordWorkId: info.coordWorkId } : {}),
       ...(Number.isInteger(info?.coordThroughSeq) ? { coordThroughSeq: info.coordThroughSeq } : {}),
       ...(Number.isInteger(info?.coordExactSeq) ? { coordExactSeq: info.coordExactSeq } : {}),
+      ...(Number.isInteger(info?.coordRevision) ? { coordRevision: info.coordRevision } : {}),
       ...(typeof info?.coordClaimToken === 'string' && info.coordClaimToken !== '' ? { coordClaimToken: info.coordClaimToken } : {}),
       ...(nextCoordKey !== undefined
         ? { coordDeliveryKey: nextCoordKey }
@@ -352,6 +358,135 @@ export function install(rt) {
   }
   const retryWrittenCall = (id, info, opts) => retryTurn(id, info, 'your tool call did not run', RETRY_TEXT, opts)
   const retryPromisedWork = (id, info, opts) => retryTurn(id, info, 'you stopped before calling any tool', RETRY_PROMISE_TEXT, opts)
+  const retryContinuationWork = (id, info, note, text, opts) => retryTurn(id, info, note, text, opts)
+
+  // Non-resettable continuation budget and successful `todo_write` state per goal generation.
+  const userGoalGens = new Map()
+  const continuationCounts = new Map()
+  const todoStates = new Map()
+  const pendingTodoCalls = new Map()
+  const MAX_CONTINUATION_KEYS = 512
+  const TERMINAL_WORK_STATUSES = new Set(['done', 'failed', 'stopped'])
+  const coordDbForRead = (hasCoordWork = false) => (
+    typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : (hasCoordWork ? rt.coordDb : undefined)
+  )
+  const goalGenKeyOf = (id, info) => {
+    if (typeof info?.coordWorkId === 'string' && info.coordWorkId !== '') {
+      const db = coordDbForRead(true)
+      const rev = Number.isInteger(info?.coordRevision)
+        ? info.coordRevision
+        : (db?.getWork?.(info.coordWorkId)?.claimedRevision ?? db?.getWork?.(info.coordWorkId)?.revision ?? info.coordThroughSeq ?? 0)
+      return `coord:${info.coordWorkId}:${rev}`
+    }
+    return `chat:${id}:${userGoalGens.get(id) ?? 0}`
+  }
+  const pruneInactiveContinuationKeys = () => {
+    const db = coordDbForRead(false)
+    for (const key of [...continuationCounts.keys()]) {
+      if (key.startsWith('chat:')) {
+        const splitAt = key.lastIndexOf(':')
+        const sid = key.slice(5, splitAt)
+        const gen = Number(key.slice(splitAt + 1))
+        if (!Number.isFinite(gen) || gen < (userGoalGens.get(sid) ?? 0)) {
+          continuationCounts.delete(key)
+          todoStates.delete(key)
+        }
+      } else if (key.startsWith('coord:')) {
+        const splitAt = key.lastIndexOf(':')
+        const wid = key.slice(6, splitAt)
+        const work = db?.getWork?.(wid)
+        if (work && TERMINAL_WORK_STATUSES.has(work.status)) {
+          continuationCounts.delete(key)
+          todoStates.delete(key)
+        }
+      }
+    }
+  }
+  const ensureContinuationCapacity = (genKey) => {
+    if (continuationCounts.has(genKey)) return true
+    if (continuationCounts.size < MAX_CONTINUATION_KEYS) return true
+    pruneInactiveContinuationKeys()
+    // Never evict an active goal's budget to make room for a new one; fail closed to exhausted.
+    return continuationCounts.size < MAX_CONTINUATION_KEYS
+  }
+  const bumpContinuationCount = (genKey) => {
+    if (!ensureContinuationCapacity(genKey)) return MAX_CONTINUATION_NUDGES
+    const next = (continuationCounts.get(genKey) ?? 0) + 1
+    continuationCounts.set(genKey, next)
+    return next
+  }
+  const clearWorkContinuation = (workId) => {
+    if (typeof workId !== 'string' || workId === '') return
+    const prefix = `coord:${workId}:`
+    for (const key of [...continuationCounts.keys()]) {
+      if (key.startsWith(prefix)) continuationCounts.delete(key)
+    }
+    for (const key of [...todoStates.keys()]) {
+      if (key.startsWith(prefix)) todoStates.delete(key)
+    }
+    for (const [callKey, entry] of [...pendingTodoCalls.entries()]) {
+      if (entry?.coordWorkId === workId) pendingTodoCalls.delete(callKey)
+    }
+  }
+  const clearSessionPendingTodos = (id) => {
+    const prefix = `${id}\0`
+    for (const key of [...pendingTodoCalls.keys()]) {
+      if (key.startsWith(prefix)) pendingTodoCalls.delete(key)
+    }
+  }
+  const offWorkCleanup = rt.onWorkSettled?.(({ work }) => {
+    if (work?.workId) clearWorkContinuation(work.workId)
+  })
+  const offBotCleanup = rt.onBotDelete?.((botId) => {
+    const chatId = rt.chatOf?.(botId)
+    if (chatId) {
+      userGoalGens.delete(chatId)
+      clearSessionPendingTodos(chatId)
+      const prefix = `chat:${chatId}:`
+      for (const key of [...continuationCounts.keys()]) if (key.startsWith(prefix)) continuationCounts.delete(key)
+      for (const key of [...todoStates.keys()]) if (key.startsWith(prefix)) todoStates.delete(key)
+    }
+  })
+  ctx.effect?.(() => () => {
+    offWorkCleanup?.()
+    offBotCleanup?.()
+  }, 'ds-bot: continuation state cleanup')
+  const notePendingTodoCall = (id, entry, callId, name, rawArgs) => {
+    if (name !== 'todo_write' || callId === undefined) return
+    try {
+      const parsed = JSON.parse(rawArgs)
+      if (Array.isArray(parsed?.todos)) {
+        pendingTodoCalls.set(`${id}\0${callId}`, {
+          items: parsed.todos,
+          genKey: goalGenKeyOf(id, entry.info),
+          coordWorkId: typeof entry.info?.coordWorkId === 'string' && entry.info.coordWorkId !== '' ? entry.info.coordWorkId : undefined,
+          coordRevision: Number.isInteger(entry.info?.coordRevision) ? entry.info.coordRevision : undefined,
+        })
+      }
+    } catch { /* ignore unparseable todo_write arguments */ }
+  }
+  const settlePendingTodoCall = (id, callId, isError) => {
+    if (callId === undefined) return
+    const key = `${id}\0${callId}`
+    const pending = pendingTodoCalls.get(key)
+    if (pending === undefined) return
+    pendingTodoCalls.delete(key)
+    if (isError) return
+    if (pending.coordWorkId !== undefined) {
+      const db = coordDbForRead(true)
+      const liveWork = db?.getWork?.(pending.coordWorkId)
+      if (liveWork && (TERMINAL_WORK_STATUSES.has(liveWork.status)
+        || (pending.coordRevision !== undefined && liveWork.revision !== pending.coordRevision))) {
+        return
+      }
+    }
+    todoStates.set(pending.genKey, pending.items)
+  }
+  const openTodosCountFor = (genKey) => {
+    const saved = todoStates.get(genKey)
+    if (saved === undefined) return 0
+    return saved.filter(item => item?.status === 'pending' || item?.status === 'in_progress').length
+  }
 
   /** @type {Map<string, {turn?:number, pending?:any, pendingText?:string, info?:any, texts:string[], opened?:boolean}>} */
   const live = new Map()
@@ -2770,7 +2905,12 @@ export function install(rt) {
       return
     }
     const text = PAUSED_CODES.has(code)
-      ? (pauseNote === undefined || code !== 'TURN_PAUSED_LOOP'
+      ? (code === 'TURN_PAUSED_INCOMPLETE'
+          ? (() => {
+              userGoalGens.set(currentId, (userGoalGens.get(currentId) ?? 0) + 1)
+              return 'Your last turn stopped after reaching the automatic continuation limit with unfinished work remaining, and the user clicked Continue. Review what is done and what remains, finish and verify the remaining steps, and report the final result.'
+            })()
+          : pauseNote === undefined || code !== 'TURN_PAUSED_LOOP'
           ? 'Your last turn was automatically paused to prevent a runaway loop, and the user clicked Continue. Re-evaluate your approach before repeating the same tool calls, then carry on.'
           : `Your last turn was automatically paused to prevent a runaway loop, and the user clicked Continue. The pause was triggered because ${pauseNoteDetail(pauseNote)}. Do not repeat that approach: change the parameters or the tool, try another way toward the goal, or explain to the user what is blocking you instead of calling the same failing tools again.`)
       : BLOCKING_CODES.has(code)
@@ -2903,6 +3043,7 @@ export function install(rt) {
         const callId = event.data?.callId
         const rawArgs = String(event.data?.arguments ?? '')
         startCall(id, entry, callId, name, rawArgs, event.seq)
+        notePendingTodoCall(id, entry, callId, name, rawArgs)
         // A program is as quick as the tools it runs, so its sub-calls decide `worked`;
         // still track `run_code` in `pendingArgs` so repeated failing programs pause.
         if (name === PROGRAM_TOOL) {
@@ -2927,6 +3068,7 @@ export function install(rt) {
         const subCallId = event.data?.subCallId
         const rawArgs = JSON.stringify(event.data?.arguments ?? {})
         startCall(id, entry, subCallId, name, rawArgs)
+        notePendingTodoCall(id, entry, subCallId, name, rawArgs)
         entry.toolCount = (entry.toolCount ?? 0) + 1
         if (name !== '') (entry.toolNames ??= []).push(name)
         if (USER_UI_TOOLS.has(name)) entry.uiToolCount = (entry.uiToolCount ?? 0) + 1
@@ -2944,6 +3086,7 @@ export function install(rt) {
         if (meta !== undefined) {
           guard.pendingArgs.delete(subCallId)
           const isError = event.data?.isError === true || event.data?.ok === false || event.data?.error !== undefined
+          settlePendingTodoCall(id, subCallId, isError)
           // User-driven refusals, aborts and the host's own recovery envelopes are
           // neutral for the error streak: they neither count as failures nor reset it.
           const nonRunaway = isError && isNonRunawayToolError(event.data?.error)
@@ -2998,6 +3141,7 @@ export function install(rt) {
         if (meta !== undefined) {
           guard.pendingArgs.delete(callId)
           const isError = message?.isError === true || event.data?.isError === true || event.data?.error !== undefined
+          settlePendingTodoCall(id, callId, isError)
           // User-driven refusals, aborts and the host's own recovery envelopes are
           // neutral for the error streak (#3003): neither failures nor successes.
           const nonRunaway = isError && isNonRunawayToolError(event.data?.error)
@@ -3165,6 +3309,10 @@ export function install(rt) {
           rt.clearToolHistoryRecovery?.(id, { source, messageId: event.data?.id ?? event.data?.message?.id })
         }
         if (source?.kind === 'user') {
+          const prevGen = userGoalGens.get(id) ?? 0
+          userGoalGens.set(id, prevGen + 1)
+          todoStates.delete(`chat:${id}:${prevGen}`)
+          continuationCounts.delete(`chat:${id}:${prevGen}`)
           if (Array.isArray(entry.claimedUser) && entry.claimedUser.length > 0) {
             entry.claimedUser = source.rpcId !== undefined
               ? entry.claimedUser.filter(item => item.rpcId !== source.rpcId)
@@ -3704,7 +3852,49 @@ export function install(rt) {
         const promisedOnly = !wroteCall && failure === undefined && reason?.kind === 'completed'
           && toolCount === 0 && lastCalled !== true && info?.role === 'room' && !info.resultRef
           && promisesWork(lastText) && !rt.callsRoomMember?.(id, info, lastText)
-        const retry = !suppressed && (wroteCall || promisedOnly) && info?.retried !== true && !(info?.role === 'room' && stoppedRoomTurns.has(info.exchangeId))
+        const genKey = goalGenKeyOf(id, info)
+        const openTodosCount = openTodosCountFor(genKey)
+        clearSessionPendingTodos(id)
+        const hasCoordWork = typeof info?.coordWorkId === 'string' && info.coordWorkId !== ''
+        const activeCoordDb = coordDbForRead(hasCoordWork)
+        const effectiveWaitWorkId = hasCoordWork
+          ? info.coordWorkId
+          : (rt.chatOwners.has(id) ? activeCoordDb?.getForegroundWork?.(rt.chatOwners.get(id))?.workId : undefined)
+        const hasOpenWaitOrWork = state.questions?.[id] !== undefined
+          || state.views?.[id] !== undefined
+          || rt.waitsForApproval?.(id) === true
+          || (rt.runningJobs?.(id)?.length ?? 0) > 0
+          || rt.hasSubagents?.(id) === true
+          || askedBackWork !== undefined
+          || (effectiveWaitWorkId !== undefined && activeCoordDb?.listWaits?.({ workId: effectiveWaitWorkId, status: 'open' })?.some(w => w.required) === true)
+        const isRoomTask = rt.taskOwners?.get?.(id)?.roomId !== undefined
+        const eligibleForContinuation = !wroteCall && !promisedOnly && !suppressed
+          && failure === undefined && reason?.kind === 'completed' && lastCalled !== true
+          && !rt.groupOwners.has(id)
+          && !isRoomTask
+          && (!rt.taskOwners?.has(id) || hasCoordWork)
+          && rt.externalOwners?.get?.(id)?.role !== 'root'
+          && info?.role !== 'kickoff'
+          && (rt.chatOwners.has(id) || hasCoordWork)
+        const needsContinuation = eligibleForContinuation
+          && (openTodosCount > 0 || (typeof lastText === 'string' && lastText !== '' && (promisesNextStep(lastText) || (toolCount === 0 && hasCoordWork && !hasOptionalSuggestion(lastText) && promisesWork(lastText)))))
+        const canAllocateContinuation = ensureContinuationCapacity(genKey)
+        const currentNudges = continuationCounts.get(genKey) ?? (canAllocateContinuation ? 0 : MAX_CONTINUATION_NUDGES)
+        const continueWork = needsContinuation && !hasOpenWaitOrWork && currentNudges < MAX_CONTINUATION_NUDGES
+        const continuationExhausted = needsContinuation && !hasOpenWaitOrWork && currentNudges >= MAX_CONTINUATION_NUDGES
+        if (continueWork) bumpContinuationCount(genKey)
+        if (continuationExhausted && rt.chatOwners.has(id) && (!hasCoordWork || activeCoordDb?.getWork?.(info.coordWorkId)?.kind === 'foreground')) {
+          if (watched) {
+            rememberFailure(id, turn, {
+              code: 'TURN_PAUSED_INCOMPLETE',
+              message: openTodosCount > 0
+                ? `Stopped after automatic continuation limit with ${openTodosCount} unfinished todo item(s); remaining steps were not verified.`
+                : 'Stopped after automatic continuation limit with unexecuted next steps; remaining work was not verified.',
+            }, session)
+          }
+        }
+        const retry = !suppressed && (continueWork || ((wroteCall || promisedOnly) && info?.retried !== true))
+          && !(info?.role === 'room' && stoppedRoomTurns.has(info.exchangeId))
         const carryRoomSteps = retry && localRoom && info?.exchangeId !== undefined
         const held = rt.groupOwners.has(id) && !carryRoomSteps ? rt.takeRoomSteps?.(id) ?? '' : ''
         entry.retrying = retry
@@ -3712,6 +3902,27 @@ export function install(rt) {
           const retryDeliveryKey = hasCoordClaimOnInfo(info)
             ? `coord-retry:${info.coordWorkId}:${randomUUID()}`
             : undefined
+          const retryNote = promisedOnly && info?.role === 'room' && info.exchangeId !== undefined
+            ? 'you stopped before calling any tool'
+            : continueWork
+              ? (openTodosCount > 0 ? 'open todo items remain' : 'unfinished work remains')
+              : 'your tool call did not run'
+          const retryText = promisedOnly && info?.role === 'room' && info.exchangeId !== undefined
+            ? RETRY_PROMISE_TEXT
+            : continueWork
+              ? (toolCount === 0 && openTodosCount === 0 && hasCoordWork ? RETRY_PROMISE_WORK_TEXT : RETRY_INCOMPLETE_TEXT)
+              : RETRY_TEXT
+          if (hasCoordClaimOnInfo(info) && retryDeliveryKey !== undefined) {
+            rt.markCoordRetryPending?.({
+              sessionId: id,
+              workId: info.coordWorkId,
+              claimToken: info.coordClaimToken,
+              expectedDeliveryKey: info.coordDeliveryKey,
+              nextDeliveryKey: retryDeliveryKey,
+              note: retryNote,
+              text: retryText,
+            })
+          }
           const onRetryFailed = (label, error) => {
             entry.retrying = false
             rt.warn(label, id, error)
@@ -3719,6 +3930,14 @@ export function install(rt) {
               // The retry message was already enqueued into the agent before a post-enqueue
               // flush error; retain the active claim and let the queued retry turn settle it.
               return
+            }
+            if (hasCoordClaimOnInfo(info) && retryDeliveryKey !== undefined) {
+              rt.clearCoordRetryPending?.({
+                workId: info.coordWorkId,
+                claimToken: info.coordClaimToken,
+                expectedDeliveryKey: info.coordDeliveryKey,
+                nextDeliveryKey: retryDeliveryKey,
+              })
             }
             if (typeof info?.coordWorkId === 'string' && info.coordWorkId !== '') {
               try {
@@ -3755,12 +3974,14 @@ export function install(rt) {
               void rt.settleRoomReports?.(rt.groupOwners.get(id).roomId).catch(err => rt.warn('ds-bot: group report settle in %s failed: %s', id, err))
             }
           }
-          if (promisedOnly) {
+          if (promisedOnly && info?.role === 'room' && info.exchangeId !== undefined) {
             const opening = carryRoomSteps ? lastRoomParts ?? [] : [stripWrittenCalls(lastText ?? '')].filter(Boolean)
             if ((carryRoomSteps && shown) || opening.length > 0) rememberStopped(promisedOpenings, info.exchangeId)
             if (opening.length > 0) void rt.roomStepText?.(id, info, opening, !shown, { local: carryRoomSteps })?.catch(() => {})
             roomWaiters.get(info.exchangeId)?.touch()
             void retryPromisedWork(id, info, { retryDeliveryKey }).catch(error => onRetryFailed('ds-bot: asking %s to run its promised work failed: %s', error))
+          } else if (continueWork) {
+            void retryContinuationWork(id, info, retryNote, retryText, { retryDeliveryKey }).catch(error => onRetryFailed('ds-bot: asking %s to continue its unfinished work failed: %s', error))
           } else {
             void retryWrittenCall(id, info, { retryDeliveryKey }).catch(error => onRetryFailed('ds-bot: asking %s to run its written tool call failed: %s', error))
           }
@@ -3890,6 +4111,7 @@ export function install(rt) {
             info,
             isUserTurn: info === undefined,
             hadUserMessage,
+            ...(continuationExhausted ? { continuationExhausted: true, openTodosCount } : {}),
           })
           if (failure !== undefined && typeof failure.requestId === 'string' && failure.requestId !== ''
             && info?.coordWorkId !== undefined && typeof info.senderSessionId === 'string') {

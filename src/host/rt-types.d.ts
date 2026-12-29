@@ -272,6 +272,8 @@ export interface HostRuntime {
   clearActivity: any
   /** @owner src/host/parts.js */
   clearAutoSwitchChain: any
+  /** @owner src/host/dsh-adapter.js */
+  clearCoordRetryPending: any
   /** @owner src/host/session-recovery.js */
   clearCorruptSession: any
   /** @owner src/host/roster.js */
@@ -884,6 +886,8 @@ export interface HostRuntime {
   logicalAddressOf: any
   /** @owner src/host/groups.js */
   logRoom: any
+  /** @owner src/host/dsh-adapter.js */
+  markCoordRetryPending: any
   /** @owner src/host/groups.js */
   markExplicitRoomCall: any
   /** @owner src/host/handoffs.js */

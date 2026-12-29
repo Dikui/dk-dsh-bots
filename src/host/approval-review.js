@@ -1,9 +1,13 @@
 import { createHash } from 'node:crypto'
-import { isAbsolute, relative, sep } from 'node:path'
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { BlockAssembler, createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { stableCacheKey } from './cache-key.js'
 import { splitRef, textOf } from './text.js'
 import { REFERENCE_KIND, REPLY_KIND, VAULT_SHELL_TOOL } from './constants.js'
+import { authorizedFolders } from './file-boundary.js'
+import { within } from './folders.js'
 import { isFileTool } from './native-targets.js'
 import { chooseEffort, startActivity } from './model-activity.js'
 
@@ -358,7 +362,7 @@ export function verifyAuthorization(claim, context) {
 
 export function scanShell(command) {
   const segments = []
-  let current = { tokens: [], redirections: [] }
+  let current = { tokens: [], redirections: [], outputRedirections: [] }
   let token = ''
   let quote = null
   let tokenQuoted = false
@@ -372,7 +376,12 @@ export function scanShell(command) {
     if (token === '' && !tokenQuoted) return
     if (redirecting) {
       current.redirections.push(token)
+      if (redirectingOut) {
+        const substitution = !tokenSingleQuoted && /[$`]|\$\(|\$\{|\$\w/.test(token)
+        current.outputRedirections.push({ target: token, substitution })
+      }
       redirecting = false
+      redirectingOut = false
       resetToken()
       return
     }
@@ -383,11 +392,13 @@ export function scanShell(command) {
   const pushSegment = () => {
     pushToken()
     if (current.tokens.length > 0 || current.redirections.length > 0) segments.push(current)
-    current = { tokens: [], redirections: [] }
+    current = { tokens: [], redirections: [], outputRedirections: [] }
     redirecting = false
+    redirectingOut = false
   }
   let escapedFrom = null
   let redirecting = false
+  let redirectingOut = false
   for (let i = 0; i < command.length; i += 1) {
     const char = command[i]
     if (escapedFrom !== null) {
@@ -425,8 +436,30 @@ export function scanShell(command) {
       // part of the redirection operator, not a command verb or argument.
       if (!tokenQuoted && /^\d+$/.test(token)) resetToken()
       else pushToken()
+      if (char === '>' && command[i + 1] === '&') {
+        const dup = /^(?:\d+|-)(?=$|[\s;|&<>()])/.exec(command.slice(i + 2))
+        if (dup) {
+          i += 1 + dup[0].length
+          redirecting = false
+          redirectingOut = false
+          continue
+        }
+        i += 1
+        redirecting = true
+        redirectingOut = true
+        continue
+      }
       // A redirection target attaches to the current segment as a file effect.
       redirecting = true
+      redirectingOut = char === '>'
+      if (char === '>' && (command[i + 1] === '>' || command[i + 1] === '|')) i += 1
+      continue
+    }
+    if (char === '&' && command[i + 1] === '>') {
+      pushToken()
+      redirecting = true
+      redirectingOut = true
+      i += command[i + 2] === '>' ? 2 : 1
       continue
     }
     if (char === ';' || char === '|' || char === '&') { pushSegment(); continue }
@@ -1054,8 +1087,122 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
         rationale: `Refused by the host hard floor: ${floorHit}.`, context: [], observations: [],
       }
     }
+    const ownerBot = rt.botOf?.(owner.botId)
+    const ownerRoom = owner.roomId === undefined ? undefined : rt.roomOf?.(owner.roomId)
+    const configuredTeam = (() => {
+      try { return typeof rt.teamFolder === 'function' ? rt.teamFolder() : rt.teamFolder } catch { return undefined }
+    })()
+    const hasConfiguredBounds = Boolean(ownerBot?.workDir || ownerRoom?.workDir || configuredTeam)
+    if (hasConfiguredBounds) {
+      const auth = typeof rt.isBotSession === 'function'
+        ? authorizedFolders(rt, owner.ownerSessionId ?? owner.sessionId)
+        : undefined
+      let allowedRoots = []
+      if (Array.isArray(auth?.roots)) {
+        allowedRoots = auth.roots.filter(root => root?.secret !== true)
+      } else if (auth === undefined) {
+        const primaryRaw = ownerRoom?.workDir ?? ownerBot?.workDir ?? configuredTeam
+        if (typeof primaryRaw === 'string' && primaryRaw !== '') {
+          try {
+            allowedRoots.push({ path: realpathSync(resolve(primaryRaw)), mode: 'write' })
+          } catch { /* fail closed below */ }
+        }
+        for (const extra of Array.isArray(ownerBot?.extraDirs) ? ownerBot.extraDirs : []) {
+          if (typeof extra !== 'string' || extra === '') continue
+          try {
+            allowedRoots.push({ path: realpathSync(resolve(extra)), mode: 'write' })
+          } catch { /* skip missing extraDir */ }
+        }
+      }
+      if (allowedRoots.length === 0) {
+        throw reviewError('policy-manual', 'The Bot authorized folders could not be verified; review it manually')
+      }
+      const writeRoots = allowedRoots.filter(root => root.mode === 'write')
+      const realBeyondSync = (target, depth = 0) => {
+        if (depth > 32) return undefined
+        let info
+        try {
+          info = lstatSync(target)
+        } catch (error) {
+          if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') return undefined
+          const parent = dirname(target)
+          if (parent === target) return target
+          const base = realBeyondSync(parent, depth + 1)
+          return base === undefined ? undefined : join(base, basename(target))
+        }
+        if (info.isSymbolicLink()) {
+          let link
+          try { link = readlinkSync(target) } catch { return undefined }
+          return realBeyondSync(resolve(dirname(target), link), depth + 1)
+        }
+        try { return realpathSync(target) } catch { return undefined }
+      }
+      const expandTilde = raw => (raw === '~' ? homedir() : (/^~[\\/]/.test(raw) ? join(homedir(), raw.slice(2)) : raw))
+      const realCwd = realBeyondSync(resolve(execution.cwd))
+      if (realCwd === undefined || !allowedRoots.some(root => within(realCwd, root.path))) {
+        throw reviewError('policy-manual', 'The command working directory is outside the Bot authorized folders; review it manually')
+      }
+      const tempRoots = [...new Set([tmpdir(), '/tmp', '/private/tmp', '/var/folders'].flatMap(root => {
+        const abs = resolve(root)
+        const real = realBeyondSync(abs)
+        return real === undefined ? [abs] : [abs, real]
+      }))]
+      const candidateCwds = [realCwd]
+      for (const seg of shellAnalysis.segments) {
+        for (const out of seg.outputRedirections ?? []) {
+          const raw = String(out?.target ?? '').trim()
+          if (raw === '' || raw === '/dev/null' || /^nul$/i.test(raw) || /^&\d+$/.test(raw)) continue
+          if (out.substitution === true) {
+            throw reviewError('policy-manual', 'The command redirects output to a dynamic target; review it manually')
+          }
+          const expanded = expandTilde(raw)
+          for (const cwdBase of candidateCwds) {
+            const targetPath = isAbsolute(expanded) ? expanded : resolve(cwdBase, expanded)
+            const resolved = realBeyondSync(targetPath)
+            if (resolved === undefined) {
+              throw reviewError('policy-manual', 'The command output redirection target cannot be verified; review it manually')
+            }
+            const inAllowed = writeRoots.some(root => within(resolved, root.path))
+            const inTemp = tempRoots.some(root => within(resolved, root))
+            if (!inAllowed && !inTemp) {
+              throw reviewError('policy-manual', 'The command redirects output outside the Bot authorized folders; review it manually')
+            }
+          }
+        }
+        const effective = effectiveCommand(seg)
+        if (effective?.name === 'pushd' || effective?.name === 'popd') {
+          throw reviewError('policy-manual', 'The command changes working directory dynamically; review it manually')
+        }
+        if (effective?.name === 'cd') {
+          if (effective.rest.length > 1 || seg.tokens.some(t => t.substitution === true) || effective.rest[0] === '-') {
+            throw reviewError('policy-manual', 'The command changes working directory dynamically; review it manually')
+          }
+          const rawDir = effective.rest[0] === undefined ? homedir() : expandTilde(effective.rest[0])
+          const nextCwds = []
+          for (const cwdBase of candidateCwds) {
+            const resolvedDir = realBeyondSync(isAbsolute(rawDir) ? rawDir : resolve(cwdBase, rawDir))
+            if (resolvedDir === undefined || !allowedRoots.some(root => within(resolvedDir, root.path))) {
+              throw reviewError('policy-manual', 'The command changes working directory outside the Bot authorized folders; review it manually')
+            }
+            if (!nextCwds.includes(resolvedDir)) nextCwds.push(resolvedDir)
+          }
+          for (const dir of nextCwds) {
+            if (!candidateCwds.includes(dir)) candidateCwds.push(dir)
+          }
+        }
+      }
+    }
   }
   const fullContext = await reviewContext(rt, owner, signal)
+  const modelContext = fullContext.map((line) => {
+    if (typeof line?.text !== 'string') return line
+    let scrubbed = rt.redactSecrets ? rt.redactSecrets(line.text) : line.text
+    scrubbed = redactSensitive(scrubbed)
+    if (scrubbed === line.text) return line
+    const copy = { ...line, text: scrubbed, untrustedRedacted: true }
+    delete copy.id
+    return copy
+  })
   const ref = rt.state.prefs.approvalModel || await rt.defaultBotModel()
   if (rt.isLocalAgentRef?.(ref)) throw reviewError('model-unavailable', 'Select a model API for approval review')
   const route = splitRef(ref)
@@ -1106,13 +1253,17 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
   // form. Shape survives so judgment survives; the material itself never
   // leaves the host.
   const buildInitialInput = () => {
+    const rawAction = JSON.stringify({
+      tool: request.toolName,
+      action: payloadAction,
+    })
     const structure = {
       tool: request.toolName,
       action: payloadAction,
-      context: fullContext,
+      context: modelContext,
     }
     const raw = JSON.stringify(structure)
-    return { raw, text: JSON.stringify(redactValue(structure)) }
+    return { raw, rawAction, text: JSON.stringify(redactValue(structure)) }
   }
   const buildEvidenceInput = item => {
     const structure = { evidence: [item] }
@@ -1123,9 +1274,9 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
   const firstInput = buildInitialInput()
   if (firstInput.text.length > INPUT_MAX) throw reviewError('input-limit', 'The action and context are too large for automatic review')
   // Secret substitution would hide the very data being approved. Keep that
-  // case manual — the scan runs on the raw payload, before any structural
-  // redaction could hide the match.
-  if (rt.redactSecrets && rt.redactSecrets(firstInput.raw) !== firstInput.raw) throw reviewError('protected-evidence', 'The action contains protected information; review it manually')
+  // case manual — the scan runs on the raw action payload, before any structural
+  // redaction could hide the match. Prior chat context is scrubbed in `modelContext`.
+  if (rt.redactSecrets && rt.redactSecrets(firstInput.rawAction) !== firstInput.rawAction) throw reviewError('protected-evidence', 'The action contains protected information; review it manually')
   onModel(ref)
   const requested = rt.state.prefs.approvalEffort
   const info = await rt.ctx.llm.resolveModelInfo(route.provider, route.model)
@@ -1180,7 +1331,7 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
     if (inspectionsUsed > INSPECT_MAX_CALLS) throw reviewError('input-limit', 'The review used up its inspection budget')
     // The inspection runs under the action's own readable scope — the working
     // directory of the action, no wider. Its result is data, never a command.
-    const scope = { cwd: execution?.cwd ?? evidence.cwd, fullContext }
+    const scope = { cwd: execution?.cwd ?? evidence.cwd, fullContext: modelContext }
     const inspectionResult = await runInspection(rt, scope, inspection, signal).catch(error => ({ data: { error: String(error?.message ?? error).slice(0, 200) }, observations: [] }))
     observations.push(...inspectionResult.observations)
     const result = inspectionResult.data
@@ -1233,8 +1384,8 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
   }
   if (evidenceIncomplete) throw reviewError('evidence-incomplete', 'Decisive project evidence is incomplete; review manually')
   // A citation only counts when the model could actually have read the line it
-  // cites: verification runs against the exact context the model received.
-  const authorization = verifyAuthorization(verdict.authorization, fullContext)
+  // cites: verification runs against the scrubbed context copy the model received.
+  const authorization = verifyAuthorization(verdict.authorization, modelContext)
   const decision = matrixDecision({ riskLevel: verdict.riskLevel, authorizationLevel: authorization.level, outcome: verdict.outcome })
   return { ...decision, riskLevel: verdict.riskLevel, authorization: authorization.level, rationale: verdict.rationale, context: fullContext, observations }
 }

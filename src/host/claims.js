@@ -65,15 +65,46 @@ export function missingFileRefs(text, base = process.cwd()) {
 // what comes after the last completion phrase counts: "was checking earlier, now completed"
 // is done, whereas "part 1 completed, still exporting part 2" still announces ongoing work.
 const AFTER_DONE = /^[\s\S]*(?:已完成|已经完成|完成了|已导出|已生成|已保存|做好了|搞定|finished|completed|here (?:is|are)\b)/i
+const DONE_PHRASE = /(?:已完成|已经完成|完成了|已导出|已生成|已保存|做好了|搞定|\b(?:finished|completed|here (?:is|are))\b)/i
 const IN_PROGRESS = /\b(?:i(?:'m| am)|we(?:'re| are)|still|currently)\s+(?:still\s+)?(?:working on|working|running|exporting|generating|building|preparing|processing|checking|investigating|researching|drafting|writing|putting together)\b|\b(?:will|going to|about to)\s+(?:report|send|share|finish|follow up|come back)\b|\b(?:in progress|on it now|working on it)\b|(?:正在|还在|仍在)(?:导出|生成|处理|整理|制作|编写|准备|检查|调查|运行|执行|做|写|搜索|分析)|(?:稍后|待会|马上|一会儿|等下)(?:汇报|回复|发|给你|回来|完成)|进行中|处理中|马上回来/
+const OPTIONAL_SUGGESTION_PREFIX = /(?:如果需要|如需|若需要|若你想|如果想|如果你想|你可以|您可|也可以|可选|顺便可以|要不要|\bif\s+you(?:'d)?\s+(?:want|like|prefer)\b|\byou\s+(?:can|could|may)\b|\boptional(?:ly)?\b)/i
+const NEXT_STEP_PROMISE = /(?:下一步|接下来|随后|接着)\s*[：:，,—-]?\s*(?:我(?:将|会|先|来|去|继续)?)?(?:需要|要|去|来|先|继续)?(?:运行|跑|执行|检查|测试|验证|修改|修复|实现|编写|构建|部署|打包|生成|整理|查看|分析|排查)|\b(?:next(?:[,:\s]+(?:i(?:'ll|\s+will)|we(?:'ll|\s+will)|let's|step\s+is\s+to))?|then\s+(?:i(?:'ll|\s+will)|we(?:'ll|\s+will)))\s+(?:run|check|test|verify|fix|implement|build|update|inspect|read|execute|deploy)\b/i
+
+function proseOf(text) {
+  if (typeof text !== 'string') return ''
+  return splitMarkdownCode(text).filter((_, index) => index % 2 === 0).join('\n').trim()
+}
+
+function proseSentences(text) {
+  const prose = proseOf(text)
+  if (prose === '') return []
+  return prose.split(/[\r\n。！？!?；;]+/).map(part => part.trim()).filter(Boolean)
+}
+
+export function hasOptionalSuggestion(text) {
+  const prose = proseOf(text)
+  if (prose === '') return false
+  const remaining = DONE_PHRASE.test(prose) ? prose.replace(AFTER_DONE, '').trim() : prose
+  return remaining !== '' && OPTIONAL_SUGGESTION_PREFIX.test(remaining)
+}
+
+export function promisesNextStep(text) {
+  const sentences = proseSentences(text)
+  if (sentences.length === 0) return false
+  const last = sentences[sentences.length - 1]
+  const tail = last.replace(AFTER_DONE, '').trim()
+  if (tail === '' || OPTIONAL_SUGGESTION_PREFIX.test(tail)) return false
+  return NEXT_STEP_PROMISE.test(tail)
+}
 
 export function announcesWork(text) {
-  if (typeof text !== 'string') return false
-  const prose = splitMarkdownCode(text).filter((_, index) => index % 2 === 0).join(' ').trim()
+  const prose = proseOf(text)
   if (prose === '') return false
-  return prose.split(/[\r\n。！？!?；;]+/).some((sentence) => {
-    const tail = sentence.replace(AFTER_DONE, '').trim()
-    return tail !== '' && IN_PROGRESS.test(tail)
+  const remaining = DONE_PHRASE.test(prose) ? prose.replace(AFTER_DONE, '').trim() : prose
+  if (remaining === '') return false
+  return remaining.split(/[\r\n。！？!?；;]+/).some((sentence) => {
+    const trimmed = sentence.trim()
+    return trimmed !== '' && (IN_PROGRESS.test(trimmed) || (!OPTIONAL_SUGGESTION_PREFIX.test(trimmed) && NEXT_STEP_PROMISE.test(trimmed)))
   })
 }
 

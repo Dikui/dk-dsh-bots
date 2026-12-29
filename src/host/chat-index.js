@@ -1104,7 +1104,7 @@ export function install(rt) {
     if (work.status === 'paused' || work.status === 'needs_verification') return 'paused_verification'
     if (openWaits.some(w => w?.kind === 'user_question')) return 'needs_input'
     if (openWaits.some(w => w?.kind === 'approval' || w?.kind === 'secret')) return 'waiting_approval'
-    if (openWaits.some(w => w?.kind === 'call' || w?.kind === 'ask')) return 'delegating'
+    if (openWaits.some(w => w?.kind === 'call' || w?.kind === 'ask' || w?.kind === 'worker')) return 'delegating'
     if (work.status === 'running' || turnLive) return 'running'
     return 'queued'
   }

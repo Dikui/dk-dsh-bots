@@ -405,12 +405,12 @@ test('a group\'s folder holds for every member there; only the user or a Main Bo
 test('a group\'s permissions hold for every member there in place of its own, until the user clears them', async (t) => {
   // The preset each Session runs on, as DSH keeps it.
   const presetOf = new Map()
-  const PRESETS = ['read-only', 'workspace-write', 'danger-full-access']
+  const PRESETS = ['read-only', 'workspace-write', 'workspace-custom', 'danger-full-access']
   const permissionPresets = {
     catalog: () => ({ options: PRESETS.map(value => ({ value, name: value })), defaultPreset: 'workspace-write' }),
     resolve: (name) => {
       if (!PRESETS.includes(name)) throw new Error(`permission: unknown preset "${name}"`)
-      return { sandbox: name, approval: 'ask' }
+      return { sandbox: name === 'workspace-custom' ? 'workspace-write' : name, approval: 'ask' }
     },
     set: (session, name) => { presetOf.set(session.id, name) },
   }
@@ -435,9 +435,11 @@ test('a group\'s permissions hold for every member there in place of its own, un
   assert.equal(presetOf.get('gb'), 'workspace-write')
 
   // While the group sets one, Writer's own preset reaches its own chat only.
+  // New assignments to danger-full-access are refused.
   await call('update-room', { id: 'r1', permission: 'read-only' })
-  assert.equal((await call('update-bot', { id: 'b', permission: 'danger-full-access' })).ok, true)
-  assert.deepEqual([presetOf.get('b'), presetOf.get('gb')], ['danger-full-access', 'read-only'])
+  assert.equal((await call('update-bot', { id: 'b', permission: 'danger-full-access' })).ok, false)
+  assert.equal((await call('update-bot', { id: 'b', permission: 'workspace-custom' })).ok, true)
+  assert.deepEqual([presetOf.get('b'), presetOf.get('gb')], ['workspace-custom', 'read-only'])
 
   // A fresh part of the group conversation starts on the group's preset; the group's
   // own Session moved for the folder first.
@@ -448,7 +450,7 @@ test('a group\'s permissions hold for every member there in place of its own, un
   assert.equal(presetOf.get('s2'), 'read-only')
 
   await call('update-room', { id: 'r1', permission: null })
-  assert.equal(presetOf.get('s2'), 'danger-full-access')
+  assert.equal(presetOf.get('s2'), 'workspace-custom')
 })
 
 test('the approval counts every Session that would work in the folder', async (t) => {
@@ -2342,14 +2344,24 @@ function fullAccessServices(outcome = 'rejected') {
 // is 'workspace-write'; neither blocks a Full-access caller or a Full-access target.
 test('a Bot on Full access sets folders outside the workspace without an approval prompt', async (t) => {
   const { service } = folderService()
-  const { requests, services } = fullAccessServices('rejected')
-  const { ctx, call, tool, agentOf, workingIn, dsh, root, project, state, stop } = await start({ services: { ...services, workingDirectory: service } })
+  const { requests, current, services } = fullAccessServices('rejected')
+  const legacyTeam = {
+    ...TEAM,
+    bots: {
+      a: { ...TEAM.bots.a, permission: 'danger-full-access' },
+      b: { ...TEAM.bots.b, permission: 'danger-full-access' },
+    },
+  }
+  const { ctx, call, tool, agentOf, workingIn, dsh, root, project, state, stop } = await start({ team: legacyTeam, services: { ...services, workingDirectory: service } })
   t.after(stop)
+  current.set('a', 'danger-full-access')
+  current.set('b', 'danger-full-access')
+  current.set('gb', 'danger-full-access')
   const other = join(root, 'other')
   const third = join(root, 'third')
   for (const dir of [other, third]) mkdirSync(dir)
 
-  assert.equal((await call('update-bot', { id: 'a', permission: 'danger-full-access' })).ok, true)
+  assert.equal((await call('update-bot', { id: 'a', permission: 'danger-full-access' })).ok, false)
   assert.equal(await tool('create_bot', { name: 'Builder', role: 'Build', instructions: 'Build', work_dir: project }, 'a'),
     `Created Builder, working in ${project}. It is greeting the user now.`)
   await rt.approveFolder({ name: 'update_bot', callId: 'fa1', agent: agentOf('a') }, { path: other, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
@@ -2362,7 +2374,7 @@ test('a Bot on Full access sets folders outside the workspace without an approva
   // update_bot refuses persistent folder writes even under Full access.
   assert.match(await tool('update_bot', { work_dir: dsh }, 'a'), /propose_bot_config/)
 
-  assert.equal((await call('update-bot', { id: 'b', permission: 'danger-full-access' })).ok, true)
+  assert.equal((await call('update-bot', { id: 'b', permission: 'danger-full-access' })).ok, false)
   const ownSession = state().bots.b.sessionId
   assert.match(await tool('update_bot', { work_dir: project }, ownSession), /propose_bot_config/)
   assert.equal((await call('update-bot', { id: 'b', workDir: project })).ok, true)
@@ -2382,11 +2394,17 @@ test('a Bot on Full access sets folders outside the workspace without an approva
 test('group permissions and Auto review still gate folder changes by a Full-access Bot', async (t) => {
   const { service } = folderService()
   const { requests, current, services } = fullAccessServices('rejected')
-  const { ctx, call, tool, agentOf, project, stop } = await start({ services: { ...services, workingDirectory: service } })
+  const legacyTeam = {
+    ...TEAM,
+    bots: { ...TEAM.bots, b: { ...TEAM.bots.b, permission: 'danger-full-access' } },
+  }
+  const { ctx, call, tool, agentOf, project, stop } = await start({ team: legacyTeam, services: { ...services, workingDirectory: service } })
   t.after(stop)
+  current.set('b', 'danger-full-access')
+  current.set('gb', 'danger-full-access')
 
   // Ops restricts every member there to workspace-write, even a Full-access Bot.
-  assert.equal((await call('update-bot', { id: 'b', permission: 'danger-full-access' })).ok, true)
+  assert.equal((await call('update-bot', { id: 'b', permission: 'danger-full-access' })).ok, false)
   assert.equal((await call('update-room', { id: 'r1', permission: 'workspace-write' })).ok, true)
   agentOf('gb').status = 'running'
   assert.deepEqual(await changeDirectory(ctx, service, agentOf('gb'), project), { error: notAllowed(project), ran: false })
@@ -2404,14 +2422,18 @@ test('group permissions and Auto review still gate folder changes by a Full-acce
 })
 
 test('a bounded Main Bot skips approval for unbounded Bots unless a group bounds them', async (t) => {
-  const { requests, services } = fullAccessServices('rejected')
+  const { requests, current, services } = fullAccessServices('rejected')
   const { call, tool, agentOf, root, project, state, stop } = await start({ services })
   t.after(stop)
   const other = join(root, 'other')
   mkdirSync(other)
 
   const made = (await call('create-bot', { name: 'Coder' })).value
-  assert.equal((await call('update-bot', { id: made.id, permission: 'danger-full-access' })).ok, true)
+  assert.equal((await call('update-bot', { id: made.id, permission: 'danger-full-access' })).ok, false)
+  // Simulate a pre-existing legacy Full-access Bot.
+  rt.botOf(made.id).permission = 'danger-full-access'
+  await rt.save()
+  current.set(rt.chatOf(made.id), 'danger-full-access')
   // Coder is in no group, and both its chat and its future parts run on Full access.
   await rt.approveFolder({ name: 'update_bot', callId: 'b1', agent: agentOf('a') }, { path: project, botId: made.id, who: { en: 'Coder', zh: ' Coder ' } })
   assert.equal((await call('update-bot', { id: made.id, workDir: project })).ok, true)

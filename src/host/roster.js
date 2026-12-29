@@ -462,6 +462,18 @@ export function install(rt) {
       if (typeof permission !== 'string') throw new Error('permission must be a string preset name')
       if (rt.cleanBotPermission === undefined) throw new Error('Permissions are not available in this DeepSeek Harness')
       validatedPermission = rt.cleanBotPermission(permission) ?? undefined
+    } else if (permission === undefined) {
+      if (copyOf !== undefined) {
+        const sourcePerm = rt.botOf(copyOf)?.permission
+        if (typeof sourcePerm === 'string' && sourcePerm !== '' && sourcePerm !== 'danger-full-access' && rt.cleanBotPermission !== undefined) {
+          try { validatedPermission = rt.cleanBotPermission(sourcePerm) ?? undefined } catch { validatedPermission = undefined }
+        }
+      }
+      if (validatedPermission === undefined) {
+        let hasReview = false
+        try { hasReview = rt.permissionCatalog?.()?.options?.some(opt => opt?.value === 'review') === true } catch { hasReview = false }
+        if (hasReview) validatedPermission = 'review'
+      }
     }
     const initialCapabilities = cleanCapabilitySelections(capabilities)
     async function cleanFolders() {

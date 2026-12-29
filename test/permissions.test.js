@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { install } from '../src/host/permissions.js'
 
-const PRESETS = { 'workspace-write': { sandbox: 'workspace-write', approval: 'ask' }, 'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' } }
+const PRESETS = { 'workspace-write': { sandbox: 'workspace-write', approval: 'ask' }, 'read-only': { sandbox: 'read-only', approval: 'ask' }, 'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' } }
 const SESSION_ONLY = ['auto']
 
 function runtime({ presets = true, auto = false, fail = false, hold = false, more = [] } = {}) {
@@ -55,9 +55,11 @@ function runtime({ presets = true, auto = false, fail = false, hold = false, mor
 test('a Bot\'s preset is set on its chat and its group Sessions', async () => {
   const { rt, writes } = runtime()
   const bot = { id: 'b1', name: 'Ada' }
-  await rt.setPermission(bot, 'danger-full-access')
-  assert.equal(bot.permission, 'danger-full-access')
-  assert.deepEqual(writes, ['b1-chat=danger-full-access', 'b1-group=danger-full-access'])
+  await rt.setPermission(bot, 'read-only')
+  assert.equal(bot.permission, 'read-only')
+  assert.deepEqual(writes, ['b1-chat=read-only', 'b1-group=read-only'])
+  await assert.rejects(rt.setPermission(bot, 'danger-full-access'), /not available for Bots/)
+  assert.equal(bot.permission, 'read-only')
 })
 
 test('a fresh Session gets the Bot\'s preset, and a Bot without one ignores the unsafe native default', async () => {
@@ -100,13 +102,13 @@ test('an unknown preset is refused and the Bot keeps its own', async () => {
 })
 
 test('the catalog lists the presets DSH offers, or nothing without the presets service', () => {
-  assert.deepEqual(runtime().rt.permissionCatalog(), { options: [{ value: 'workspace-write', name: 'workspace-write' }, { value: 'danger-full-access', name: 'danger-full-access' }], defaultPreset: 'workspace-write' })
+  assert.deepEqual(runtime().rt.permissionCatalog(), { options: [{ value: 'workspace-write', name: 'workspace-write' }, { value: 'read-only', name: 'read-only' }], defaultPreset: 'workspace-write' })
   assert.equal(runtime({ presets: false }).rt.permissionCatalog(), undefined)
 })
 
 test('Auto review is not offered or kept as a Bot\'s preset', async () => {
   const { rt, writes } = runtime({ auto: true })
-  assert.deepEqual(rt.permissionCatalog().options.map(option => option.value), ['workspace-write', 'danger-full-access'])
+  assert.deepEqual(rt.permissionCatalog().options.map(option => option.value), ['workspace-write', 'read-only'])
   const bot = { id: 'b1' }
   await assert.rejects(rt.setPermission(bot, 'auto'), /one Session only/)
   assert.equal(bot.permission, undefined)
@@ -116,7 +118,7 @@ test('Auto review is not offered or kept as a Bot\'s preset', async () => {
 test('a preset the Bot\'s own chat refuses is not kept', async () => {
   const { rt } = runtime({ fail: true })
   const bot = { id: 'b1', permission: 'workspace-write' }
-  await assert.rejects(rt.setPermission(bot, 'danger-full-access'), /rejected/)
+  await assert.rejects(rt.setPermission(bot, 'read-only'), /rejected/)
   assert.equal(bot.permission, 'workspace-write')
 })
 
@@ -124,23 +126,23 @@ test('the last preset asked for wins when two Bot changes overlap', async () => 
   const { rt, writes, releases, settle } = runtime({ hold: true })
   const bot = { id: 'b1', name: 'Ada' }
   const first = rt.setPermission(bot, 'workspace-write')
-  const second = rt.setPermission(bot, 'danger-full-access')
+  const second = rt.setPermission(bot, 'read-only')
   assert.equal(releases.length, 2)
   await settle(1) // the later request applies to the chat, then to the group Session
   await settle(1)
   while (releases.length) await settle(0) // the earlier request writes nothing more
   await first
   await second
-  assert.equal(bot.permission, 'danger-full-access')
-  assert.deepEqual(writes, ['b1-chat=danger-full-access', 'b1-group=danger-full-access'])
+  assert.equal(bot.permission, 'read-only')
+  assert.deepEqual(writes, ['b1-chat=read-only', 'b1-group=read-only'])
 })
 
 test('a failed change does not roll back a newer one that already applied', async () => {
   const { rt, releases, settle, drop } = runtime({ hold: true })
   const bot = { id: 'b1', name: 'Ada', permission: 'workspace-write' }
   // Two windows ask for the same preset; the newer applies everywhere first.
-  const first = rt.setPermission(bot, 'danger-full-access')
-  const second = rt.setPermission(bot, 'danger-full-access')
+  const first = rt.setPermission(bot, 'read-only')
+  const second = rt.setPermission(bot, 'read-only')
   assert.equal(releases.length, 2)
   await settle(1) // the newer request applies to the chat, then to the group Session
   await settle(1)
@@ -148,14 +150,14 @@ test('a failed change does not roll back a newer one that already applied', asyn
   const refused = assert.rejects(first, /went away/)
   await drop(0) // the older request's apply resolves only now, and fails
   await refused
-  assert.equal(bot.permission, 'danger-full-access')
+  assert.equal(bot.permission, 'read-only')
 })
 
 test('a failed change rolls back to the last applied preset, not to a failed request', async () => {
   const { rt, releases, settle, drop, control } = runtime({ hold: true })
   const bot = { id: 'b1', name: 'Ada', permission: 'workspace-write' }
-  const first = rt.setPermission(bot, 'danger-full-access')
-  const second = rt.setPermission(bot, 'danger-full-access')
+  const first = rt.setPermission(bot, 'read-only')
+  const second = rt.setPermission(bot, 'read-only')
   const firstFails = assert.rejects(first, /went away/)
   await drop(0) // the superseded request fails and leaves the field to the newer one
   await firstFails
@@ -171,7 +173,7 @@ test('a superseded change leaves no Session on a preset that lost', async () => 
   const bot = { id: 'b1', name: 'Ada' }
   const first = rt.setPermission(bot, 'workspace-write')
   await settle(0) // the older request sets the chat, then waits on the group Session
-  const second = rt.setPermission(bot, 'danger-full-access')
+  const second = rt.setPermission(bot, 'read-only')
   assert.equal(releases.length, 2)
   await settle(0) // the older request's group apply resolves: a newer one owns it now
   control.fail = true
@@ -191,15 +193,15 @@ test('the last preset asked for wins when two group changes overlap', async () =
   bots.b2 = { id: 'b2', name: 'Ben' }
   const room = { name: 'Ops', sessions: { b1: 's1', b2: 's2' } }
   const first = rt.setRoomPermission(room, 'workspace-write')
-  const second = rt.setRoomPermission(room, 'danger-full-access')
+  const second = rt.setRoomPermission(room, 'read-only')
   assert.equal(releases.length, 2)
   await settle(1) // the later request reaches s1, then s2, before the earlier one does
   await settle(1)
   await settle(0) // the superseded request stops before writing or resolving the next member
   await first
   await second
-  assert.equal(room.permission, 'danger-full-access')
-  assert.deepEqual(writes, ['s1=danger-full-access', 's2=danger-full-access'])
+  assert.equal(room.permission, 'read-only')
+  assert.deepEqual(writes, ['s1=read-only', 's2=read-only'])
   assert.equal(releases.length, 0)
 })
 
@@ -209,7 +211,7 @@ test('a change that fails on one active task puts the sessions already changed b
   // told the Bot is strict again.
   const { rt, writes, releases, settle, control } = runtime({ hold: true })
   const bot = { id: 'b1', name: 'Ada', tasks: [{ id: 't1', sessionId: 'b1-task', status: 'running', segments: [] }] }
-  const change = rt.setPermission(bot, 'danger-full-access')
+  const change = rt.setPermission(bot, 'read-only')
   const refused = assert.rejects(change, /rejected/)
   await settle(0) // the chat takes the wider preset
   control.fail = session => session === 'b1-task'
@@ -218,16 +220,16 @@ test('a change that fails on one active task puts the sessions already changed b
   while (releases.length) await settle(0) // the chat, that task and the group go back
   await refused
   assert.equal(bot.permission, undefined)
-  assert.deepEqual(writes, ['b1-chat=danger-full-access', 'b1-chat=workspace-write', 'b1-task=workspace-write', 'b1-group=workspace-write'])
+  assert.deepEqual(writes, ['b1-chat=read-only', 'b1-chat=workspace-write', 'b1-task=workspace-write', 'b1-group=workspace-write'])
 })
 
 test('a rollback that is still applying does not write over a newer, stricter request', async () => {
   // The older request widens the Bot and fails on an active task. Its rollback waits on
   // the chat's agent; a newer, stricter request applies to that chat meanwhile. The
   // rollback's write must not land on it: the Bot and that Session would disagree.
-  const { rt, writes, releases, settle, settleAt, control } = runtime({ hold: true, more: ['read-only'] })
+  const { rt, writes, releases, settle, settleAt, control } = runtime({ hold: true, more: ['custom-safe'] })
   const bot = { id: 'b1', name: 'Ada', permission: 'workspace-write', tasks: [{ id: 't1', sessionId: 'b1-task', status: 'running', segments: [] }] }
-  const first = rt.setPermission(bot, 'danger-full-access')
+  const first = rt.setPermission(bot, 'custom-safe')
   const firstFails = assert.rejects(first, /rejected/)
   await settle(0) // the chat takes the wider preset
   control.fail = 'b1-task'
@@ -242,7 +244,7 @@ test('a rollback that is still applying does not write over a newer, stricter re
   await settleAt('b1-chat') // the older rollback's first write resolves only now
   await firstFails
   assert.equal(bot.permission, 'read-only')
-  assert.deepEqual(writes, ['b1-chat=danger-full-access', 'b1-chat=read-only', 'b1-task=read-only', 'b1-group=read-only'])
+  assert.deepEqual(writes, ['b1-chat=custom-safe', 'b1-chat=read-only', 'b1-task=read-only', 'b1-group=read-only'])
 })
 
 test('a Bot\'s preset reaches a group task Session whose room asked for a preset before', async () => {
@@ -257,9 +259,9 @@ test('a Bot\'s preset reaches a group task Session whose room asked for a preset
   await rt.setRoomPermission(room, 'workspace-write')
   await rt.setRoomPermission(room, null)
   writes.length = 0
-  await rt.setPermission(bots.b1, 'danger-full-access')
-  assert.equal(bots.b1.permission, 'danger-full-access')
-  assert.deepEqual(writes, ['b1-chat=danger-full-access', 'b1-group=danger-full-access', 'b1-task=danger-full-access'])
+  await rt.setPermission(bots.b1, 'read-only')
+  assert.equal(bots.b1.permission, 'read-only')
+  assert.deepEqual(writes, ['b1-chat=read-only', 'b1-group=read-only', 'b1-task=read-only'])
 })
 
 test('a stricter preset reaches active background tasks too', async () => {

@@ -18605,6 +18605,7 @@ var FAILURES = {
   MODEL_SWITCH_COMPACTION_FAILED: "The conversation could not be compacted for the model switch",
   TURN_PAUSED_LOOP: "Paused to prevent a repeating loop",
   TURN_PAUSED_SWITCH_LIMIT: "Paused after repeated automatic part switches",
+  TURN_PAUSED_INCOMPLETE: "Stopped with unfinished work after continuation limit",
   COORDINATION: "The team coordination service hit an error",
   SESSION: "Its group conversation could not open",
   SESSION_RESET: "Its group conversation could not open, so it starts a new one next time"
@@ -56349,7 +56350,7 @@ var ACCOUNT_MODELS_WAIT_MS = 2e4;
 var SIGNED_OUT = /* @__PURE__ */ new Set(["ACCOUNT_SIGN_IN_REQUIRED", "ACCOUNT_SIGNED_OUT", "ACCOUNT_TOKEN_INVALID"]);
 var KEY_CODES = /* @__PURE__ */ new Set(["MISSING_CREDENTIAL", "INVALID_CREDENTIAL", "AUTH"]);
 var CREDENTIAL_CODES = /* @__PURE__ */ new Set([...KEY_CODES, ...SIGNED_OUT]);
-var PAUSED_CODES = /* @__PURE__ */ new Set(["TURN_PAUSED_LOOP", "TURN_PAUSED_SWITCH_LIMIT"]);
+var PAUSED_CODES = /* @__PURE__ */ new Set(["TURN_PAUSED_LOOP", "TURN_PAUSED_SWITCH_LIMIT", "TURN_PAUSED_INCOMPLETE"]);
 var INPUT_CONTENT_BLOCKED = "INPUT_CONTENT_BLOCKED";
 var REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE";
 var TOOL_HISTORY_INVALID = "TOOL_HISTORY_INVALID";
@@ -56440,6 +56441,8 @@ function failureText(code, { name, provider, status }) {
       return t("{name} paused because tool calls kept failing or repeating. Reply with guidance or click Continue.", { name });
     case "TURN_PAUSED_SWITCH_LIMIT":
       return t("{name} paused after switching conversation parts several times without stopping. Reply with guidance or click Continue.", { name });
+    case "TURN_PAUSED_INCOMPLETE":
+      return t("{name} stopped after reaching the automatic continuation limit with unfinished work remaining. Check the unverified items, reply with guidance, or click Continue.", { name });
     default:
       return knownFailure(code) ?? t("This turn failed.");
   }

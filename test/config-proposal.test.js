@@ -1325,7 +1325,7 @@ test('P0 Astra probe B: failed first save restores real installPermissions live 
     b1Permission: 'read-only',
     approvalPolicies: { b1: 'ask' },
     onPresetSet: (sessionId, name) => {
-      if (failTaskPreset && sessionId === 'b1-task' && name === 'danger-full-access') {
+      if (failTaskPreset && sessionId === 'b1-task' && name === 'workspace-write') {
         throw new Error('permission: task rejected')
       }
     },
@@ -1354,7 +1354,7 @@ test('P0 Astra probe B: failed first save restores real installPermissions live 
   // A subsequent permission edit that fails on an active task must roll back to request.applied === 'read-only'.
   rt.botOf('b1').tasks = [{ id: 't1', sessionId: 'b1-task', status: 'running', segments: [] }]
   failTaskPreset = true
-  await assert.rejects(rt.setPermission(rt.botOf('b1'), 'danger-full-access'), /task rejected/)
+  await assert.rejects(rt.setPermission(rt.botOf('b1'), 'workspace-write'), /task rejected/)
   failTaskPreset = false
   assert.equal(rt.botOf('b1').permission, 'read-only')
   assert.equal(presetModes.get('b1'), 'read-only')

@@ -2768,7 +2768,7 @@ export function install(rt) {
     (work?.apiRunId !== undefined && work.apiRunId !== null) || (work?.originKind ?? '') === 'request_dedup'
   )
 
-  const buildTerminalResultMeta = (coordDb, targetWork, outcome, bodyText, failure, long) => {
+  const buildTerminalResultMeta = (coordDb, targetWork, outcome, bodyText, failure, long, opts = undefined) => {
     const senderName = rt.botOf?.(targetWork.botId)?.name ?? 'The other Bot'
     const displayBody = long?.text ?? bodyText
     const parentWork = targetWork.parentWorkId ? coordDb.getWork(targetWork.parentWorkId) : undefined
@@ -2790,6 +2790,8 @@ export function install(rt) {
       ...(targetWork.workRef ? { workRef: targetWork.workRef } : {}),
       senderName,
       renderedText,
+      ...(opts?.incompleteContinuation === true ? { incompleteContinuation: true } : {}),
+      ...(Number.isInteger(opts?.openTodosCount) && opts.openTodosCount > 0 ? { openTodosCount: opts.openTodosCount } : {}),
       ...(long?.files?.length ? { files: long.files } : {}),
       ...(long?.length !== undefined ? { length: long.length, ...(Number.isFinite(long?.displayLength) ? { displayLength: long.displayLength } : {}) } : {}),
       source: {
@@ -4674,8 +4676,8 @@ export function install(rt) {
         || infoMatchesClaim(event.info, active)
       if (event.type === 'turn/ended' || event.type === 'turn/yielded') resetTransientRetryCount(coordDb, active.workId)
 
-      const buildResultMeta = (outcome, bodyText, failure, long, targetWork = work) => (
-        buildTerminalResultMeta(coordDb, targetWork, outcome, bodyText, failure, long)
+      const buildResultMeta = (outcome, bodyText, failure, long, targetWork = work, opts = undefined) => (
+        buildTerminalResultMeta(coordDb, targetWork, outcome, bodyText, failure, long, opts)
       )
 
       let blockedBotId
@@ -4945,7 +4947,12 @@ export function install(rt) {
           }
         } else {
           const senderName = rt.botOf?.(work.botId)?.name ?? 'The other Bot'
-          const fullText = rt.answerText?.(active.workId, event.text ?? '', senderName) ?? (event.text ?? '')
+          const baseText = rt.answerText?.(active.workId, event.text ?? '', senderName) ?? (event.text ?? '')
+          const incompleteContinuation = event.continuationExhausted === true
+          const openTodosCount = Number.isInteger(event.openTodosCount) && event.openTodosCount > 0 ? event.openTodosCount : 0
+          const fullText = incompleteContinuation && work.kind !== 'foreground'
+            ? `${baseText}${baseText ? '\n\n' : ''}[Note: automatic continuation limit reached${openTodosCount > 0 ? ` with ${openTodosCount} open todo item(s)` : ''}; remaining steps were not verified.]`
+            : baseText
           const parentWork = work.parentWorkId ? coordDb.getWork(work.parentWorkId) : undefined
           const needsResultFile = parentWork !== undefined && parentWork.kind !== 'foreground'
           const origLength = fullText.length > TEXT_KEPT ? fullText.length : undefined
@@ -4997,7 +5004,7 @@ export function install(rt) {
                   ? { resolveResultRef: () => rt.keepResultFile(active.workId, fullText) }
                   : {}),
                 resultMeta: {
-                  ...buildResultMeta('done', fullText, undefined, long),
+                  ...buildResultMeta('done', fullText, undefined, long, work, incompleteContinuation ? { incompleteContinuation: true, openTodosCount } : undefined),
                   ...(origLength !== undefined ? { resultLength: origLength } : {}),
                 },
               })
@@ -5788,6 +5795,28 @@ export function install(rt) {
     })
   }
 
+  function markCoordRetryPending({ sessionId, workId, claimToken, expectedDeliveryKey, nextDeliveryKey, note, text }) {
+    if (typeof workId !== 'string' || workId === '' || typeof expectedDeliveryKey !== 'string' || expectedDeliveryKey === '' || typeof nextDeliveryKey !== 'string' || nextDeliveryKey === '') {
+      return false
+    }
+    const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+    if (isStopped(coordDb) || typeof coordDb.setPendingRetry !== 'function') return false
+    const active = typeof sessionId === 'string' && sessionId !== '' ? activeClaims.get(sessionId) : undefined
+    if (active !== undefined) {
+      if (active.workId !== workId) return false
+      if (typeof claimToken === 'string' && claimToken !== '' && active.claimToken !== claimToken) return false
+      if (active.deliveryKey !== expectedDeliveryKey) return false
+    }
+    return coordDb.setPendingRetry({ workId, claimToken, expectedDeliveryKey, nextDeliveryKey, note, text })?.updated === true
+  }
+
+  function clearCoordRetryPending({ workId, claimToken, expectedDeliveryKey, nextDeliveryKey }) {
+    if (typeof workId !== 'string' || workId === '') return false
+    const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+    if (isStopped(coordDb) || typeof coordDb.clearPendingRetry !== 'function') return false
+    return coordDb.clearPendingRetry({ workId, claimToken, expectedDeliveryKey, nextDeliveryKey })?.cleared === true
+  }
+
   function rotateCoordRetryDelivery({ sessionId, workId, claimToken, expectedDeliveryKey, nextDeliveryKey }) {
     if (typeof workId !== 'string' || workId === '' || typeof nextDeliveryKey !== 'string' || nextDeliveryKey === '') {
       return false
@@ -5846,6 +5875,8 @@ export function install(rt) {
     adoptActiveDelivery,
     seedAdoptedLiveTurnEvidence,
     adoptDirectContinuation,
+    markCoordRetryPending,
+    clearCoordRetryPending,
     rotateCoordRetryDelivery,
     sendDirectContinuation,
     scanPendingDirectContinuations,
