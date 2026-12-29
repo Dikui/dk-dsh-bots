@@ -1,6 +1,10 @@
 // Japanese (ja) localization for DS Bot client and DSH settings namespaces.
 
 export const JA = {
+  'Folder "{name}" is outside this Bot\'s workspace. Add individual files, or add the folder in settings.': 'フォルダー「{name}」はこの Bot のワークスペース外にあります。個別のファイルを追加するか、設定でフォルダーを追加してください。',
+  'Cannot import "{name}" from a protected system or credential path.': '保護されたシステムまたは認証情報のパスから「{name}」を取り込めません。',
+  '"{name}" exceeds the 100 MB file import limit.': '「{name}」は 100 MB のファイル取り込み上限を超えています。',
+  'Could not add "{name}".': '「{name}」を追加できませんでした。',
   'Code review': 'コードレビュー',
   'Copywriting': 'コピー作成',
   'Analyze user needs, prioritize the product roadmap, and define measurable acceptance criteria.': 'ニーズを分析し、製品計画に優先順位を付け、検証可能な受け入れ基準を定めます。',

@@ -1482,6 +1482,8 @@ export interface HostRuntime {
   slimAvatars: any
   /** @owner src/host/bot-tasks.js */
   spawnBotHandoffTask: any
+  /** @owner src/host/input-inbox.js */
+  stageInputFiles: any
   /** @owner src/host/bot-tasks.js */
   startTask: any
   /** @owner src/host/resume.js */

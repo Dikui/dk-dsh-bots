@@ -1,6 +1,10 @@
 // Korean (ko) localization for DS Bot client and DSH settings namespaces.
 
 export const KO = {
+  'Folder "{name}" is outside this Bot\'s workspace. Add individual files, or add the folder in settings.': '폴더 "{name}"이(가) 이 Bot의 작업 공간 밖에 있습니다. 개별 파일을 추가하거나 설정에서 폴더를 추가하세요.',
+  'Cannot import "{name}" from a protected system or credential path.': '보호된 시스템 또는 자격 증명 경로에서 "{name}"을(를) 가져올 수 없습니다.',
+  '"{name}" exceeds the 100 MB file import limit.': '"{name}" 파일이 100 MB 가져오기 한도를 초과합니다.',
+  'Could not add "{name}".': '"{name}"을(를) 추가할 수 없습니다.',
   "24 hours": "24시간",
   "Last 7 days": "최근 7일",
   "Today {count}": "오늘 {count}",

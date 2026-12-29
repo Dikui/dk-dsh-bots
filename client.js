@@ -49,6 +49,10 @@ var ZH, HOST_ERRORS, HOST_ZH;
 var init_zh = __esm({
   "src/client/locales/zh.js"() {
     ZH = {
+      'Folder "{name}" is outside this Bot\'s workspace. Add individual files, or add the folder in settings.': "文件夹“{name}”不在该 Bot 的工作区内。请改传单个文件，或在设置中添加该文件夹。",
+      'Cannot import "{name}" from a protected system or credential path.': "无法从受保护的系统或凭证路径导入“{name}”。",
+      '"{name}" exceeds the 100 MB file import limit.': "“{name}”超过了 100 MB 的文件导入上限。",
+      'Could not add "{name}".': "无法添加“{name}”。",
       "Code review": "代码审查",
       "Copywriting": "文案创作",
       "Analyze user needs, prioritize the product roadmap, and define measurable acceptance criteria.": "分析用户需求，规划产品路线和优先级，制定可衡量的验收标准。",
@@ -2591,6 +2595,10 @@ var JA, HOST_ERRORS_JA, DSH_JA;
 var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
+      'Folder "{name}" is outside this Bot\'s workspace. Add individual files, or add the folder in settings.': "フォルダー「{name}」はこの Bot のワークスペース外にあります。個別のファイルを追加するか、設定でフォルダーを追加してください。",
+      'Cannot import "{name}" from a protected system or credential path.': "保護されたシステムまたは認証情報のパスから「{name}」を取り込めません。",
+      '"{name}" exceeds the 100 MB file import limit.': "「{name}」は 100 MB のファイル取り込み上限を超えています。",
+      'Could not add "{name}".': "「{name}」を追加できませんでした。",
       "Code review": "コードレビュー",
       "Copywriting": "コピー作成",
       "Analyze user needs, prioritize the product roadmap, and define measurable acceptance criteria.": "ニーズを分析し、製品計画に優先順位を付け、検証可能な受け入れ基準を定めます。",
@@ -5471,6 +5479,10 @@ var KO, HOST_ERRORS_KO, DSH_KO;
 var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
+      'Folder "{name}" is outside this Bot\'s workspace. Add individual files, or add the folder in settings.': '폴더 "{name}"이(가) 이 Bot의 작업 공간 밖에 있습니다. 개별 파일을 추가하거나 설정에서 폴더를 추가하세요.',
+      'Cannot import "{name}" from a protected system or credential path.': '보호된 시스템 또는 자격 증명 경로에서 "{name}"을(를) 가져올 수 없습니다.',
+      '"{name}" exceeds the 100 MB file import limit.': '"{name}" 파일이 100 MB 가져오기 한도를 초과합니다.',
+      'Could not add "{name}".': '"{name}"을(를) 추가할 수 없습니다.',
       "24 hours": "24시간",
       "Last 7 days": "최근 7일",
       "Today {count}": "오늘 {count}",
@@ -8396,6 +8408,10 @@ var ES, HOST_ERRORS_ES, DSH_ES;
 var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
+      'Folder "{name}" is outside this Bot\'s workspace. Add individual files, or add the folder in settings.': 'La carpeta "{name}" está fuera del espacio de trabajo de este Bot. Añade archivos individuales o agrega la carpeta en ajustes.',
+      'Cannot import "{name}" from a protected system or credential path.': 'No se puede importar "{name}" desde una ruta protegida del sistema o de credenciales.',
+      '"{name}" exceeds the 100 MB file import limit.': '"{name}" supera el límite de importación de 100 MB.',
+      'Could not add "{name}".': 'No se pudo añadir "{name}".',
       "24 hours": "24 horas",
       "Last 7 days": "Últimos 7 días",
       "Today {count}": "Hoy {count}",
@@ -11321,6 +11337,10 @@ var FR, HOST_ERRORS_FR, DSH_FR;
 var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
+      'Folder "{name}" is outside this Bot\'s workspace. Add individual files, or add the folder in settings.': "Le dossier « {name} » est hors de l’espace de travail de ce Bot. Ajoutez des fichiers individuels ou ajoutez le dossier dans les réglages.",
+      'Cannot import "{name}" from a protected system or credential path.': "Impossible d’importer « {name} » depuis un chemin système ou d’identifiants protégé.",
+      '"{name}" exceeds the 100 MB file import limit.': "« {name} » dépasse la limite d’importation de 100 Mo.",
+      'Could not add "{name}".': "Impossible d’ajouter « {name} ».",
       "24 hours": "24 heures",
       "Last 7 days": "7 derniers jours",
       "Today {count}": "Aujourd’hui {count}",
@@ -14201,6 +14221,10 @@ var DE, HOST_ERRORS_DE, DSH_DE;
 var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
+      'Folder "{name}" is outside this Bot\'s workspace. Add individual files, or add the folder in settings.': "Der Ordner „{name}“ liegt außerhalb des Arbeitsbereichs dieses Bots. Füge einzelne Dateien hinzu oder ergänze den Ordner in den Einstellungen.",
+      'Cannot import "{name}" from a protected system or credential path.': "„{name}“ kann nicht aus einem geschützten System- oder Zugangsdatenpfad importiert werden.",
+      '"{name}" exceeds the 100 MB file import limit.': "„{name}“ überschreitet das Importlimit von 100 MB.",
+      'Could not add "{name}".': "„{name}“ konnte nicht hinzugefügt werden.",
       "24 hours": "24 Stunden",
       "Last 7 days": "Letzte 7 Tage",
       "Today {count}": "Heute {count}",
@@ -70407,6 +70431,227 @@ function atSources({ roster, sessions, launched, iconFor }) {
   return [bots, chats];
 }
 
+// src/client/input-inbox.js
+init_i18n();
+var IMAGE_MEDIA_TYPES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+var isImageFile = (file) => IMAGE_MEDIA_TYPES.has(String(file?.type ?? "").toLowerCase());
+function formatInputFileMention(rawPath, isDirectory = false) {
+  if (typeof rawPath !== "string" || rawPath === "") return void 0;
+  const normalized2 = isDirectory ? `${rawPath.replace(/[\\/]+$/u, "")}/` : rawPath;
+  if (/[\u0000-\u001f\u007f-\u009f"]/u.test(normalized2)) return void 0;
+  return /\s/u.test(normalized2) ? `@"${normalized2}"` : `@${normalized2}`;
+}
+function extractTransferEntries(transfer, getHostPath) {
+  if (!transfer) return [];
+  const resolveHostPath = (file) => {
+    try {
+      const resolved = getHostPath?.(file);
+      return typeof resolved === "string" ? resolved : "";
+    } catch {
+      return "";
+    }
+  };
+  const entries3 = [];
+  const items = transfer.items;
+  if (items && typeof items.length === "number" && items.length > 0) {
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (!item || item.kind !== "file") continue;
+      const file = typeof item.getAsFile === "function" ? item.getAsFile() : null;
+      if (!file) continue;
+      const isDirectory = typeof item.webkitGetAsEntry === "function" && item.webkitGetAsEntry()?.isDirectory === true;
+      entries3.push({
+        file,
+        name: file.name || "file",
+        hostPath: resolveHostPath(file),
+        isDirectory
+      });
+    }
+    return entries3;
+  }
+  const files = transfer.files;
+  if (files && typeof files.length === "number") {
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      if (!file) continue;
+      entries3.push({
+        file,
+        name: file.name || "file",
+        hostPath: resolveHostPath(file),
+        isDirectory: false
+      });
+    }
+  }
+  return entries3;
+}
+function needsBotDesktopStaging(entries3) {
+  return Array.isArray(entries3) && entries3.some((entry) => entry.hostPath !== "" && (entry.isDirectory || !isImageFile(entry.file)));
+}
+function refusalNoticeText(result, translate = t) {
+  const name = result?.name || "file";
+  if (result?.code === "directory-outside-workspace") {
+    return translate(`Folder "{name}" is outside this Bot's workspace. Add individual files, or add the folder in settings.`, { name });
+  }
+  if (result?.code === "sensitive-path") {
+    return translate('Cannot import "{name}" from a protected system or credential path.', { name });
+  }
+  if (result?.code === "too-large") {
+    return translate('"{name}" exceeds the 100 MB file import limit.', { name });
+  }
+  return translate('Could not add "{name}".', { name });
+}
+async function handleStagedIntake({ ctx, actions, sessionId, entries: entries3, stageCall = call, translate = t }) {
+  const uploads = [];
+  const localItems = [];
+  for (const entry of entries3) {
+    if (entry.hostPath === "" || !entry.isDirectory && isImageFile(entry.file)) {
+      uploads.push(entry.file);
+    } else {
+      localItems.push(entry);
+    }
+  }
+  const references = [];
+  try {
+    const staged = localItems.length === 0 ? { results: [] } : await stageCall("stage-input-files", {
+      sessionId,
+      items: localItems.map((item) => ({
+        path: item.hostPath,
+        name: item.name,
+        isDirectory: item.isDirectory
+      }))
+    });
+    const results = Array.isArray(staged?.results) ? staged.results : [];
+    for (let idx = 0; idx < results.length; idx += 1) {
+      const result = results[idx];
+      if (!result) continue;
+      if (result.status === "staged" || result.status === "in-zone") {
+        const mention = formatInputFileMention(result.path, result.isDirectory === true);
+        if (mention === void 0) {
+          actions?.notice?.(refusalNoticeText({ code: "invalid-path", name: result.name }, translate), { tone: "warn" });
+          continue;
+        }
+        const label = result.isDirectory === true ? `${result.name}/` : result.name;
+        references.push({
+          source: "reference",
+          ref: mention,
+          label,
+          appearance: result.isDirectory === true ? "folder" : "file",
+          clipboardText: mention
+        });
+      } else if (result.status === "refused" && result.code === "missing" && !localItems[idx]?.isDirectory && localItems[idx]?.file) {
+        const raw = localItems[idx].file;
+        uploads.push(typeof File === "function" ? new File([raw], raw.name, { type: raw.type || "application/octet-stream", lastModified: raw.lastModified }) : raw);
+      } else if (result.status === "refused") {
+        actions?.notice?.(refusalNoticeText(result, translate), { tone: "warn" });
+      }
+    }
+    const binding = ctx?.sessions?.binding?.(sessionId);
+    const conversation = ctx?.get?.("conversation");
+    const sessionInput = binding ? conversation?.input?.for?.(binding.ctx) : void 0;
+    if (uploads.length > 0 && typeof conversation?.createDrafts === "function" && typeof sessionInput?.addAttachments === "function") {
+      const ordinary = binding?.session?.getSnapshot?.()?.subagent === null;
+      const drafts = conversation.createDrafts(sessionId, uploads, ordinary);
+      if (!sessionInput.addAttachments(drafts.map((draft) => draft.id))) {
+        conversation.releaseDraftAttachments?.(drafts);
+      }
+    }
+    if (references.length > 0) {
+      if (sessionInput?.addReferences?.(references) === false) {
+        actions?.notice?.(refusalNoticeText({ name: references[0].label }, translate), { tone: "warn" });
+      }
+    }
+  } catch (error) {
+    actions?.notice?.(error?.message ?? String(error), { tone: "warn" });
+  }
+}
+var EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+var COMPOSER_SELECTOR = "[data-composer-card][data-composer-session]";
+var MODAL_SELECTOR = '[role="dialog"][aria-modal="true"], [aria-modal="true"], dialog[open], [data-menu-popup], [role="menu"]';
+function isBotOrGroupComposerSession(snap, sessionId, isAgentSession2) {
+  if (typeof sessionId !== "string" || sessionId === "") return false;
+  if (isAgentSession2?.(sessionId) === true) return false;
+  if (snap?.agentOf?.[sessionId] !== void 0) return false;
+  if (snap?.agents?.some?.((agent) => agent?.sessions?.includes?.(sessionId)) === true) return false;
+  return chatOfSession(snap, sessionId) != null;
+}
+function resolveActiveComposerCard(event, kind, doc) {
+  const target = event?.target;
+  if (kind === "change") {
+    if (!target || String(target.tagName ?? "").toUpperCase() !== "INPUT" || target.type !== "file") return null;
+    return target.closest?.(COMPOSER_SELECTOR) ?? null;
+  }
+  if (kind === "drop") {
+    return target?.closest?.(COMPOSER_SELECTOR) ?? target?.closest?.("[data-conversation-content]")?.querySelector?.(COMPOSER_SELECTOR) ?? null;
+  }
+  if (kind === "paste") {
+    if (event.defaultPrevented || !event.clipboardData) return null;
+    const origin = event.composedPath?.()?.[0] ?? target;
+    const inside = origin?.closest?.(COMPOSER_SELECTOR) ?? target?.closest?.(COMPOSER_SELECTOR);
+    if (inside) return inside;
+    if (origin?.closest?.(EDITABLE_SELECTOR)) return null;
+    const candidate = doc?.querySelector?.(`[data-conversation-content] ${COMPOSER_SELECTOR}`) ?? null;
+    if (!candidate) return null;
+    if (typeof doc?.querySelectorAll === "function") {
+      const foreground = [...doc.querySelectorAll(MODAL_SELECTOR)].at(-1);
+      if (foreground !== void 0 && !foreground.contains?.(candidate)) return null;
+    }
+    return candidate;
+  }
+  return null;
+}
+function consumeEvent(event, kind) {
+  event.preventDefault?.();
+  event.stopPropagation?.();
+  event.stopImmediatePropagation?.();
+  if (kind === "change" && event.target) {
+    event.target.value = "";
+  } else if (kind === "drop" && event.target && typeof Event === "function") {
+    event.target.dispatchEvent?.(new Event("dragleave", { bubbles: true }));
+  }
+}
+function installInputInbox({
+  ctx,
+  roster,
+  actions,
+  isAgentSession: isAgentSession2,
+  doc = typeof document === "undefined" ? null : document,
+  getHostPath = (file) => globalThis.__DSH_HOST_PATHS__?.pathFor?.(file) ?? "",
+  stageCall = call
+}) {
+  if (!doc || typeof doc.addEventListener !== "function") return () => {
+  };
+  const handle = (kind) => (event) => {
+    const card = resolveActiveComposerCard(event, kind, doc);
+    if (!card) return;
+    if (card.closest?.("[inert], [hidden]")) return;
+    const fileInput = card.querySelector?.("input[type=file]");
+    if (fileInput?.disabled === true) return;
+    const sessionId = card.getAttribute?.("data-composer-session");
+    if (!sessionId) return;
+    const snap = roster.getSnapshot();
+    if (!isBotOrGroupComposerSession(snap, sessionId, isAgentSession2)) return;
+    const transfer = kind === "change" ? { files: event.target?.files } : kind === "drop" ? event.dataTransfer : event.clipboardData;
+    const entries3 = extractTransferEntries(transfer, getHostPath);
+    if (!needsBotDesktopStaging(entries3)) return;
+    const binding = ctx?.sessions?.binding?.(sessionId);
+    const sessionInput = binding ? ctx?.get?.("conversation")?.input?.for?.(binding.ctx) : void 0;
+    if (typeof sessionInput?.canInsertReferences === "function" && !sessionInput.canInsertReferences()) return;
+    consumeEvent(event, kind);
+    void handleStagedIntake({ ctx, actions, sessionId, entries: entries3, stageCall });
+  };
+  const onChange = handle("change");
+  const onDrop = handle("drop");
+  const onPaste = handle("paste");
+  doc.addEventListener("change", onChange, true);
+  doc.addEventListener("drop", onDrop, true);
+  doc.addEventListener("paste", onPaste, true);
+  return () => {
+    doc.removeEventListener("change", onChange, true);
+    doc.removeEventListener("drop", onDrop, true);
+    doc.removeEventListener("paste", onPaste, true);
+  };
+}
+
 // src/client/side-model.js
 init_i18n();
 var SIDE_SOURCE = "ds-bot-side";
@@ -95080,6 +95325,7 @@ ${rules.join("\n")}` : rules.join("\n");
     () => installCompiledStyles(ANNOTATION_CSS, "text-annotation"),
     () => installMentions(),
     () => installAtMenu(),
+    () => installInputInbox({ ctx, roster, actions, isAgentSession: isAgentSessionId }),
     () => ctx.uiConversation.views?.register(historyView),
     installHeader,
     () => shadow("conversation.chat.text-interaction", { key: "quote", priority: BOT_PRIORITY, locale: "messageQuotes", inject: face }, TextSelectionAction),

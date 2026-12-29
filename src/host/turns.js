@@ -2773,7 +2773,9 @@ export function install(rt) {
       ? (pauseNote === undefined || code !== 'TURN_PAUSED_LOOP'
           ? 'Your last turn was automatically paused to prevent a runaway loop, and the user clicked Continue. Re-evaluate your approach before repeating the same tool calls, then carry on.'
           : `Your last turn was automatically paused to prevent a runaway loop, and the user clicked Continue. The pause was triggered because ${pauseNoteDetail(pauseNote)}. Do not repeat that approach: change the parameters or the tool, try another way toward the goal, or explain to the user what is blocking you instead of calling the same failing tools again.`)
-      : `Your last turn failed${code ? ` (${code})` : ''} and the user has fixed it. Answer the user's last unanswered message.`
+      : BLOCKING_CODES.has(code)
+        ? `Your last turn failed${code ? ` (${code})` : ''} and the user has fixed it. Answer the user's last unanswered message.`
+        : `Your last turn failed${code ? ` (${code})` : ''} and is being retried. Permissions and folder access did not change — do not repeat a denied file access or call tools outside your active tool declarations. Answer the user's last unanswered message.`
     await rt.deliver({
       toId: bot.id,
       role: 'continue',

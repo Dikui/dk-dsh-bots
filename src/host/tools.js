@@ -3720,11 +3720,13 @@ export function install(rt) {
   const systemPromptPinner = createSystemPromptPinner({
     getEpoch: id => rt.contextRuntime?.epochOf?.(id) ?? 0,
   })
+  const historicalToolsBySession = new Map()
   ctx.effect(() => () => {
     disposed = true
     reapplyScheduled = false
     externalToolsChanged = false
     systemPromptPinner.clear()
+    historicalToolsBySession.clear()
     withToolMutation(undefined, () => {
       for (const id of Array.from(scoped.keys())) unscope(id)
     }, { notify: false })
@@ -4877,6 +4879,53 @@ export function install(rt) {
     return next()
   })
 
+  const addToolName = (set, item) => {
+    const name = typeof item === 'string' ? item : item?.name
+    if (typeof name === 'string' && name !== '') set.add(name)
+  }
+  const recordHistoricalToolsFromSession = (id, session) => {
+    let seen = historicalToolsBySession.get(id)
+    if (seen !== undefined) return seen
+    seen = new Set()
+    historicalToolsBySession.set(id, seen)
+    const headerTools = session?.header?.tools
+    if (Array.isArray(headerTools)) {
+      for (const item of headerTools) addToolName(seen, item)
+    }
+    let events
+    try { events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : undefined } catch { events = undefined }
+    if (Array.isArray(events)) {
+      for (const event of events) {
+        if (event?.type === 'tool/call') addToolName(seen, event.data?.name)
+        else if (event?.type === 'request/header' && Array.isArray(event.data?.header?.tools)) {
+          for (const item of event.data.header.tools) addToolName(seen, item)
+        }
+        else if (event?.type === 'tool/update') {
+          if (Array.isArray(event.data?.tools)) {
+            for (const item of event.data.tools) addToolName(seen, item)
+          }
+          if (Array.isArray(event.data?.added)) {
+            for (const item of event.data.added) addToolName(seen, item)
+          }
+        }
+      }
+    }
+    return seen
+  }
+  const makeDropTool = (id, { requireScoped = true } = {}) => {
+    const hidden = new Set([...HIDDEN_TOOLS, ...hiddenSessionTools(id)])
+    const held = scoped.get(id)
+    const isRelay = isRoomRelaySession(id)
+    const dropTool = tool => hidden.has(tool?.name) || !evaluateTool(rt, id, tool?.name, {
+      toolDef: tool,
+      held,
+      isRelay,
+      requireScoped,
+      honorTaskPrefixSchema: true,
+      hiddenSessionTools: hidden,
+    }).allow
+    return { hidden, held, isRelay, dropTool }
+  }
   const systemPrompt = ctx.get?.('systemPrompt') ?? ctx.systemPrompt
   const assemblyToolSteps = new WeakMap()
   // DSH 0.3 projects toolStep.declarations after variables run. Filter a copy
@@ -4886,33 +4935,28 @@ export function install(rt) {
     const previous = assemblyToolSteps.get(context)
     if (previous && context.toolStep === previous.filtered) context.toolStep = previous.original
     assemblyToolSteps.delete(context)
+    flushPendingToolMasks()
     const id = scope?.session?.id ?? agent?.session?.id ?? agent?.id
     if (!scope || !rt.isBotSession(id)) return
-    const prefixes = connectorPrefixesFor(rt.selfOf(id))
-    if (!prefixes.some(Boolean)) return
+    if (!scoped.has(id) && rt.hasLoaded?.() !== false) {
+      try { hideBotUnusedTools(scope) } catch { /* scopeTeamTools will retry/warn */ }
+    }
     const original = context.toolStep
     const tools = original?.agent === scope ? original.declarations : scope.ctx?.tools?.getAll?.(scope)
-    if (!Array.isArray(tools)) return
-    const enabled = tools.filter(tool => !matchesConnectorPrefix(tool.name, prefixes))
+    if (!Array.isArray(tools) || (tools.length === 1 && tools[0]?.name === 'run_code')) return
+    const held = scoped.get(id)
+    const { dropTool } = makeDropTool(id, { requireScoped: held !== undefined })
+    const prefixes = connectorPrefixesFor(rt.selfOf(id))
+    const enabled = tools.filter(tool => !dropTool(tool) && !matchesConnectorPrefix(tool?.name, prefixes))
     if (enabled.length === tools.length) return
     const filtered = ToolStep.capture({ getAll: () => enabled }, scope)
     context.toolStep = filtered
     assemblyToolSteps.set(context, { original, filtered })
   })
 
-  const filterAssembled = (agent, id, assembled) => {
+  const filterAssembled = (agent, id, assembled, context) => {
     if (!rt.isBotSession(id) || assembled === undefined || assembled === null) return assembled
-    const hidden = new Set([...HIDDEN_TOOLS, ...hiddenSessionTools(id)])
-    const held = scoped.get(id)
-    const isRelay = isRoomRelaySession(id)
-    const dropTool = tool => hidden.has(tool?.name) || !evaluateTool(rt, id, tool?.name, {
-      toolDef: tool,
-      held,
-      isRelay,
-      requireScoped: true,
-      honorTaskPrefixSchema: true,
-      hiddenSessionTools: hidden,
-    }).allow
+    const { hidden, held, isRelay, dropTool } = makeDropTool(id)
     const dropSection = section => !evaluatePromptSection(rt, id, section?.name, {
       agent,
       held,
@@ -4920,16 +4964,58 @@ export function install(rt) {
       requireScoped: true,
       hiddenSessionTools: hidden,
     })
-    const dropContext = context => HIDDEN_CONTEXTS.has(context?.name)
+    const dropContext = contextEntry => HIDDEN_CONTEXTS.has(contextEntry?.name)
     const filterTools = Array.isArray(assembled.tools) && assembled.tools.some(dropTool)
+    const nextTools = filterTools ? assembled.tools.filter(tool => !dropTool(tool)) : assembled.tools
     const filterSections = Array.isArray(assembled.sections) && assembled.sections.some(dropSection)
+    let nextSections = filterSections ? assembled.sections.filter(section => !dropSection(section)) : assembled.sections
     const filterContexts = Array.isArray(assembled.contexts) && assembled.contexts.some(dropContext)
-    if (!filterTools && !filterSections && !filterContexts) return assembled
+    const nextContexts = filterContexts ? assembled.contexts.filter(contextEntry => !dropContext(contextEntry)) : assembled.contexts
+
+    let availabilityChanged = false
+    if (!isRelay && Array.isArray(nextSections)) {
+      const seen = recordHistoricalToolsFromSession(id, agent?.session)
+      const activeTools = Array.isArray(nextTools)
+        ? nextTools
+        : (Array.isArray(context?.toolStep?.declarations)
+          ? context.toolStep.declarations
+          : (() => {
+              try { return agent?.ctx?.tools?.getAll?.(agent) ?? [] } catch { return [] }
+            })()).filter(tool => !dropTool(tool))
+      const activeNames = new Set(activeTools.map(tool => tool?.name).filter(name => typeof name === 'string' && name !== ''))
+      const revoked = [...seen]
+        .filter(name => !activeNames.has(name) && name !== 'run_code' && !hidden.has(name))
+        .sort()
+        .slice(0, 24)
+      for (const name of activeNames) seen.add(name)
+      if (revoked.length > 0) {
+        const lines = [
+          '## Tool availability',
+          'Only call tools present in your active tool declarations for this turn. Never attempt to call undeclared, revoked, or unapproved tools; if a task requires an unavailable tool, explain what is unavailable in plain text.',
+          `Tools used or listed earlier in this conversation that are no longer available: ${revoked.join(', ')}. Do not call them.`,
+        ]
+        const entry = { name: 'bot-tool-availability', order: 10325, interpolate: false, text: lines.join('\n') }
+        const withoutPrev = nextSections.filter(section => section?.name !== 'bot-tool-availability')
+        let insertAt = withoutPrev.length
+        for (let i = 0; i < withoutPrev.length; i += 1) {
+          const secOrder = withoutPrev[i]?.order
+          if (typeof secOrder === 'number' && secOrder > 10325) {
+            insertAt = i
+            break
+          }
+        }
+        withoutPrev.splice(insertAt, 0, entry)
+        nextSections = withoutPrev
+        availabilityChanged = true
+      }
+    }
+
+    if (!filterTools && !filterSections && !filterContexts && !availabilityChanged) return assembled
     return {
       ...assembled,
-      ...filterTools ? { tools: assembled.tools.filter(tool => !dropTool(tool)) } : {},
-      ...filterSections ? { sections: assembled.sections.filter(section => !dropSection(section)) } : {},
-      ...filterContexts ? { contexts: assembled.contexts.filter(context => !dropContext(context)) } : {},
+      ...filterTools ? { tools: nextTools } : {},
+      ...(filterSections || availabilityChanged) ? { sections: nextSections } : {},
+      ...filterContexts ? { contexts: nextContexts } : {},
     }
   }
 
@@ -4979,7 +5065,7 @@ export function install(rt) {
         }
       }
     }
-    const filtered = filterAssembled(agent, id, assembled)
+    const filtered = filterAssembled(agent, id, assembled, context)
     if (!rt.isBotSession(id) || rt.contextRuntime?.isLocal?.(agent?.session ?? id) === true) return filtered
     return systemPromptPinner.stabilize(agent, id, filtered)
   })
@@ -5041,6 +5127,23 @@ export function install(rt) {
     }
   }
   ctx.on('session/event', (session, event) => {
+    if (event.type === 'tool/call') {
+      const id = session?.id
+      if (id !== undefined && typeof event.data?.name === 'string' && event.data.name !== '' && rt.isBotSession(id)) {
+        const seen = recordHistoricalToolsFromSession(id, session)
+        seen.add(event.data.name)
+      }
+      return
+    }
+    if (event.type === 'request/header') {
+      const id = session?.id
+      const headerTools = event.data?.header?.tools
+      if (id !== undefined && Array.isArray(headerTools) && rt.isBotSession(id)) {
+        const seen = recordHistoricalToolsFromSession(id, session)
+        for (const item of headerTools) addToolName(seen, item)
+      }
+      return
+    }
     if (event.type === 'turn/start') {
       const id = session?.id
       if (id !== undefined) {
@@ -5069,8 +5172,14 @@ export function install(rt) {
   ctx.on?.('agent/disposed', ({ agent }) => {
     const id = agent?.id ?? agent?.session?.id
     const sessionId = agent?.session?.id
-    if (typeof sessionId === 'string') systemPromptPinner.forget(sessionId)
-    if (typeof id === 'string' && id !== sessionId) systemPromptPinner.forget(id)
+    if (typeof sessionId === 'string') {
+      systemPromptPinner.forget(sessionId)
+      historicalToolsBySession.delete(sessionId)
+    }
+    if (typeof id === 'string' && id !== sessionId) {
+      systemPromptPinner.forget(id)
+      historicalToolsBySession.delete(id)
+    }
     if (id === undefined) return
     liveRoomPartTurns.delete(id)
     if (scoped.get(id)?.agent === agent) unscope(id)
@@ -5078,7 +5187,10 @@ export function install(rt) {
     keptUp.delete(id)
   })
   rt.onSessionReleased?.((id) => {
-    if (typeof id === 'string') systemPromptPinner.forget(id)
+    if (typeof id === 'string') {
+      systemPromptPinner.forget(id)
+      historicalToolsBySession.delete(id)
+    }
     liveRoomPartTurns.delete(id)
     unscope(id)
     calledInPosts.delete(id)

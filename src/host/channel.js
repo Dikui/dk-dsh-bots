@@ -175,6 +175,7 @@ const OWNER_ENDPOINTS = new Set([
   'external-thread-messages',
   'external-thread-answer-question',
   'external-thread-send',
+  'stage-input-files',
 ])
 
 function requiresOwnerRoute(endpoint, payload) {
@@ -1102,6 +1103,15 @@ export function install(rt) {
     'stage-upload-chunk': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.chunk(body, meta)) },
     'stage-upload-finish': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.finish(body, meta)) },
     'stage-upload-abort': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.abort(body, meta)) },
+  })
+  registerChannelRoutes('input-inbox', {
+    'stage-input-files': {
+      readOnly: false,
+      handler: async ({ body, signal }) => {
+        await rt.load()
+        return rt.stageInputFiles({ sessionId: body?.sessionId, items: body?.items, signal })
+      },
+    },
   })
   registerChannelRoutes('parts', partsRoutes(rt))
   registerChannelRoutes('script-schedules', scheduleScriptRoutes(rt))

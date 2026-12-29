@@ -1,6 +1,10 @@
 // Simplified Chinese (zh) localization for DS Bot client and host messages.
 
 export const ZH = {
+  'Folder "{name}" is outside this Bot\'s workspace. Add individual files, or add the folder in settings.': '文件夹“{name}”不在该 Bot 的工作区内。请改传单个文件，或在设置中添加该文件夹。',
+  'Cannot import "{name}" from a protected system or credential path.': '无法从受保护的系统或凭证路径导入“{name}”。',
+  '"{name}" exceeds the 100 MB file import limit.': '“{name}”超过了 100 MB 的文件导入上限。',
+  'Could not add "{name}".': '无法添加“{name}”。',
   'Code review': '代码审查',
   'Copywriting': '文案创作',
   'Analyze user needs, prioritize the product roadmap, and define measurable acceptance criteria.': '分析用户需求，规划产品路线和优先级，制定可衡量的验收标准。',

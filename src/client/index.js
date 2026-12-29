@@ -30,6 +30,7 @@ import { HeaderPill } from './header.js'
 import { watchAgentTerminals } from './agent-terminals.js'
 import { ComposerPlus, ComposerVoice, DraftKeeper, menuIcons } from './composer.js'
 import { CHATS_SOURCE, atSources } from './at-menu.js'
+import { installInputInbox } from './input-inbox.js'
 import { SIDE_CSS, sideSource } from './side-chat.js'
 import { closingReplyText } from './speech.js'
 import { AnsweredReply, WIDGET_CSS } from './widget-cell.js'
@@ -1108,6 +1109,7 @@ export function apply(ctx) {
     () => installCompiledStyles(ANNOTATION_CSS, 'text-annotation'),
     () => installMentions(),
     () => installAtMenu(),
+    () => installInputInbox({ ctx, roster, actions, isAgentSession: isAgentSessionId }),
     () => ctx.uiConversation.views?.register(historyView),
     installHeader,
     () => shadow('conversation.chat.text-interaction', { key: 'quote', priority: BOT_PRIORITY, locale: 'messageQuotes', inject: face }, TextSelectionAction),

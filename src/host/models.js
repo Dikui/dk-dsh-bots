@@ -59,11 +59,16 @@ const GEMINI_MALFORMED = new Set([
   'Provider stopped with: MALFORMED_RESPONSE',
   'Unhandled stop reason: MALFORMED_RESPONSE',
 ])
+const DEGENERATE_TURN_ERROR = /\bthe turn degenerated again after (?:the|\d+) continuation nudges?\b/i
+const DEGENERATE_STEP_RETRIES = 1
+const isDegenerateTurnFailure = failure =>
+  typeof failure?.message === 'string' && DEGENERATE_TURN_ERROR.test(failure.message)
 
 function failureCode(failure) {
   const code = failure?.code
   if (typeof code !== 'string' || code === '') return code
   if (code === 'PI_AI_ERROR' && GEMINI_MALFORMED.has(failure?.message)) return 'MALFORMED_RESPONSE'
+  if (code === 'PI_AI_ERROR' && isDegenerateTurnFailure(failure)) return 'MALFORMED_RESPONSE'
   if (code === 'PI_AI_ERROR' && isOverloadFailure(failure)) return 'SERVER'
   return normalizeFailureCode(failure)
 }
@@ -227,6 +232,7 @@ export function install(rt) {
   const groupRetries = new WeakMap()
   const stallTimeoutRetries = new WeakMap()
   const singleToolRetries = new WeakMap()
+  const degenerateTurnRetries = new WeakMap()
   const scheduledTurns = new WeakMap()
   const effortSteps = new Map()
   const effortReplays = new Map()
@@ -613,12 +619,26 @@ export function install(rt) {
       return 'For this response only, call at most one tool. If you need more than one tool, wait for the result before calling another.'
     },
   })
+  serviceOf(ctx, 'systemPrompt')?.context?.({
+    name: 'ds-bot:degenerate-turn-retry',
+    order: 0,
+    required: true,
+    text: ({ agent, signal }) => {
+      if (agent === undefined || signal === undefined || signal.aborted || degenerateTurnRetries.get(signal) !== agent.id) return ''
+      degenerateTurnRetries.delete(signal)
+      return 'Your previous response produced no usable output (often caused by attempting to call a tool absent from your active tool declarations). For this response only, either call a tool explicitly declared in your current tool schema or reply directly in plain text explaining what is blocking you. Do not attempt undeclared tools.'
+    },
+  })
   // A retry after malformed tool-call arguments (often parallel calls fused into one) asks for
   // one tool call, whoever decided the retry.
   const askOneTool = (agent, signal, failure) => {
     if (signal !== undefined && (failure.code === 'INVALID_TOOL_ARGUMENTS' || (failure.code === 'MALFORMED_RESPONSE' && failure.message?.startsWith('Tool call "')))) {
       singleToolRetries.set(signal, agent.id)
     }
+  }
+  const armMalformedHint = (agent, signal, failure) => {
+    if (signal !== undefined && isDegenerateTurnFailure(failure)) degenerateTurnRetries.set(signal, agent.id)
+    else askOneTool(agent, signal, failure)
   }
   onRequestFailure(ctx, async (payload, next) => {
     const { agent, turn, step, signal, failure } = payload
@@ -725,26 +745,29 @@ export function install(rt) {
       }
     }
     if (!MALFORMED_TOOL_CODES.has(code) || signal?.aborted || !rt.isBotSession(agent.id)) return decided
+    const isDegenerate = isDegenerateTurnFailure(failure)
     // A retry policy may name MALFORMED_RESPONSE (DSH 0.2.2-rc.5 offers it as a choice), so
     // dsh-llm-retry may retry first.
     if (decided !== undefined) {
-      if (decided.kind === 'retry') askOneTool(agent, signal, failure)
+      if (decided.kind === 'retry') armMalformedHint(agent, signal, failure)
       return decided
     }
+    if (isDegenerate && (hadOutputBeforeNext || stepProducedOutput(agent, turn, step))) return undefined
     let retries = malformedRetries.get(agent)
     if (retries?.turn !== turn || retries?.step !== step) {
       retries = { turn, step, count: 0 }
       malformedRetries.set(agent, retries)
     }
+    if (isDegenerate && retries.count >= DEGENERATE_STEP_RETRIES) return undefined
     // One retry budget: the DS Bot budget does not follow a DSH budget already spent on this
     // failure, a Gemini stop's PI_AI_ERROR or a MALFORMED_RESPONSE that a normal policy names.
     if (code !== failure.code && policy?.mode !== 'always' && dshRetries(policy, failure.code)) return undefined
     if (code === failure.code && policy?.mode === 'normal' && dshRetries(policy, code)) return undefined
     if (!canRetryPolicy(policy, code, retries.count + 1)) return undefined
     retries.count += 1
-    rt.warn(`Retrying malformed model response for ${agent.id} (turn ${turn}, step ${step}, retry ${retries.count}/${MALFORMED_RETRIES})`)
+    rt.warn(`Retrying malformed model response for ${agent.id} (turn ${turn}, step ${step}, retry ${retries.count}/${isDegenerate ? DEGENERATE_STEP_RETRIES : MALFORMED_RETRIES})`)
     if (!await waitRetryDelay(250, signal)) return undefined
-    askOneTool(agent, signal, failure)
+    armMalformedHint(agent, signal, failure)
     return { kind: 'retry' }
   }, { prepend: true })
 

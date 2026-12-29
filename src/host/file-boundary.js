@@ -27,6 +27,8 @@ import { within } from './folders.js'
 import { fileTargetsOf } from './native-targets.js'
 
 export const FILE_BOUNDARY_ISSUE = 'File access denied: '
+export const STAGED_INBOX_COMPONENT = '.bot-inbox'
+const OUTSIDE_FOLDERS_ERROR = 'the path is outside the authorized folders — ask the user to add or drag the file into the chat, or share its folder in settings; do not probe with other tools'
 
 const FILE_READ_TOOLS = new Set(['read', 'read_image', 'glob', 'grep', 'document_render'])
 const FILE_WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor', 'document_convert', 'document_recalculate'])
@@ -264,6 +266,13 @@ function insideProtectedComponent(rootPath, realPath) {
   return rel.split(sep).find(part => fold(part) === GIT_METADATA || fold(part) === WORKTREES_CONTROL)
 }
 
+function insideStagedInbox(rootPath, realPath) {
+  const rel = relative(rootPath, realPath)
+  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false
+  const first = rel.split(sep)[0]
+  return first !== undefined && first.toLowerCase() === STAGED_INBOX_COMPONENT
+}
+
 function hardLinked(realPath) {
   try {
     const info = lstatSync(realPath)
@@ -296,8 +305,11 @@ function checkTarget(roots, cwd, raw, { write = false } = {}) {
   const resolved = resolvePath(cwd, raw)
   if (resolved.error !== undefined) return resolved
   const root = findRoot(roots, resolved.real)
-  if (root === undefined) return { error: 'the path is outside the authorized folders' }
+  if (root === undefined) return { error: OUTSIDE_FOLDERS_ERROR }
   if (write && (root.mode !== 'write' || root.secret === true)) return { error: 'the authorized folder is read-only' }
+  if (write && insideStagedInbox(root.path, resolved.real)) {
+    return { error: 'staged inbox files are read-only; copy the file to a writable path before modifying it' }
+  }
   const protectedPart = insideProtectedComponent(root.path, resolved.real)
   if (protectedPart !== undefined) return { error: `direct access to protected path "${protectedPart}" is not available` }
   if (hardLinked(resolved.real)) return { error: 'hard-linked files are not available' }
@@ -451,7 +463,7 @@ export function checkFileTool(rt, sessionId, exec, scope) {
   // never a legitimate file inside the zone.
   if (!targets.search && Array.isArray(targets.paths) && nonEmpty(cwd)) {
     for (const raw of targets.paths) {
-      if (/(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) && pathEscapes(roots, cwd, raw)) return 'the path is outside the authorized folders'
+      if (/(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) && pathEscapes(roots, cwd, raw)) return OUTSIDE_FOLDERS_ERROR
     }
   }
   // The Session working directory is a convenience, never a sandbox: when the

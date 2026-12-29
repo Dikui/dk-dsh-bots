@@ -36,6 +36,7 @@ import * as agentCommands from './src/host/agent-commands.js'
 import * as tasks from './src/host/tasks.js'
 import * as approvals from './src/host/approvals.js'
 import * as extraFolders from './src/host/extra-folders.js'
+import * as inputInbox from './src/host/input-inbox.js'
 import * as resume from './src/host/resume.js'
 import * as memoryFacade from './src/host/memory-facade.js'
 import * as memoryEngineBridge from './src/host/memory-engine-bridge.js'
@@ -77,7 +78,7 @@ export { name, inject } from './src/host/entry.js'
 // module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
 // after every listener that rewrites them; hostGuard checks a call before tools do;
 // extraFolders answers an approval ahead of approvals, which would show it to the user.
-const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, hostGuard, prompt, timeContext, tools, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memoryFacade, memoryEngineBridge, dreamLearning, parts, botTasks, changes, images, avatarLibrary, secrets, botOcr, capabilities, schedules, inbox, cacheKey, providerGate, requestTags, usage, telemetryGuard, thinking, media, sessionControls, deepViewAssets, sessionFollow, jobs, channel, goalSkills, legacyRoutes, botsService]
+const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, hostGuard, prompt, timeContext, tools, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, inputInbox, resume, memoryFacade, memoryEngineBridge, dreamLearning, parts, botTasks, changes, images, avatarLibrary, secrets, botOcr, capabilities, schedules, inbox, cacheKey, providerGate, requestTags, usage, telemetryGuard, thinking, media, sessionControls, deepViewAssets, sessionFollow, jobs, channel, goalSkills, legacyRoutes, botsService]
 
 export function apply(ctx, config = {}) {
   // Never patch socket prototypes in a process shared with native DSH.

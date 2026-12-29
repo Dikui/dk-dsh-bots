@@ -1,6 +1,10 @@
 // Spanish (es) localization for DS Bot client and DSH settings namespaces.
 
 export const ES = {
+  'Folder "{name}" is outside this Bot\'s workspace. Add individual files, or add the folder in settings.': 'La carpeta "{name}" está fuera del espacio de trabajo de este Bot. Añade archivos individuales o agrega la carpeta en ajustes.',
+  'Cannot import "{name}" from a protected system or credential path.': 'No se puede importar "{name}" desde una ruta protegida del sistema o de credenciales.',
+  '"{name}" exceeds the 100 MB file import limit.': '"{name}" supera el límite de importación de 100 MB.',
+  'Could not add "{name}".': 'No se pudo añadir "{name}".',
   "24 hours": "24 horas",
   "Last 7 days": "Últimos 7 días",
   "Today {count}": "Hoy {count}",

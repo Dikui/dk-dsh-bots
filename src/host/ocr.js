@@ -577,7 +577,7 @@ async function readOcrInput({ path, attachmentId, exec, ctx, options, maxBytes, 
   if (typeof options.allowPath === 'function') {
     const allowed = await options.allowPath(processPath, { exec, cwd })
     if (allowed !== true) {
-      throw errors.invalid(`${path} is outside this Bot's allowed workspace folders`)
+      throw errors.invalid(`${path} is outside this Bot's allowed workspace folders — ask the user to add or drag the file into the chat, or share its folder in settings; do not probe with other tools`)
     }
   }
   const bytes = await fs.readBytes(target, signal, maxBytes)
