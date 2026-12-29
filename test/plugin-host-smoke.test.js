@@ -962,12 +962,19 @@ test('Agent keeps native settings, and switching Bots on and off releases its UI
     const stop = host.slots.register({ name: 'sidebar.settings', priority: 0, children: {
       'settings.section': { kind: 'list', scope: 'root' },
     } }, native)
+    // Stand in for the subscription plugin's right-hand composer control.
+    const speedId = 'dk-dsh-subscriptions-speed'
+    const stopSpeed = host.slots.register({ name: 'conversation.input.right', id: speedId, order: 90, priority: 0 }, () => 'Fast')
+    const speed = () => host.slots.entries('conversation.input.right')
+      .filter(entry => entry.options.id === speedId)
+      .sort((a, b) => a.options.priority - b.options.priority)[0].component()
     const built = loadBuiltClientBundle(dom.window)
     const fiber = await host.root.plugin({ name: 'dk-dsh-bots', inject: built.inject, apply: built.apply })
     await delay(40)
     const entry = host.slots.entries('sidebar.footer.action').find(e => e.options.id === 'bot-return')
     const { actions, hooks } = entry.options.inject()
     const checkNative = () => {
+      assert.equal(speed(), 'Fast', 'Agent keeps the subscription speed control')
       assert.equal(host.slots.entries('sidebar.settings').length, 1)
       assert.equal(host.slots.entries('sidebar.settings')[0].component, native)
       assert.equal(host.slots.entries('sidebar.workspaces').length, 0)
@@ -980,6 +987,8 @@ test('Agent keeps native settings, and switching Bots on and off releases its UI
     checkNative()
     for (let pass = 0; pass < 2; pass++) {
       actions.setSurface('bot')
+      assert.equal(speed(), null, 'Bot conversations hide subscription speed')
+      assert.ok(host.slots.entries('conversation.input.right').some(entry => entry.options.id === 'bot-voice'))
       assert.equal(host.slots.entries('sidebar.settings').length, 2)
       assert.equal(host.slots.entries('settings.section').length, 0)
       assert.equal(host.slots.entries('sidebar.workspaces').length, 1)
@@ -994,6 +1003,7 @@ test('Agent keeps native settings, and switching Bots on and off releases its UI
     host.sessionList.set({ ids: ['native'], byId: { native: { id: 'native', retainedBy: { mainView: 1 } } } })
     actions.setSurface('bot')
     assert.equal(host.slots.entries('conversation.session.header').length, 0, 'unknown session keeps its native conversation')
+    assert.equal(speed(), 'Fast', 'a native session inside the Bot shell keeps its speed control')
     host.sessionList.set({ ...bots, byId: { ...bots.byId, native: { id: 'native', retainedBy: {} } } })
     actions.setSurface('agent')
     assert.equal(host.calls.openedSessions.at(-1), 'native')
@@ -1003,6 +1013,7 @@ test('Agent keeps native settings, and switching Bots on and off releases its UI
     await fiber.dispose()
     assert.deepEqual(host.calls.fiberErrors, [])
     assert.equal(host.slots.entries('sidebar.footer.action').length, 0)
+    stopSpeed()
     stop()
   } finally {
     await host.root.fiber.dispose()

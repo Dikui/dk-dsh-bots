@@ -1190,6 +1190,8 @@ export function apply(ctx) {
     () => shadow('conversation.input.left', { id: 'bot-draft', order: -120, inject: face }, DraftKeeper),
     () => shadow('conversation.input.left', { id: 'bot-paste', order: -110, inject: face }, PasteGuard),
     () => shadow('conversation.input.left', { id: 'bot-plus', order: -100, inject: face }, ComposerPlus),
+    // Hide the subscription picker only in Bot conversations; the provider still owns speed.
+    () => shadow('conversation.input.right', { id: 'dk-dsh-subscriptions-speed', order: 90, priority: BOT_PRIORITY }, Nothing),
     () => shadow('conversation.input.right', { id: 'bot-voice', order: 100, inject: face }, ComposerVoice),
     // Blocking question & approval interactions render in the conversation tail via
     // `PluginTail`; suppress DSH's own composer takeover while keeping the composer visible.
