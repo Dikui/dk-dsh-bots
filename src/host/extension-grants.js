@@ -240,8 +240,28 @@ function extensionPendingRecord(rt, botId) {
 export function extensionGrantSummary(rt, botId) {
   const live = extensionGrantCandidates(rt, botId)
   if (!live) return undefined
+  const bot = typeof botId === 'string' && botId !== ''
+    ? (rt?.botOf?.(botId) ?? rt?.state?.bots?.[botId])
+    : undefined
+  const approvedMembers = grantsOf(bot)
   const stored = extensionPendingRecord(rt, botId)
   const pending = [...live.pending]
+  if (approvedMembers) {
+    for (const liveEntry of pending) {
+      const prevApproved = Object.hasOwn(approvedMembers, liveEntry.key) ? approvedMembers[liveEntry.key] : undefined
+      if (
+        plain(prevApproved)
+        && prevApproved.kind === liveEntry.kind
+        && prevApproved.capability === (liveEntry.capability ?? '')
+        && typeof prevApproved.digest === 'string'
+        && prevApproved.digest !== ''
+        && typeof liveEntry.digest === 'string'
+        && prevApproved.digest !== liveEntry.digest
+      ) {
+        liveEntry.changed = true
+      }
+    }
+  }
   const seenKeys = new Set(pending.map(entry => entry.key))
   for (const [key, entry] of Object.entries(stored)) {
     const clean = sanitizeEntry(entry)

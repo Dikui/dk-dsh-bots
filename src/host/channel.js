@@ -23,7 +23,7 @@ import { dispatchExternalQuestionAnswer } from './coordination-db.js'
 import { botAccessRoutes } from './bot-access-policy.js'
 import { teamAvailabilityRoutes } from './team-availability.js'
 import { publicConfigProposal } from './tools.js'
-import { answerProposal, findConfigProposal, reopenProposal, publicProposalsView, serializeProposalOp } from './grant-approvals.js'
+import { SKIP_PROPOSAL_RECONCILE, answerProposal, findConfigProposal, reopenProposal, publicProposalsView, serializeProposalOp } from './grant-approvals.js'
 
 const PROXY_HEADERS = [
   'forwarded',
@@ -1019,6 +1019,9 @@ export function install(rt) {
       learning: rt.learningView?.() ?? {},
       learningSettled: rt.learningSettledView?.() ?? {},
       capabilityStatuses: rt.capabilityStatusesView(),
+      extensionGrants: Object.fromEntries(Object.values(state.bots ?? {}).map(bot => [
+        bot.id, rt.extensionGrantSummary?.(bot.id) ?? { members: [], pending: [] },
+      ])),
       // Why this host cannot write the team, or null. It changes without a save — the
       // other dsh can quit while this window stays open and this host takes the lock
       // over — so a window learns that it may write again without a reload.
@@ -1393,7 +1396,7 @@ export function install(rt) {
               rt.assertTeamWriteLease(lease, 'config-proposal-update-bot')
             }
             attemptedUpdateBot = true
-            await applyUpdateBot(target.id, updatePatch)
+            await applyUpdateBot(target.id, { ...updatePatch, [SKIP_PROPOSAL_RECONCILE]: true })
             botUpdated = true
           }
           if (secretChange !== undefined) {
@@ -1466,7 +1469,7 @@ export function install(rt) {
         if (attemptedUpdateBot) {
           if (botUpdated) {
             if (Object.keys(rollbackPatch).length > 0) {
-              await applyUpdateBot(target.id, rollbackPatch).catch(restoreError => {
+              await applyUpdateBot(target.id, { ...rollbackPatch, [SKIP_PROPOSAL_RECONCILE]: true }).catch(restoreError => {
                 rt.warn?.('ds-bot: config rollback failed for %s: %s', target.id, restoreError?.message ?? restoreError)
               })
             }

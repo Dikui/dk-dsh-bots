@@ -8,8 +8,33 @@ import {
   withAllBotLocks,
 } from './bot-access-policy.js'
 import { buildTeamCapabilities } from './team-capabilities.js'
+import { reconcileBotProposals } from './grant-approvals.js'
 
 const fields = { shared: 'disabledNames', tool: 'disabledTools', skill: 'disabledSkills', mcp: 'disabledMcpServers' }
+
+function wrapWithTeamProposalReconcile(rt, tx) {
+  let batches = []
+  const rollbackBatches = () => {
+    for (let i = batches.length - 1; i >= 0; i -= 1) batches[i].rollback()
+    batches = []
+  }
+  return {
+    tx: {
+      apply: (...args) => {
+        rollbackBatches()
+        tx.apply(...args)
+        batches = Object.keys(rt.state?.bots ?? {}).map(botId => reconcileBotProposals(rt, botId))
+      },
+      rollback: (...args) => {
+        rollbackBatches()
+        tx.rollback(...args)
+      },
+    },
+    notify: () => {
+      for (const batch of batches) batch.notify()
+    },
+  }
+}
 
 // User-only. A pause is an overlay, never a rewrite of individual assignments.
 export function teamAvailabilityRoutes(rt) {
@@ -45,7 +70,13 @@ export function teamAvailabilityRoutes(rt) {
                 consumedIds: decided ? [id] : [],
                 nextGlobalGrants: next,
               })
-              await commit(update)
+              if (enabled) {
+                const reconciled = wrapWithTeamProposalReconcile(rt, update)
+                await commit(reconciled.tx)
+                reconciled.notify()
+              } else {
+                await commit(update)
+              }
               bumpBotSessionEpochs(rt, Object.keys(rt.state.bots), 'global-tool-grants-changed')
               rt.reapplyToolMasks?.()
             }
@@ -95,17 +126,30 @@ export function teamAvailabilityRoutes(rt) {
                 nextGlobalGrants: nextGrants,
                 extraEdits: availabilityChanged ? [{ target: library, key, value: nextValues }] : [],
               })
-              await commit(update)
+              if (enabled) {
+                const reconciled = wrapWithTeamProposalReconcile(rt, update)
+                await commit(reconciled.tx)
+                reconciled.notify()
+              } else {
+                await commit(update)
+              }
               bumpBotSessionEpochs(rt, Object.keys(rt.state.bots), 'global-tool-grants-changed')
               rt.reapplyToolMasks?.()
             } else if (availabilityChanged) {
-              await commit({
+              const tx = {
                 apply: () => { library[key] = nextValues },
                 rollback: () => {
                   if (before === undefined) delete library[key]
                   else library[key] = before
                 },
-              })
+              }
+              if (enabled) {
+                const reconciled = wrapWithTeamProposalReconcile(rt, tx)
+                await commit(reconciled.tx)
+                reconciled.notify()
+              } else {
+                await commit(tx)
+              }
               if (kind !== 'shared') {
                 bumpBotSessionEpochs(rt, Object.keys(rt.state.bots), 'team-access-changed')
                 rt.reapplyToolMasks?.()

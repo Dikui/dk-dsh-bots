@@ -1857,6 +1857,12 @@ body[data-bt-effects=off] :is(.bt-spin,.bt-model-spin,.bt-mem-spin,.bt-loading-s
 .bt-learning-kind{flex:none;font-size:14px;line-height:20px;font-weight:600}
 .bt-learning-sum{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:20px;color:var(--bt-ink-2)}
 .bt-learning-island-panel .bt-island-panel-body{gap:8px}
+.bt-ext-grant-island-panel .bt-island-panel-body{gap:8px}
+.bt-ext-grant-list{display:flex;flex-direction:column;gap:6px;padding:2px 0}
+.bt-ext-grant-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:6px 10px;border-radius:8px;background:var(--bt-hover);min-width:0;font-size:13px;line-height:1.5}
+.bt-ext-grant-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.bt-ext-grant-kind{font-size:12px;line-height:1.4;color:var(--bt-ink-3)}
+.bt-ext-grant-name{font:.875em/1.5 var(--bt-mono);font-weight:500;color:var(--bt-ink);overflow-wrap:anywhere}
 .bt-learning-corroborated{margin:4px 0 0;font-size:12px;line-height:17px;color:var(--bt-ink-3)}
 .bt-learning-share{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--bt-line)}
 .bt-learning-share-label{font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}

@@ -1363,7 +1363,15 @@ export function install(rt) {
         return await rt.resumeRoomPause(dbWork.roomId, { workId: dbWork.workId }) === true
       }
       const res = rt.resumeWork?.(rawKey, { resumeChain: true, resetProgress: true, reason: 'user_resume' })
-      return res?.resumed === true
+      if (res?.resumed === true) {
+        if (dbWork?.originKind === 'external') {
+          const extRootId = dbWork.rootWorkId ?? dbWork.meta?.rootWorkId ?? (dbWork.externalRunId ? dbWork.workId : undefined)
+          if (extRootId) notifyExternalTransition(extRootId)
+        }
+        rt.inboxChanged?.()
+        return true
+      }
+      return false
     } finally {
       resumingWorks.delete(rawKey)
     }

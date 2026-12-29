@@ -39,7 +39,7 @@ const GROUP_OF = {
   approval: 'decide', question: 'decide', view: 'decide', secret: 'decide', config: 'decide',
   computer: 'decide', handoff: 'decide', goal: 'decide',
   blocked: 'fix', model: 'fix', 'room-paused': 'fix',
-  learning: 'suggest',
+  learning: 'suggest', 'extension-grant': 'suggest',
 }
 const TEXT_MAX = 300
 const clip = value => (typeof value === 'string' ? value.trim().slice(0, TEXT_MAX) : '')
@@ -284,8 +284,9 @@ export function install(rt) {
       }
     }
 
-    // Active config & permission proposals, attributed strictly to their target `botId`
-    // (preserving `externalContext` for origin badges and root external-thread routing).
+    // Active config & permission proposals, attributed to the Bot whose chat holds
+    // the card (`ownerBotId`). Skip orphaned proposals when either the owning chat
+    // Bot or target Bot has been deleted so no ghost wait leaks onto another row.
     for (const [ownerBotId, list] of Object.entries(state.configProposals ?? {})) {
       for (const proposal of Array.isArray(list) ? list : []) {
         if (!proposal || typeof proposal.id !== 'string' || proposal.id.trim() === '') continue
@@ -293,11 +294,38 @@ export function install(rt) {
           || (proposal.kind === 'access' && proposal.status === 'partially_approved' && Array.isArray(proposal.accessItems) && proposal.accessItems.some(i => i?.state === 'pending'))
         if (!activePending) continue
         if (typeof proposal.sessionId === 'string' && proposal.sessionId !== '' && archived(proposal.sessionId)) continue
-        const botId = typeof proposal.botId === 'string' && proposal.botId !== '' ? proposal.botId : ownerBotId
+        if (rt.botOf(ownerBotId) === undefined) continue
+        if (typeof proposal.botId === 'string' && proposal.botId !== '' && rt.botOf(proposal.botId) === undefined) continue
+        const botId = ownerBotId
         add('config', proposal.id, proposal.createdAt, { botId, ...(typeof proposal.sessionId === 'string' ? { sessionId: proposal.sessionId } : {}) }, {
           ...(clip(proposal.reason) ? { text: clip(proposal.reason) } : {}),
           ...(proposal.taskId !== undefined ? { taskId: proposal.taskId } : {}),
           ...(proposal.externalContext !== undefined ? { externalContext: proposal.externalContext } : {}),
+        })
+      }
+    }
+
+    // Pending or changed extension snapshot approvals (per Bot, non-blocking suggestion).
+    if (typeof rt.extensionGrantSummary === 'function') {
+      for (const bot of Object.values(state.bots ?? {})) {
+        if (!bot || typeof bot.id !== 'string' || rt.botOf(bot.id) === undefined) continue
+        const pending = rt.extensionGrantSummary(bot.id)?.pending
+        if (!Array.isArray(pending) || pending.length === 0) continue
+        const actionable = pending.filter(entry =>
+          entry
+          && !entry.missing
+          && typeof entry.digest === 'string'
+          && /^[0-9a-f]{64}$/.test(entry.digest))
+        if (actionable.length === 0) continue
+        const capKeys = new Set(actionable.map(entry => entry.capability || entry.key).filter(Boolean))
+        const capabilityCount = Math.max(1, capKeys.size)
+        const changed = actionable.some(entry => entry.changed === true)
+        const names = [...new Set(actionable.map(entry => entry.capability || entry.name || entry.toolName || entry.key).filter(Boolean))]
+        add('extension-grant', bot.id, bot.updatedAt ?? bot.createdAt ?? 0, { botId: bot.id }, {
+          count: actionable.length,
+          capabilityCount,
+          ...(changed ? { changed: true } : {}),
+          ...(clip(names.join(', ')) ? { text: clip(names.join(', ')) } : {}),
         })
       }
     }

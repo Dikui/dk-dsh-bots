@@ -8,6 +8,7 @@ import { botMcpContext } from './bot-mcp.js'
 import { own } from './store.js'
 import { activeTasksOf, isMissingSessionError } from './threads.js'
 import { bumpBotSessionEpochs } from './bot-access-policy.js'
+import { reconcileBotProposals } from './grant-approvals.js'
 import { canonicalJson, parseSharedCapabilityId } from './grant-id.js'
 
 const EXTENSION_WRAPPED = Symbol.for('ds-bot.extensionTeamToolWrapped')
@@ -753,6 +754,7 @@ export function install(rt) {
       || Object.values(bot.pendingExtensionGrants ?? {}).some(entry => entry?.capability === name)
     )
     const changed = capsChanged
+    let reconciled = null
     if (changed || snap.computed !== null || willDetachCleanup) {
       await commitMutation({
         apply: () => {
@@ -776,6 +778,10 @@ export function install(rt) {
               else delete bot.pendingExtensionGrants
             }
           }
+          if (attached) {
+            reconciled?.rollback?.()
+            reconciled = reconcileBotProposals(rt, bot.id)
+          }
         },
         rollback: () => {
           if (capsChanged && bot.capabilities === nextCapabilities) {
@@ -783,6 +789,8 @@ export function install(rt) {
             else delete bot.capabilities
           }
           restoreAutoApproveSnapshot(snap)
+          reconciled?.rollback?.()
+          reconciled = null
         },
       })
     }
@@ -792,6 +800,7 @@ export function install(rt) {
       wasEmpty,
       shouldSyncPending: changed || snap.computed !== null || willDetachCleanup,
       shouldNotify: snap.computed !== null || willDetachCleanup,
+      reconciled,
     }
     return {
       capabilities,
@@ -811,6 +820,34 @@ export function install(rt) {
     if (effects.shouldNotify) {
       notifyExtensionGrantChange(bot)
     }
+    effects.reconciled?.notify?.()
+  }
+  const withBotLockIfAvailable = (botId, fn) => (
+    typeof rt.withBotLock === 'function' && typeof botId === 'string' && botId !== ''
+      ? rt.withBotLock(botId, fn)
+      : fn()
+  )
+  const reconcileProposalsAfterCapabilityGrant = async (botId) => {
+    if (!botId) return
+    let reconciled = null
+    await serializeMutation(async () => withBotLockIfAvailable(botId, async () => {
+      await rt.load()
+      if (rt.readOnly?.() !== undefined) return
+      const probe = reconcileBotProposals(rt, botId)
+      if (!probe.changed) return
+      probe.rollback()
+      await commitMutation({
+        apply: () => {
+          reconciled?.rollback?.()
+          reconciled = reconcileBotProposals(rt, botId)
+        },
+        rollback: () => {
+          reconciled?.rollback?.()
+          reconciled = null
+        },
+      })
+    }))
+    reconciled?.notify?.()
   }
   const changeAttachment = async (endpoint, { name, bot: targetRef }, callerId) => {
     let target
@@ -1682,42 +1719,62 @@ export function install(rt) {
     }
     if (endpoint === 'capability-save') return capabilitySave(body, { ui: true })
     if (endpoint === 'capability-delete') return capabilityDelete(body.name, { ui: true })
-    if (endpoint === 'capability-approve') return serializeMutation(async () => {
-      await rt.load()
-      writeCheck()
-      const items = ensureLibrary()
-      const item = own(items, String(body.name ?? ''))
-      if (!item || item.kind !== 'mcp' || item.transport !== 'stdio') throw new Error(`No unapproved stdio MCP named ${body.name}.`)
-      const beforeApproved = item.approved
-      const beforeUpdatedAt = item.updatedAt
-      const nextUpdatedAt = Date.now()
-      await commitMutation({
-        apply: () => {
-          item.approved = true
-          item.updatedAt = nextUpdatedAt
-        },
-        rollback: () => {
-          if (own(ensureLibrary(), item.name) === item && item.updatedAt === nextUpdatedAt) {
-            item.approved = beforeApproved
-            item.updatedAt = beforeUpdatedAt
-          }
-        },
+    if (endpoint === 'capability-approve') {
+      const approvedItem = await serializeMutation(async () => {
+        await rt.load()
+        writeCheck()
+        const items = ensureLibrary()
+        const item = own(items, String(body.name ?? ''))
+        if (!item || item.kind !== 'mcp' || item.transport !== 'stdio') throw new Error(`No unapproved stdio MCP named ${body.name}.`)
+        const beforeApproved = item.approved
+        const beforeUpdatedAt = item.updatedAt
+        const nextUpdatedAt = Date.now()
+        await commitMutation({
+          apply: () => {
+            item.approved = true
+            item.updatedAt = nextUpdatedAt
+          },
+          rollback: () => {
+            if (own(ensureLibrary(), item.name) === item && item.updatedAt === nextUpdatedAt) {
+              item.approved = beforeApproved
+              item.updatedAt = beforeUpdatedAt
+            }
+          },
+        })
+        return item
       })
-      return item
-    })
+      const affectedBots = Object.values(state.bots ?? {}).filter(b => Array.isArray(b?.capabilities) && b.capabilities.includes(approvedItem.name))
+      for (const b of affectedBots) {
+        await trackBotAgents(b, { liveOnly: false }).catch(() => {})
+      }
+      if (affectedBots.length > 0) {
+        await syncPendingExtensions().catch(() => {})
+        for (const b of affectedBots) {
+          try { notifyExtensionGrantChange(b) } catch {}
+          await reconcileProposalsAfterCapabilityGrant(b.id)
+        }
+      }
+      return approvedItem
+    }
     if (endpoint === 'bot-capability') {
       let bot
       let result
       await serializeMutation(async () => {
-        await rt.load()
-        writeCheck()
-        bot = rt.botOf(String(body.botId ?? ''))
-        if (!bot) throw new Error('Unknown Bot')
-        const name = String(body.name ?? '')
-        if (!own(library(), name)) throw new Error(`No capability named ${name}.`)
-        result = await applyAttachment(bot, name, body.attached === true, { autoApprove: body.attached === true })
+        const targetId = String(body.botId ?? '')
+        await withBotLockIfAvailable(targetId, async () => {
+          await rt.load()
+          writeCheck()
+          bot = rt.botOf(targetId)
+          if (!bot) throw new Error('Unknown Bot')
+          const name = String(body.name ?? '')
+          if (!own(library(), name)) throw new Error(`No capability named ${name}.`)
+          result = await applyAttachment(bot, name, body.attached === true, { autoApprove: body.attached === true })
+        })
       })
       await finishAttachmentEffects(bot, result?.effects)
+      if (body.attached === true && bot?.id) {
+        await reconcileProposalsAfterCapabilityGrant(bot.id)
+      }
       return { capabilities: result.capabilities, changed: result.changed }
     }
     throw new Error('Unknown capability operation.')
@@ -1994,35 +2051,48 @@ export function install(rt) {
         }
         return { item: finalSummary?.item, recipients: finalSummary?.recipients ?? [] }
       }
-      const approve = Array.isArray(body.approve) ? body.approve : []
-      const deny = Array.isArray(body.deny) ? body.deny : []
-      const revokeAll = body.action === 'revoke-all'
-      if (!revokeAll && approve.length === 0 && deny.length === 0) {
-        return { botId: bot.id, grants: publicExtensionGrants(bot.extensionGrants ?? { version: 1, members: {} }), summary: rt.extensionGrantSummary?.(bot.id) }
-      }
-      const snap = snapshotBotGrantState(bot)
-      let next
-      if (revokeAll) {
-        const keep = new Set(Array.isArray(body.keep) ? body.keep : [])
-        const members = Object.entries(plainExtensionGrants(bot.extensionGrants).members)
-        next = extensionGrantsWithMembers(bot, Object.fromEntries(members.filter(([key]) => keep.has(key))))
-      } else {
-        next = applyExtensionGrantDecision(extensionDecisionRt(), bot.id, { approve, deny })
-      }
-      await commitMutation({
-        apply: () => {
-          // Apply then refresh the pending map synchronously: a grant change
-          // can never leave a stale pending row behind (and vice versa).
-          if (revokeAll) delete bot.approvedCapabilitySources
-          bot.extensionGrants = next
-          const fresh = pendingRecordFor(bot.id) ?? {}
-          if (Object.keys(fresh).length > 0) bot.pendingExtensionGrants = fresh
-          else if (Object.hasOwn(bot, 'pendingExtensionGrants')) delete bot.pendingExtensionGrants
-        },
-        rollback: () => restoreAutoApproveSnapshot(snap),
+      return withBotLockIfAvailable(bot.id, async () => {
+        const liveBot = resolveExtensionBot(body)
+        const approve = Array.isArray(body.approve) ? body.approve : []
+        const deny = Array.isArray(body.deny) ? body.deny : []
+        const revokeAll = body.action === 'revoke-all'
+        if (!revokeAll && approve.length === 0 && deny.length === 0) {
+          return { botId: liveBot.id, grants: publicExtensionGrants(liveBot.extensionGrants ?? { version: 1, members: {} }), summary: rt.extensionGrantSummary?.(liveBot.id) }
+        }
+        const snap = snapshotBotGrantState(liveBot)
+        let next
+        if (revokeAll) {
+          const keep = new Set(Array.isArray(body.keep) ? body.keep : [])
+          const members = Object.entries(plainExtensionGrants(liveBot.extensionGrants).members)
+          next = extensionGrantsWithMembers(liveBot, Object.fromEntries(members.filter(([key]) => keep.has(key))))
+        } else {
+          next = applyExtensionGrantDecision(extensionDecisionRt(), liveBot.id, { approve, deny })
+        }
+        let reconciled = null
+        await commitMutation({
+          apply: () => {
+            // Apply then refresh the pending map synchronously: a grant change
+            // can never leave a stale pending row behind (and vice versa).
+            if (revokeAll) delete liveBot.approvedCapabilitySources
+            liveBot.extensionGrants = next
+            const fresh = pendingRecordFor(liveBot.id) ?? {}
+            if (Object.keys(fresh).length > 0) liveBot.pendingExtensionGrants = fresh
+            else if (Object.hasOwn(liveBot, 'pendingExtensionGrants')) delete liveBot.pendingExtensionGrants
+            if (!revokeAll && approve.length > 0) {
+              reconciled?.rollback?.()
+              reconciled = reconcileBotProposals(rt, liveBot.id)
+            }
+          },
+          rollback: () => {
+            restoreAutoApproveSnapshot(snap)
+            reconciled?.rollback?.()
+            reconciled = null
+          },
+        })
+        reconciled?.notify?.()
+        notifyExtensionGrantChange(liveBot)
+        return { botId: liveBot.id, grants: publicExtensionGrants(next), summary: rt.extensionGrantSummary?.(liveBot.id) }
       })
-      notifyExtensionGrantChange(bot)
-      return { botId: bot.id, grants: publicExtensionGrants(next), summary: rt.extensionGrantSummary?.(bot.id) }
     })
   }
   const notifyExtensionGrantChange = (bot) => {
@@ -2039,6 +2109,7 @@ export function install(rt) {
     for (const sid of sessions) rt.onBotSkillsChanged?.(sid)
     bumpBotSessionEpochs(rt, [bot.id], 'extension-grants-changed')
     rt.reapplyToolMasks?.()
+    rt.inboxChanged?.()
   }
   rt.extensionGrantsDecide = extensionGrantsDecide
   let secretsRev = 0

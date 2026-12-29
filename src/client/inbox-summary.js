@@ -31,6 +31,7 @@ const isRootExternalThreadItem = item => Boolean(
  */
 export function waitsOf(roster, { botId, roomId, externalThreadId }) {
   const items = inboxItems(roster).filter(item => {
+    if (item.kind === 'extension-grant') return false
     if (roomId !== undefined) return item.roomId === roomId
     if (item.roomId !== undefined || item.botId !== botId) return false
     if (externalThreadId !== undefined) {

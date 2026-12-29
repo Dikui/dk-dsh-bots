@@ -8,7 +8,7 @@ export const INBOX_SECTIONS = [['decide', 'Your call'], ['fix', 'Needs a fix'], 
 const TAGS = {
   approval: 'Approval', question: 'Question', view: 'Form', secret: 'Secret', connector: 'Connector', mail: 'Email',
   computer: 'Computer', handoff: 'Hand-off', goal: 'Goal', blocked: 'Stopped', model: 'No model', paused: 'Paused',
-  'room-paused': 'Paused', learning: 'Proposal', config: 'Permission', extension: 'Proposal',
+  'room-paused': 'Paused', learning: 'Proposal', config: 'Permission', extension: 'Proposal', 'extension-grant': 'Capabilities',
 }
 
 /** The item's tag key, before `t`: what kind of thing waits. */
@@ -41,6 +41,12 @@ export function inboxSummary(item, t, nameOf = () => undefined) {
       return [to ? t('Hand-off to {name} paused', { name: to }) : t('Hand-off paused'), text].filter(Boolean).join(' · ')
     }
     case 'room-paused': return t('Paused after {count} relays', { count: item.count ?? item.limit ?? 0 })
+    case 'extension-grant': {
+      const count = Math.max(1, Number(item.capabilityCount ?? item.count) || 1)
+      return item.changed
+        ? t('{count} capabilities changed and need re-approval', { count })
+        : t('{count} capabilities need approval', { count })
+    }
     default: return text
   }
 }

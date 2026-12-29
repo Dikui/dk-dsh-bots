@@ -21,6 +21,7 @@ import { PendingHandoff } from './handoff-card.js'
 import { ProposalCard } from './dream-proposals.js'
 import { ConfigProposalCard } from './config-proposal-card.js'
 import { ExtensionRequestCard, useExtensionRequestIndex } from './extension-requests.js'
+import { ExtensionGrantReviewCard, actionableExtensionGrantsOf } from './extension-grant-card.js'
 import { sendsOnEnter } from './enter-key.js'
 import { currentPart, previewOf } from './text.js'
 import { t } from './i18n.js'
@@ -53,6 +54,9 @@ function outcomeOf(kind, choice) {
   if (kind === 'learning') {
     if (choice === true) return { tone: 'ok', label: 'Approved' }
     if (choice === false) return { tone: 'reject', label: 'Declined' }
+  }
+  if (kind === 'extension-grant') {
+    return choice === false ? { tone: 'reject', label: 'Revoked' } : { tone: 'ok', label: 'Approved' }
   }
   return DEFAULT_OUTCOME
 }
@@ -121,6 +125,11 @@ function resolvePayload(item, bot, roster, hooks) {
     }
     case 'extension':
       return hooks.extensionByRef?.[item.ref] ?? null
+    case 'extension-grant': {
+      if (!bot) return null
+      const list = actionableExtensionGrantsOf(roster, item.botId)
+      return list.length > 0 ? list : null
+    }
     case 'room-paused':
     case 'blocked': return true
     default: return null
@@ -209,6 +218,8 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
       { rethrow: true, outcome: outcomeOf('learning', approve) },
     ),
     configProposalAnswer: (id, approve, extra) => run(() => actions.configProposalAnswer(id, approve, extra), { rethrow: true, outcome: { tone: approve ? 'ok' : 'reject', label: approve ? 'Approved' : 'Rejected' } }),
+    approveExtensionGrants: (botId, entries) => run(() => actions.approveExtensionGrants(botId, entries), { rethrow: true, outcome: outcomeOf('extension-grant', true) }),
+    decideExtensionGrant: (botId, row, approve) => run(() => actions.decideExtensionGrant(botId, row, approve), { rethrow: true, outcome: outcomeOf('extension-grant', approve) }),
     answerExternalQuestion: args => run(() => actions.answerExternalQuestion(args), { rethrow: true, outcome: DEFAULT_OUTCOME }),
     ...(bot ? {
       openBrowser: (id) => {
@@ -260,6 +271,18 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     case 'extension':
       return payload
         ? h(ExtensionRequestCard, { item: payload, readOnly })
+        : openFallback()
+    case 'extension-grant':
+      return Array.isArray(payload) && payload.length > 0 && bot
+        ? h(ExtensionGrantReviewCard, {
+            bot,
+            entries: payload,
+            actions: guardedActions,
+            readOnly,
+            onOpenCapabilities: typeof guardedActions.showDetails === 'function'
+              ? () => guardedActions.showDetails(bot.id, 'capabilities')
+              : null,
+          })
         : openFallback()
     case 'room-paused':
       return compact('Continue', () => { if (!readOnly) void run(() => actions.resumeRoomPause(item.roomId)) }, { disabled: busy || readOnly, dotTone: 'warn' })

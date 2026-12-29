@@ -1064,3 +1064,168 @@ test('Inbox scrubs SecretCard on settle, keeps cards mounted across filter switc
   const manualRow = rowOf(manualTree, 'handoff:bh-9')
   assert.equal(all(manualRow, node => node.type === 'button' && textOf(node) === 'Open in chat').length, 1, 'manual hold without callId falls back to single Open in chat card')
 })
+
+test('Scheme A: InboxPane renders extension-grant suggestion, HeaderPill shows island pod, and DetailsDrawer honors startTab=capabilities', async (t) => {
+  const restore = withDom()
+  const prevMutationObserver = globalThis.MutationObserver
+  globalThis.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  }
+  const noop = () => {}
+  globalThis.document.documentElement = {
+    ...globalThis.document.documentElement,
+    addEventListener: noop,
+    removeEventListener: noop,
+  }
+  const mounts = []
+  t.after(() => {
+    for (const m of mounts) m.harness.unmount()
+    globalThis.MutationObserver = prevMutationObserver
+    restore()
+  })
+  const code = await loadClientBundle(`
+    export { InboxPane } from './src/client/inbox.js'
+    export { waitsOf, useInboxCount } from './src/client/inbox-summary.js'
+    export { HeaderPill } from './src/client/header.js'
+    export { DetailsDrawer } from './src/client/details-drawer.js'
+    export { diffLiveRosterFields } from './src/client/team-core/pull.js'
+  `)
+  const mount = () => {
+    const harness = makeStatefulReact()
+    const mod = { exports: {} }
+    new Function('module', 'exports', 'require', code)(mod, mod.exports, id => (id === 'react-dom' ? { createPortal: el => el } : harness.React))
+    const entry = { harness, ...mod.exports }
+    mounts.push(entry)
+    return entry
+  }
+  const badgeMount = mount()
+  const { waitsOf, useInboxCount, diffLiveRosterFields } = badgeMount
+
+  const digest = 'a'.repeat(64)
+  const writer = { id: 'writer', sessionId: 'writer', name: 'Writer', role: 'Write', createdAt: 1 }
+  const pendingEntry = { key: 'guide', kind: 'skill', capability: 'guide', name: 'guide', source: 'capability', changed: true, digest }
+  const extItem = {
+    id: 'extension-grant:writer',
+    kind: 'extension-grant',
+    group: 'suggest',
+    ref: 'writer',
+    at: 20,
+    botId: 'writer',
+    count: 1,
+    capabilityCount: 1,
+    changed: true,
+    text: 'guide',
+  }
+  const roster = {
+    bots: [writer],
+    rooms: [],
+    byId: { writer },
+    roomsById: {},
+    agents: [],
+    agentsById: {},
+    agentOf: {},
+    capabilities: [],
+    extensionGrants: { writer: { members: [], pending: [pendingEntry] } },
+    inbox: { count: 1, counts: { decide: 0, fix: 0, suggest: 1 }, items: [extItem] },
+    prefs: {},
+  }
+
+  // diffLiveRosterFields tracks extensionGrants without bumping revision.
+  assert.deepEqual(
+    diffLiveRosterFields({ extensionGrants: roster.extensionGrants }, { extensionGrants: {} }),
+    { extensionGrants: roster.extensionGrants },
+  )
+  // Calm sidebar, active Inbox badge.
+  assert.equal(waitsOf(roster, { botId: 'writer' }).any, false)
+  const badgeTree = badgeMount.harness.render(badgeMount.harness.React.createElement(() => badgeMount.harness.React.createElement('span', null, String(useInboxCount(roster)))))
+  assert.equal(textOf(badgeTree), '1')
+
+  const calls = []
+  const actions = {
+    approveExtensionGrants: async (botId, entries) => {
+      calls.push(['approve', botId, entries.map(e => e.key)])
+      return { botId, summary: { members: [{ key: 'guide', kind: 'skill', capability: 'guide' }], pending: [] } }
+    },
+    showDetails: (id, tab) => calls.push(['showDetails', id, tab]),
+    openSession: id => calls.push(['openSession', id]),
+    closeInbox: () => calls.push(['closeInbox']),
+    beginVisit: () => {},
+    endVisit: () => {},
+    clearLive: () => {},
+    closeOverlay: () => {},
+    runStats: async () => null,
+    describeBot: async () => null,
+    listTeamCapabilities: async () => ({ items: [] }),
+    reportError: (err) => { throw err },
+  }
+
+  const inboxMount = mount()
+  const inboxTree = inboxMount.harness.render(inboxMount.harness.React.createElement(inboxMount.InboxPane, {
+    paneLeft: 280,
+    roster,
+    actions,
+    useWork: pick => pick({ approvals: [], paused: [] }),
+    useComputer: pick => pick({ asks: {}, holds: {} }),
+    useBrowserHolds: pick => pick({}),
+    useSessionStatus: pick => pick(new Map()),
+    useBotCompletions: pick => pick({}),
+  }))
+  const sec = all(inboxTree, node => hasClass(node, 'bt-ib-sec'))[0]
+  assert.equal(textOf(all(sec, node => node.type === 'h3')[0]), 'Suggestions1')
+  const card = all(inboxTree, node => node.props?.['data-ext-grant-card'] === 'writer')[0]
+  assert.ok(card, 'InboxPane renders ExtensionGrantReviewCard')
+  assert.match(textOf(card), /1 capabilities changed and need re-approval/)
+  button(card, 'Review extensions').props.onClick()
+  assert.deepEqual(calls.slice(-3), [['openSession', 'writer'], ['closeInbox'], ['showDetails', 'writer', 'capabilities']])
+  button(card, 'Re-approve').props.onClick()
+  await sleep(10)
+  assert.deepEqual(calls.slice(-1), [['approve', 'writer', ['guide']]])
+
+  // HeaderPill mounts ExtensionGrantIslandPod in the Bot's DM.
+  const pickVal = value => select => select(value)
+  const headerMount = mount()
+  const headerTree = headerMount.harness.render(headerMount.harness.React.createElement(headerMount.HeaderPill, {
+    sessionId: 'writer',
+    useRoster: pickVal(roster),
+    useSessions: pickVal({ byId: {}, projectionsBySession: {} }),
+    useSessionStatus: pickVal(new Map()),
+    useSession: pickVal(undefined),
+    useActivity: pickVal({}),
+    useMemoryNews: pickVal({}),
+    useTurnClock: pickVal({}),
+    useUi: pickVal({}),
+    useLive: pickVal({}),
+    useWork: pickVal({ approvals: [], rooms: {}, bots: {} }),
+    useCards: pickVal({}),
+    useBrowserHolds: pickVal({}),
+    useComputer: pickVal({ asks: {}, holds: {} }),
+    useStore: pickVal({ view: 'chat' }),
+    useConversationViews: pickVal([]),
+    useConnection: pickVal({ status: 'connected' }),
+    actions,
+  }))
+  const pod = all(headerTree, node => node.props?.['data-island-ext-grants'] === 'writer')[0]
+  assert.ok(pod, 'HeaderPill renders ExtensionGrantIslandPod bar for Bot DM')
+
+  // DetailsDrawer honors startTab='capabilities'.
+  const drawerMount = mount()
+  const drawerTree = drawerMount.harness.render(drawerMount.harness.React.createElement(drawerMount.DetailsDrawer, {
+    sessionId: 'writer',
+    startTab: 'capabilities',
+    roster,
+    actions: {
+      ...actions,
+      listExtensionGrants: async () => ({ botId: 'writer', summary: roster.extensionGrants.writer }),
+    },
+    useSessions: pickVal({ byId: {}, projectionsBySession: {} }),
+    useSessionStatus: pickVal(new Map()),
+    useActivity: pickVal({}),
+    useWork: pickVal({ approvals: [], rooms: {}, bots: {} }),
+    useBrowserHolds: pickVal({}),
+    useComputer: pickVal({ asks: {}, holds: {} }),
+  }))
+  const capTab = all(drawerTree, node => node.type === 'button' && node.props?.role === 'tab' && textOf(node) === 'Capabilities')[0]
+  assert.ok(capTab, 'DetailsDrawer exposes Capabilities tab')
+  assert.equal(capTab.props['aria-selected'], true, 'DetailsDrawer activates Capabilities tab when startTab="capabilities"')
+})

@@ -12,6 +12,7 @@ import { GoalIsland, goalView } from './goal.js'
 import { ApprovalIslandPod, MemberWorkIslandPod, memberWorkCount, roomApprovals } from './member-status.js'
 import { hasActiveTodos, TodoIslandPod } from './todo-island.js'
 import { LearningIslandPod } from './dream-proposals.js'
+import { ExtensionGrantIslandPod, actionableExtensionGrantsOf } from './extension-grant-card.js'
 import { EarlierUserAttachments } from './user-message.js'
 import { IslandNotice, IslandPod } from './ui/island.js'
 import { viewBottom } from './motion.js'
@@ -438,6 +439,10 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     ? roster.learning[bot.id]
     : []
   const showLearning = learningProposals.length > 0
+  const pendingExtGrants = !away && bot && room === undefined
+    ? actionableExtensionGrantsOf(roster, bot.id)
+    : []
+  const showExtGrants = pendingExtGrants.length > 0
   const memberWorkItems = away ? 0 : memberWorkCount({ room, bot, roomWork, roomApprovalsRaw, roomComputerAsksRaw, botAwayWork, roster })
   const showMemberWork = memberWorkItems > 0
   const memberWorkExpandable = memberWorkItems > 1
@@ -451,9 +456,10 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   useEffect(() => {
     if (activeExtraPod === 'todo' && !showTodos) setOpenExtraPod(null)
     else if (activeExtraPod === 'learning' && !showLearning) setOpenExtraPod(null)
+    else if (activeExtraPod === 'extension-grants' && !showExtGrants) setOpenExtraPod(null)
     else if (activeExtraPod === 'member-work' && !memberWorkExpandable) setOpenExtraPod(null)
     else if (activeExtraPod === 'external-threads' && !hasExternalThreads) setOpenExtraPod(null)
-  }, [activeExtraPod, showTodos, showLearning, memberWorkExpandable, hasExternalThreads])
+  }, [activeExtraPod, showTodos, showLearning, showExtGrants, memberWorkExpandable, hasExternalThreads])
   useEffect(() => {
     if (externalPodOpen) setOpenExtraPod(null)
   }, [externalPodOpen])
@@ -468,9 +474,10 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   }
   const todoOpen = activeExtraPod === 'todo' && showTodos
   const learningOpen = activeExtraPod === 'learning' && showLearning
+  const extGrantsOpen = activeExtraPod === 'extension-grants' && showExtGrants
   const memberWorkOpen = activeExtraPod === 'member-work' && memberWorkExpandable
   const extThreadsOpen = activeExtraPod === 'external-threads' && hasExternalThreads
-  const persistentExtraPodsCount = (connStatus ? 1 : 0) + (showTodos ? 1 : 0) + (showLearning ? 1 : 0) + (showMemberWork ? 1 : 0)
+  const persistentExtraPodsCount = (connStatus ? 1 : 0) + (showTodos ? 1 : 0) + (showLearning ? 1 : 0) + (showExtGrants ? 1 : 0) + (showMemberWork ? 1 : 0)
   const extraPods = [
     connStatus ? { id: 'connection', node: h(ConnectionIslandPod, { status: connStatus, onReconnect }), open: false } : null,
     showTodos ? {
@@ -494,6 +501,24 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       }),
       open: learningOpen,
       count: learningProposals.length,
+    } : null,
+    showExtGrants ? {
+      id: 'extension-grants',
+      node: h(ExtensionGrantIslandPod, {
+        bot,
+        entries: pendingExtGrants,
+        open: extGrantsOpen,
+        onToggle: () => toggleExtraPod('extension-grants'),
+        onOpenCapabilities: typeof actions?.showDetails === 'function'
+          ? () => {
+              setOpenExtraPod(null)
+              actions.showDetails(bot.id, 'capabilities')
+            }
+          : null,
+        actions,
+        readOnly: Boolean(roster.readOnly),
+      }),
+      open: extGrantsOpen,
     } : null,
     showMemberWork ? {
       id: 'member-work',
@@ -526,7 +551,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       open: true,
     } : null,
   ].filter(Boolean)
-  const extraOpen = todoOpen || learningOpen || memberWorkOpen || extThreadsOpen
+  const extraOpen = todoOpen || learningOpen || extGrantsOpen || memberWorkOpen || extThreadsOpen
   // Once the last approval is answered, reset approvalOpen so future approvals
   // appear as a compact bar rather than popping straight into a 560px panel.
   useEffect(() => {

@@ -12,6 +12,7 @@ import { nameProblem } from '../shared/mentions.js'
 import { bumpBotSessionEpochs, defaultNewBotDshAccess, hasMcpServerShorthand, normalizeDshAccess, readBotToolDefs, validateDshAccessInput } from './bot-access-policy.js'
 import { liveGrantIdentity, parseGrantId, prepareGrantUpdate } from './grant-records.js'
 import { expandCapabilityNames, mergeCapabilityLibrary } from './capabilities.js'
+import { SKIP_PROPOSAL_RECONCILE, reconcileBotProposals } from './grant-approvals.js'
 import { resolveWorkspaceByPath } from './dsh-workspace-compat.js'
 
 const TERMINAL_COORD_STATUSES = new Set(['done', 'failed', 'stopped'])
@@ -898,6 +899,7 @@ export function install(rt) {
       let externalAccessClosed = false
       let renamedRooms = []
       let roomNamesBefore = []
+      let reconciledProposals = null
       try {
         if (nextName !== undefined) {
           if (nextName !== bot.name) bot.mentionNames = [...(bot.mentionNames ?? []), { name: bot.name, until: Date.now() }]
@@ -1034,8 +1036,12 @@ export function install(rt) {
             ? { present: true, value: JSON.stringify(bot[key]) }
             : { present: false }
         }
+        if (patch?.[SKIP_PROPOSAL_RECONCILE] !== true) {
+          reconciledProposals = reconcileBotProposals(rt, id)
+        }
         await rt.save()
       } catch (error) {
+        reconciledProposals?.rollback?.()
         const rollbackHandledPermission = typeof permission?.rollback === 'function'
         if (rollbackHandledPermission) permission.rollback()
         if (liveBot(id) === bot) {
@@ -1064,6 +1070,7 @@ export function install(rt) {
         }
         throw error
       }
+      reconciledProposals?.notify?.()
       if (externalAccessClosed) {
         // Gate (bot.externalAccess = false) is already persisted above before enumerating roots.
         await cancelExternalWorksForBot(id, {

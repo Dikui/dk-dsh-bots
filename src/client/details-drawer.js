@@ -342,12 +342,14 @@ function GroupOverview({ room, roster, actions, usage, useWork, useComputer, ope
   ]
 }
 
+const initialDrawerTab = value => (value === 'capabilities' || value === 'memory' || value === 'details' ? value : 'details')
+
 export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenuItems = [], onSelectSideApp = null, describeData = null, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserHolds, useComputer }) {
   useSyncExternalStore(subscribeSideApps, sideAppsVersion, sideAppsVersion)
   const owner = roster.byId[sessionId]
   const part = owner ? currentPart(owner) : sessionId
   const isMainBot = isMainOf(roster, owner?.id)
-  const [tab, setTab] = useState('details')
+  const [tab, setTab] = useState(() => initialDrawerTab(startTab))
   const room = roster.roomsById[sessionId]
   // The info pane swaps its overview for the Bot or group settings view in place.
   const [view, setView] = useState(startTab === 'settings' && (owner || room) ? 'settings' : 'overview')
@@ -357,7 +359,10 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   const cancelRename = () => { cancellingRename.current = true; setEditing(false) }
   useEscape(cancelRename, editing)
   const [error, setError] = useState('')
-  useEffect(() => { setTab('details') }, [sessionId])
+  useEffect(() => {
+    setTab(initialDrawerTab(startTab))
+    setView(startTab === 'settings' && (owner || room) ? 'settings' : 'overview')
+  }, [sessionId, startTab])
   const bot = owner
   const tabs = bot ? ['details', 'capabilities', 'memory'] : ['details']
   const activeTab = tabs.includes(tab) ? tab : 'details'

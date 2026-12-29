@@ -106,6 +106,7 @@ export function resolveExtensionRequestOwner(item, roster) {
 
   const sessionOwners = roster.sessionOwners && typeof roster.sessionOwners === 'object' ? roster.sessionOwners : null
   const extThreads = Array.isArray(roster.externalThreads) ? roster.externalThreads : EMPTY_LIST
+  const rooms = Array.isArray(roster.rooms) ? roster.rooms : EMPTY_LIST
 
   for (const sid of candidates) {
     const mapped = sessionOwners && Object.hasOwn(sessionOwners, sid) ? sessionOwners[sid] : null
@@ -131,6 +132,11 @@ export function resolveExtensionRequestOwner(item, roster) {
     if (bot && nonEmpty(bot.id)) return { kind: 'bot', botId: bot.id }
     const room = roster.roomsById?.[sid]
     if (room && nonEmpty(room.id)) return { kind: 'room', roomId: room.id }
+    const memberRoom = rooms.find(r => r && nonEmpty(r.id) && (
+      (Array.isArray(r.parts) && r.parts.includes(sid))
+      || (r.memberSessions && typeof r.memberSessions === 'object' && Object.values(r.memberSessions).includes(sid))
+    ))
+    if (memberRoom) return { kind: 'room', roomId: memberRoom.id }
   }
   return null
 }
@@ -219,6 +225,7 @@ export function useExtensionRequestIndex(roster) {
   const eThreads = roster.externalThreads
   const byId = roster.byId
   const roomsById = roster.roomsById
+  const rooms = roster.rooms
   if (
     cachedIndexKey
     && cachedIndexKey.snapshot === snapshot
@@ -226,11 +233,12 @@ export function useExtensionRequestIndex(roster) {
     && cachedIndexKey.externalThreads === eThreads
     && cachedIndexKey.byId === byId
     && cachedIndexKey.roomsById === roomsById
+    && cachedIndexKey.rooms === rooms
   ) {
     return cachedIndexValue
   }
   const value = buildExtensionRequestIndex(snapshot, roster)
-  cachedIndexKey = { snapshot, sessionOwners: sOwners, externalThreads: eThreads, byId, roomsById }
+  cachedIndexKey = { snapshot, sessionOwners: sOwners, externalThreads: eThreads, byId, roomsById, rooms }
   cachedIndexValue = value
   return value
 }

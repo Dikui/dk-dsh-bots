@@ -5,6 +5,7 @@ import { accessErrorText } from './gateway-feedback.js'
 import { createElement as h, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOptionKeys as useBlueprintOptionKeys } from '../deep-view/option-keys.js'
 import { Dialog } from './ui/dialog.js'
+import { DeepView } from './ui/deep-view.js'
 import { useOptionKeys } from './ui/deep-view-blocks.js'
 import { EmptyState, MiddleEllipsis, SearchInput, StatusAlert, splitMiddleEllipsis } from './ui/controls.js'
 import { IslandPanel } from './ui/island.js'
@@ -18,6 +19,7 @@ import { ConfigProposalCard, externalThreadConfigProposalsOf } from './config-pr
 import { ExternalThreadExtensionRequests, useExtensionRequestIndex } from './extension-requests.js'
 import { externalThreadWaitsOf } from './inbox-summary.js'
 import { ExternalQuestionCard } from './questions.js'
+import { SecretCard } from './secret-card.js'
 import { sendsOnEnter } from './enter-key.js'
 import { dateLocale, mdLabels, t } from './i18n.js'
 
@@ -701,7 +703,29 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
   const extIndex = useExtensionRequestIndex(roster)
   const hasThreadExtReqs = (extIndex.byExternalThread[threadId]?.length ?? 0) > 0
   const threadQuestion = roster?.externalQuestions?.[threadId] ?? null
+  const threadSessionIds = useMemo(() => {
+    const ids = new Set()
+    if (typeof threadMeta?.sessionId === 'string' && threadMeta.sessionId.trim() !== '') {
+      ids.add(threadMeta.sessionId.trim())
+    }
+    if (Array.isArray(threadMeta?.segmentSessionIds)) {
+      for (const sid of threadMeta.segmentSessionIds) {
+        if (typeof sid === 'string' && sid.trim() !== '') ids.add(sid.trim())
+      }
+    }
+    return ids
+  }, [threadMeta?.sessionId, threadMeta?.segmentSessionIds])
+  const threadSecrets = useMemo(() => (
+    (roster?.secretRequests?.[bot?.id] ?? []).filter(req => (
+      req
+      && (req.status === 'pending' || req.answerPending === true)
+      && typeof req.sessionId === 'string'
+      && threadSessionIds.has(req.sessionId)
+    ))
+  ), [roster?.secretRequests, bot?.id, threadSessionIds])
 
+  const [pauseBusy, setPauseBusy] = useState(false)
+  const [pauseError, setPauseError] = useState('')
   const [draft, setDraft] = useState('')
   const [attachments, setAttachments] = useState([])
   const [sending, setSending] = useState(false)
@@ -742,6 +766,8 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
     setComposeError('')
     setSending(false)
     setDragOver(false)
+    setPauseBusy(false)
+    setPauseError('')
     if (textareaRef.current?.style) textareaRef.current.style.height = ''
   }, [threadId, bot?.id, abortAllUploads, clearAttachments])
 
@@ -885,6 +911,27 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
   const caller = threadMeta?.callerName || threadMeta?.callerId || ''
   const threadKey = threadMeta?.threadKey || threadId
   const statusKey = String(threadMeta?.status ?? (running ? 'running' : '')).trim()
+  const pausedWorkId = statusKey === 'paused_verification'
+    && typeof threadMeta?.rootWorkId === 'string'
+    && threadMeta.rootWorkId.trim() !== ''
+    ? threadMeta.rootWorkId.trim()
+    : null
+  const runPausedAction = async (fn) => {
+    if (!pausedWorkId || readOnly || pauseBusy || typeof fn !== 'function') return
+    const ownerThreadId = threadId
+    setPauseBusy(true)
+    setPauseError('')
+    try {
+      await fn(pausedWorkId)
+      if (activeThreadRef.current !== ownerThreadId) return
+      void refresh({ full: true })
+    } catch (failure) {
+      if (activeThreadRef.current !== ownerThreadId) return
+      setPauseError(accessErrorText(failure))
+    } finally {
+      if (activeThreadRef.current === ownerThreadId) setPauseBusy(false)
+    }
+  }
   const titleLabel = [bot.name, [caller, threadKey].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')
   let openQuestionItemIndex = -1
   if (threadQuestion) {
@@ -979,7 +1026,7 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
         }, loadingOlder ? t('Loading…') : t('Load earlier'))) : null,
       loading && items.length === 0
         ? h('div', { className: 'bt-ext-loading', role: 'status' }, t('Loading…'))
-        : items.length === 0 && threadApprovals.length === 0 && threadConfigs.length === 0 && !threadQuestion && !hasThreadExtReqs
+        : items.length === 0 && threadApprovals.length === 0 && threadConfigs.length === 0 && threadSecrets.length === 0 && !pausedWorkId && !threadQuestion && !hasThreadExtReqs
           ? h(EmptyState, null, t('No messages in this external conversation yet.'))
           : items.map((item, idx) => {
               if (idx === openQuestionItemIndex) return null
@@ -995,8 +1042,37 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
               return renderExternalMessageItem(item, { key, caller, botName: bot.name, stamp })
             }),
       h('div', { className: 'bt-tail' },
+        pausedWorkId ? h('div', { key: `paused:${pausedWorkId}`, className: 'bt-q-inline' },
+          h(DeepView, {
+            as: 'div',
+            className: 'bt-approval',
+            dataAttrs: { 'data-ext-paused-card': pausedWorkId },
+            role: 'region',
+            icon: h('span', { className: 'bt-card-dot', 'data-tone': 'warn', 'aria-hidden': true }),
+            title: t('Paused for verification'),
+            busy: pauseBusy,
+            error: pauseError,
+            buttons: [
+              {
+                key: 'stop',
+                label: t('Stop'),
+                variant: 'secondary',
+                disabled: readOnly || pauseBusy || typeof actions?.cancelWork !== 'function',
+                onClick: () => { void runPausedAction(actions?.cancelWork) },
+              },
+              {
+                key: 'continue',
+                label: t('Continue'),
+                variant: 'primary',
+                disabled: readOnly || pauseBusy || typeof actions?.resumeWork !== 'function',
+                onClick: () => { void runPausedAction(actions?.resumeWork) },
+              },
+            ],
+          })) : null,
         threadConfigs.map(proposal => h('div', { key: `cfg:${proposal.id}:${proposal.version}`, className: 'bt-q-inline' },
           h(ConfigProposalCard, { sessionId: proposal.sessionId ?? bot.sessionId ?? bot.id, bot, proposal, roster, actions, readOnly }))),
+        !readOnly ? threadSecrets.map(req => h('div', { key: `sec:${req.id}`, className: 'bt-q-inline' },
+          h(SecretCard, { sessionId: req.sessionId, bot, request: req, roster, actions }))) : null,
         threadApprovals.map(approval => h('div', { key: `apv:${approval.id}`, className: 'bt-q-inline' },
           h(ToolApprovalCard, { approval, botName: bot.name, roster, actions, readOnly, shortcuts: !readOnly }))),
         threadQuestion ? h('div', { key: `q:${threadQuestion.waitId}:${threadQuestion.version}`, className: 'bt-q-inline' },

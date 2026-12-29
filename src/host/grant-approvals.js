@@ -32,6 +32,7 @@ import {
 export const CARD_KIND_ACCESS = 'access'
 export const CARD_KIND_CONFIG = 'config'
 export const CARD_KIND_LEGACY = 'legacy'
+export const SKIP_PROPOSAL_RECONCILE = Symbol('ds-bot.skipProposalReconcile')
 const SETTLED_KEEP = 50
 
 function hasPendingItems(proposal) {
@@ -757,8 +758,16 @@ function notifyRequester(rt, { proposal, ownerBotId, text, remainingCount = 0, a
           inboxMessage: {
             workId: w.workId ?? proposal.workId ?? proposal.rootWorkId,
             logicalAddress: proposal.logicalAddress,
-            role: 'system',
-            text,
+            kind: 'answer',
+            senderAddress: 'user',
+            dedupKey: `config_proposal:${proposal.id}:${proposal.version ?? 1}`,
+            bodyPreview: String(text ?? '').slice(0, 400),
+            payload: {
+              proposalId: proposal.id,
+              role: 'update',
+              text,
+              status: 'resolved',
+            },
             wake: true,
           },
         }),
@@ -824,6 +833,7 @@ async function applyDelta(rt, proposal, target, acceptIds) {
   const patch = {
     dshAccess: nextAccess,
     dshAccessExpectedRevision: cardRevision(proposal),
+    [SKIP_PROPOSAL_RECONCILE]: true,
     ...(approvedGrants !== undefined ? { dshAccessApprovedGrants: approvedGrants } : {}),
   }
   try {
@@ -1035,6 +1045,7 @@ export async function answerProposal(rt, { body, answerLegacy }) {
               await updateBotFn(rt)(target.id, {
                 dshAccess: accessWithSelected(target, stillSelected.filter(id => !toRevert.includes(id))),
                 dshAccessExpectedRevision: revisionOf(target),
+                [SKIP_PROPOSAL_RECONCILE]: true,
               })
             } catch (revertError) {
               rt.warn?.('ds-bot: access approval rollback failed for %s: %s', target.id, revertError?.message ?? revertError)
@@ -1067,6 +1078,7 @@ export async function answerProposal(rt, { body, answerLegacy }) {
             await updateBotFn(rt)(target.id, {
               dshAccess: accessWithSelected(target, reverted),
               dshAccessExpectedRevision: revisionOf(target),
+              [SKIP_PROPOSAL_RECONCILE]: true,
             })
           } catch (revertError) {
             rt.warn?.('ds-bot: access approval rollback failed for %s: %s', target.id, revertError?.message ?? revertError)
@@ -1236,6 +1248,110 @@ export function deniedByAccess(rt, bot, idOrName) {
     }
   }
   return matchesDshDeny(rt, String(idOrName ?? ''), access)
+}
+
+/**
+ * Reconciles active config and access proposals for `botId` after a direct
+ * settings or capability grant mutation. Only settles items that are now
+ * satisfied live; cards whose pending items were not granted remain untouched
+ * so stale/revocation guards continue returning `bot/stale`.
+ */
+export function reconcileBotProposals(rt, botId) {
+  const target = rt?.botOf?.(botId)
+  if (!target) return { changed: false, rollback() {}, notify() {} }
+  const selectedList = currentSelected(target)
+  const selectedSet = new Set(selectedList)
+  const globalSet = new Set(globalToolIds(rt))
+  const defaultPermission = rt.permissionCatalog?.()?.defaultPreset
+  const isDshGranted = (capId) => Boolean(parseGrantId(capId))
+    && !deniedByAccess(rt, target, capId)
+    && (selectedSet.has(capId) || globalSet.has(capId))
+  const isSharedGranted = (capId) => {
+    if (!parseSharedCapabilityId(capId)) return false
+    const meta = rt.sharedCapabilityMeta?.(capId, { targetBot: target })
+    return Boolean(meta && !meta.blocked && meta.alreadyReady === true)
+  }
+  const isStandardChangeSatisfied = (item) => {
+    if (item?.key === 'permission') return (target.permission ?? defaultPermission) === item.after
+    if (item?.key === 'workDir') return String(target.workDir ?? '') === String(item.after ?? '')
+    if (item?.key === 'extraDirs') {
+      return JSON.stringify(Array.isArray(target.extraDirs) ? target.extraDirs : [])
+        === JSON.stringify(Array.isArray(item.after) ? item.after : [])
+    }
+    return false
+  }
+  const restorers = []
+  const notifications = []
+  for (const [ownerBotId, list] of Object.entries(proposalMapOf(rt.state ?? {}))) {
+    for (const proposal of Array.isArray(list) ? list : []) {
+      if (!proposal || (proposal.botId ?? ownerBotId) !== botId) continue
+      if (isAccessCard(proposal) && isActiveCard(proposal)) {
+        const items = Array.isArray(proposal.accessItems) ? proposal.accessItems : []
+        const pendingItems = items.filter(item => item?.state === 'pending')
+        if (pendingItems.length === 0) continue
+        const allPendingGranted = pendingItems.every(item => isDshGranted(item.capability) || isSharedGranted(item.capability))
+        if (!allPendingGranted) continue
+        const before = snapshotProposal(proposal)
+        restorers.push(() => restoreProposal(proposal, before))
+        for (const item of pendingItems) item.state = 'approved'
+        const approved = items.filter(item => item?.state === 'approved')
+        scrubSaveDrafts(items)
+        proposal.status = approved.length > 0 ? 'approved' : 'rejected'
+        proposal.settledAt = Date.now()
+        proposal.revision = revisionOf(target)
+        touch(proposal)
+        notifications.push(() => notifyRequester(rt, {
+          proposal,
+          ownerBotId,
+          text: buildAnswerText({
+            approve: true,
+            accepted: approved.map(i => i.capability),
+            rejected: items.filter(i => i?.state === 'rejected').map(i => i.capability),
+            remaining: [],
+            targetName: target.name ?? target.id,
+          }),
+          remainingCount: 0,
+          approve: true,
+        }))
+      } else if (!isAccessCard(proposal) && proposal.status === 'pending') {
+        const changes = Array.isArray(proposal.changes) ? proposal.changes : []
+        if (changes.length > 0 && !changes.some(c => c?.key === 'dshAccess') && changes.every(isStandardChangeSatisfied)) {
+          const prevStatus = proposal.status
+          const hasApplyProgress = Object.hasOwn(proposal, 'applyProgress')
+          const prevApplyProgress = proposal.applyProgress
+          const hasSettledAt = Object.hasOwn(proposal, 'settledAt')
+          const prevSettledAt = proposal.settledAt
+          restorers.push(() => {
+            proposal.status = prevStatus
+            if (hasApplyProgress) proposal.applyProgress = prevApplyProgress
+            else delete proposal.applyProgress
+            if (hasSettledAt) proposal.settledAt = prevSettledAt
+            else delete proposal.settledAt
+          })
+          proposal.status = 'approved'
+          proposal.applyProgress = 'settled'
+          proposal.settledAt = Date.now()
+          notifications.push(() => notifyRequester(rt, {
+            proposal,
+            ownerBotId,
+            text: `The user approved and applied your proposed config changes (${changes.map(c => c.key).join(', ')}) for ${target.name ?? target.id}. Continue the pending task if you were waiting on this approval.`,
+            remainingCount: 0,
+            approve: true,
+          }))
+        }
+      }
+    }
+  }
+  return {
+    changed: restorers.length > 0,
+    rollback: () => { for (const fn of restorers) fn() },
+    notify: () => {
+      for (const fn of notifications) {
+        try { fn() } catch {}
+      }
+      if (restorers.length > 0) rt.inboxChanged?.()
+    },
+  }
 }
 
 export { fail as approvalError }

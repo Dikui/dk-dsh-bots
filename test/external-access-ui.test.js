@@ -1327,10 +1327,10 @@ test('extension-requests: generic seam, strict attribution, room rollover, readO
       entry_bot: { id: 'entry_bot', name: 'Import Bot', sessionId: 'ses_entry_dm', externalAccess: true },
       ses_entry_dm: { id: 'entry_bot', name: 'Import Bot', sessionId: 'ses_entry_dm', externalAccess: true },
     },
-    rooms: [{ id: 'room_1', name: 'Ops Room', sessionId: 'ses_room_p2', members: [] }],
+    rooms: [{ id: 'room_1', name: 'Ops Room', sessionId: 'ses_room_p2', memberSessions: { sub_mgr: 'ses_room_member_live' }, parts: ['ses_room_member_old'], members: ['sub_mgr'] }],
     roomsById: {
-      room_1: { id: 'room_1', name: 'Ops Room', sessionId: 'ses_room_p2', members: [] },
-      ses_room_p2: { id: 'room_1', name: 'Ops Room', sessionId: 'ses_room_p2', members: [] },
+      room_1: { id: 'room_1', name: 'Ops Room', sessionId: 'ses_room_p2', memberSessions: { sub_mgr: 'ses_room_member_live' }, parts: ['ses_room_member_old'], members: ['sub_mgr'] },
+      ses_room_p2: { id: 'room_1', name: 'Ops Room', sessionId: 'ses_room_p2', memberSessions: { sub_mgr: 'ses_room_member_live' }, parts: ['ses_room_member_old'], members: ['sub_mgr'] },
     },
     sessionOwners: {
       ses_ext_del: { kind: 'bot', botId: 'sub_mgr' },
@@ -1361,6 +1361,8 @@ test('extension-requests: generic seam, strict attribution, room rollover, readO
     { id: 'r_ec', sessionId: 'ses_ext_cur', title: 'Plugin A', detail: 'Ext Cur' },
     { id: 'r_eo', sessionId: 'ses_ext_old', title: 'Plugin A', detail: 'Ext Old' },
     { id: 'r_rm', sessionId: 'ses_room_p2', title: 'Plugin A', detail: 'Room Item' },
+    { id: 'r_rm_mem', sessionId: 'ses_room_member_live', title: 'Plugin A', detail: 'Room Member Live' },
+    { id: 'r_rm_old', sessionId: 'ses_room_member_old', title: 'Plugin A', detail: 'Room Member Old' },
     { id: 'r_no', sessionId: '', title: 'Plugin A', detail: 'Unscoped' },
   ]
   const off = mod.registerRequestSource({ id: 'plug-a', getItems: () => rawItems })
@@ -1372,13 +1374,17 @@ test('extension-requests: generic seam, strict attribution, room rollover, readO
   assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[3], roster), { kind: 'external-thread', botId: 'entry_bot', threadId: 'thr_ext_1' })
   assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[4], roster), { kind: 'external-thread', botId: 'entry_bot', threadId: 'thr_ext_1' })
   assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[5], roster), { kind: 'room', roomId: 'room_1' })
-  assert.equal(mod.resolveExtensionRequestOwner(rawItems[6], roster), null)
+  assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[6], roster), { kind: 'room', roomId: 'room_1' })
+  assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[7], roster), { kind: 'room', roomId: 'room_1' })
+  assert.equal(mod.resolveExtensionRequestOwner(rawItems[8], roster), null)
 
-  // Rolled-over room (`ses_room_p2 !== room_1`) still matches `ExtensionRequestTail`.
+  // Rolled-over room (`ses_room_p2 !== room_1`) and cold-start member sessions still match `ExtensionRequestTail`.
   const roomTail = render(React.createElement(mod.ExtensionRequestTail, {
     ctx: { isRoom: true, sessionId: 'ses_room_p2', readOnly: false, use: { roster: sel => sel(roster) } },
   }))
   assert.ok(textOf(roomTail).includes('Room Item'))
+  assert.ok(textOf(roomTail).includes('Room Member Live'))
+  assert.ok(textOf(roomTail).includes('Room Member Old'))
 
   // Card action handling: readOnly expands inline without invoking writable external dialog; returning false falls back inline.
   const idx = mod.buildExtensionRequestIndex({ entries: rawItems.map(x => ({ ...x, sourceId: 'plug-a', uid: `plug-a:${x.id}` })) }, roster)
@@ -1404,7 +1410,7 @@ test('extension-requests: generic seam, strict attribution, room rollover, readO
 
   // InboxEntry count and InboxPane include both `config` proposals and attributed `extension` requests (excluding unscoped).
   const entryTree = render(React.createElement(mod.InboxEntry, { roster, open: false, rail: false, actions: {} }))
-  assert.equal(textOf(entryTree), '7') // 1 config + 6 attributed extension items (r_no excluded)
+  assert.equal(textOf(entryTree), '9') // 1 config + 8 attributed extension items (r_no excluded)
   await withDom(() => {
     const inboxTree = render(React.createElement(mod.InboxPane, {
       paneLeft: 0,
@@ -1416,7 +1422,121 @@ test('extension-requests: generic seam, strict attribution, room rollover, readO
       useBrowserHolds: sel => sel({}),
     }))
     assert.equal(findAll(inboxTree, n => n.props?.className?.split?.(/\s+/).includes('bt-cfgp')).length, 1)
-    assert.equal(findAll(inboxTree, n => n.props?.['data-extension-request-card'] !== undefined).length, 6)
+    assert.equal(findAll(inboxTree, n => n.props?.['data-extension-request-card'] !== undefined).length, 8)
+  })
+})
+
+test('ExternalThreadPane renders paused_verification card with Continue and Stop actions', async (t) => {
+  const code = await loadBundle(`
+    export { ExternalThreadPane } from './src/client/external-threads-viewer.js'
+  `)
+  const { React, flush, unmount } = makeStatefulReact()
+  const mod = evalBundle(code, React)
+  t.after(() => unmount())
+
+  const bot = { id: 'entry_1', name: 'Import Entry', sessionId: 'ses_entry_1', externalAccess: true }
+  const roster = {
+    bots: [bot],
+    byId: { entry_1: bot, ses_entry_1: bot },
+    roomsById: {},
+    externalThreads: [
+      {
+        threadId: 'thr_paused',
+        botId: 'entry_1',
+        callerName: 'Alice',
+        threadKey: 'paused-a',
+        sessionId: 'ses_ext_p1',
+        rootWorkId: 'w_paused_1',
+        status: 'paused_verification',
+        updatedAt: 500,
+      },
+    ],
+    sessionOwners: {
+      ses_ext_p1: { kind: 'external-thread', botId: 'entry_1', threadId: 'thr_paused' },
+    },
+    configProposals: {},
+    secretRequests: {},
+    externalQuestions: {},
+    inbox: { count: 0, items: [] },
+  }
+
+  const calls = []
+  await withDom(async () => {
+    const actions = {
+      readExternalThreadMessages: async () => ({ items: [], cursor: 'c0', olderCursor: null, hasOlder: false, running: false }),
+      resumeWork: async (id) => { calls.push(['resumeWork', id]); return true },
+      cancelWork: async (id) => { calls.push(['cancelWork', id]); return true },
+    }
+    const el = React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_paused',
+      roster,
+      actions,
+      useWork: sel => sel({ approvals: [] }),
+      readOnly: false,
+    })
+    let tree = await flush(el)
+    const card = findAll(tree, n => n.props?.['data-ext-paused-card'] === 'w_paused_1')[0]
+    assert.ok(card, 'paused_verification card should render in ExternalThreadPane')
+    const continueBtn = findAll(card, n => n.type === 'button' && textOf(n).includes('Continue'))[0]
+    const stopBtn = findAll(card, n => n.type === 'button' && textOf(n).includes('Stop'))[0]
+    assert.ok(continueBtn && stopBtn)
+    continueBtn.props.onClick()
+    tree = await flush(el)
+    stopBtn.props.onClick()
+    await flush(el)
+    assert.deepEqual(calls, [['resumeWork', 'w_paused_1'], ['cancelWork', 'w_paused_1']])
+
+    // P3: switching threadId while resumeWork is in-flight must not leak error or busy state to the new thread.
+    let rejectStale
+    const raceRoster = {
+      ...roster,
+      externalThreads: [
+        ...roster.externalThreads,
+        {
+          threadId: 'thr_paused_2',
+          botId: 'entry_1',
+          callerName: 'Bob',
+          threadKey: 'paused-b',
+          sessionId: 'ses_ext_p2',
+          rootWorkId: 'w_paused_2',
+          status: 'paused_verification',
+          updatedAt: 600,
+        },
+      ],
+    }
+    const raceActions = {
+      readExternalThreadMessages: async () => ({ items: [], cursor: 'c0', olderCursor: null, hasOlder: false, running: false }),
+      resumeWork: () => new Promise((_resolve, reject) => { rejectStale = reject }),
+      cancelWork: async () => true,
+    }
+    const el1 = React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_paused',
+      roster: raceRoster,
+      actions: raceActions,
+      useWork: sel => sel({ approvals: [] }),
+      readOnly: false,
+    })
+    tree = await flush(el1)
+    const card1 = findAll(tree, n => n.props?.['data-ext-paused-card'] === 'w_paused_1')[0]
+    findAll(card1, n => n.type === 'button' && textOf(n).includes('Continue'))[0].props.onClick()
+    const el2 = React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_paused_2',
+      roster: raceRoster,
+      actions: raceActions,
+      useWork: sel => sel({ approvals: [] }),
+      readOnly: false,
+    })
+    tree = await flush(el2)
+    rejectStale(new Error('stale-thread-failure'))
+    tree = await flush(el2)
+    const card2 = findAll(tree, n => n.props?.['data-ext-paused-card'] === 'w_paused_2')[0]
+    assert.ok(card2)
+    assert.ok(!textOf(card2).includes('stale-thread-failure'), 'error from previous thread must not leak')
+    const continue2 = findAll(card2, n => n.type === 'button' && textOf(n).includes('Continue'))[0]
+    assert.equal(continue2.props.disabled, false)
   })
 })
 
