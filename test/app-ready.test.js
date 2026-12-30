@@ -112,25 +112,37 @@ test('the return button keeps MAIN_LOOK before roster loads and ships self-conta
   assert.match(RETURN_CSS, /\.bt-return \.bt-mark\[data-live3d\]>svg\{[^}]*visibility:hidden/)
 })
 
-test('DSH footer dot follows Bots inbox count and scoped extension requests, ignoring unread replies', () => {
+test('DSH footer dot follows unread Bot and room replies independently of pending requests', () => {
   const { BotReturn, registerRequestSource, clearRequestSources } = page()
   const render = mount(BotReturn)
   const teamBase = { ...TEAM, rooms: [{ id: 'room', sessionId: 'latest' }], inbox: { count: 0, items: [] } }
-  const statuses = new Map([['main', { pendingInteraction: { id: 'p1' }, completionUnread: true }], ['latest', { completionUnread: true }]])
+  const statuses = new Map([['main', { pendingInteraction: { id: 'p1' }, completionUnread: true }], ['classic', { completionUnread: true }]])
+  const unread = {}
   const makeProps = roster => ({
     ...returnProps('agent', roster),
     useSwitchStatus: pick => pick(statuses),
     useUi: pick => pick({ unread: { main: true, room: true } }),
-    useBotCompletions: pick => pick({ main: true }),
+    useBotCompletions: pick => pick(unread),
   })
 
   try {
     const empty = render(makeProps(teamBase))
-    assert.equal(empty.props.children[1], null, 'unread replies, manual unread, and pendingInteraction do not light BotReturn')
+    assert.equal(empty.props.children[1], null, 'manual marks, raw Bot status and classic sessions do not light BotReturn')
     assert.equal(empty.props.title, 'Back to DK Bots')
     assert.equal(empty.props['aria-label'], 'Back to DK Bots')
 
-    const withInbox = render(makeProps({ ...teamBase, inbox: { count: 2, items: [] } }))
+    unread.main = true
+    const reply = render(makeProps(teamBase))
+    assert.equal(reply.props.children[1]?.props.className, 'bt-return-dot')
+    assert.equal(reply.props.title, 'Back to DK Bots · Unread activity')
+    statuses.set('latest', { completionUnread: true })
+    delete unread.main
+    assert.equal(render(makeProps(teamBase)).props.children[1]?.props.className, 'bt-return-dot', 'room still unread')
+    const pending = { ...teamBase, inbox: { count: 2, items: [] } }
+    assert.equal(render(makeProps(pending)).props.title, 'Back to DK Bots · Inbox, 2 waiting for you')
+    statuses.set('latest', { completionUnread: false })
+    assert.equal(render(makeProps(teamBase)).props.children[1], null, 'last reply read')
+    const withInbox = render(makeProps(pending))
     assert.equal(withInbox.props.children[1].props.className, 'bt-return-dot')
     assert.equal(withInbox.props.children[1].props.children.length, 0)
     assert.equal(withInbox.props.title, 'Back to DK Bots · Inbox, 2 waiting for you')

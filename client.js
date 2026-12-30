@@ -67067,19 +67067,22 @@ function FooterAccount(props) {
   if (seated) return null;
   return (0, import_react52.createElement)("span", { className: "bt-foot-account" }, (0, import_react52.createElement)(AccountLauncher, { ...props, seat: false }));
 }
-function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
+function BotReturn({ useSurface, useRoster, useBotCompletions = useFalse2, useSwitchStatus = useFalse2, actions, switchFromIcon }) {
   const mode = useSurface((value) => value.mode);
   const team = useRoster((value) => value);
   const main = team.byId[team.mainBotId];
   const count = useInboxCount(team);
+  const botUnread = useBotCompletions((unread) => team.bots.some((bot) => unread[currentPart(bot)] === true));
+  const roomUnread = useSwitchStatus((map) => team.rooms.some((room2) => map.get(room2.sessionId ?? room2.id)?.completionUnread === true));
   if (mode !== "agent") return null;
-  const label = count > 0 ? `${t("Back to DK Bots")} · ${t("Inbox, {count} waiting for you", { count })}` : t("Back to DK Bots");
+  const hasUnread = botUnread || roomUnread;
+  const label = count > 0 ? `${t("Back to DK Bots")} · ${t("Inbox, {count} waiting for you", { count })}` : hasUnread ? `${t("Back to DK Bots")} · ${t("Unread activity")}` : t("Back to DK Bots");
   const icon2 = main ? (0, import_react52.createElement)(BotAvatar, { bot: main, size: 24, badge: false, live: false }) : (0, import_react52.createElement)(BotMark, { look: MAIN_LOOK, size: 24 });
   return (0, import_react52.createElement)(
     "button",
     { type: "button", className: "bt-return bt-return-avatar", "aria-label": label, title: label, onClick: (event) => switchFromIcon ? switchFromIcon("bot", event.currentTarget) : actions.setSurface("bot") },
     icon2,
-    switchBadge(count)
+    switchBadge(count > 0 || hasUnread)
   );
 }
 var RETURN_CSS = `
@@ -95696,7 +95699,7 @@ ${rules.join("\n")}` : rules.join("\n");
     () => shadow("conversation.input.dock", { id: "queue", order: 20, priority: BOT_PRIORITY, inject: queueFace }, SessionQueueDock)
   ];
   ctx.effect(() => installCompiledStyles(RETURN_TOKENS + RETURN_CSS, "return"), "ds-bot: return styles");
-  ctx.effect(() => shadow("sidebar.footer.action", { id: "bot-return", order: -300, inject: () => ({ ...face(), switchFromIcon }) }, BotReturn), "ds-bot: mode switch");
+  ctx.effect(() => shadow("sidebar.footer.action", { id: "bot-return", order: -300, inject: () => ({ ...sidebarInject(), switchFromIcon }) }, BotReturn), "ds-bot: mode switch");
   ctx.effect(() => {
     const sync2 = () => {
       const list = ctx.sessions.list.getSnapshot();

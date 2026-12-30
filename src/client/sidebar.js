@@ -2063,20 +2063,23 @@ export function FooterAccount(props) {
 
 // The only entry registered in every mode: in Agent mode the whole Bot surface is
 // withdrawn, and this button in the shell's own footer is the way back.
-export function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
+export function BotReturn({ useSurface, useRoster, useBotCompletions = useFalse, useSwitchStatus = useFalse, actions, switchFromIcon }) {
   const mode = useSurface(value => value.mode)
   const team = useRoster(value => value)
   const main = team.byId[team.mainBotId]
   const count = useInboxCount(team)
+  const botUnread = useBotCompletions(unread => team.bots.some(bot => unread[currentPart(bot)] === true))
+  const roomUnread = useSwitchStatus(map => team.rooms.some(room => map.get(room.sessionId ?? room.id)?.completionUnread === true))
   if (mode !== 'agent') return null
+  const hasUnread = botUnread || roomUnread
   const label = count > 0
     ? `${t('Back to DK Bots')} · ${t('Inbox, {count} waiting for you', { count })}`
-    : t('Back to DK Bots')
+    : hasUnread ? `${t('Back to DK Bots')} · ${t('Unread activity')}` : t('Back to DK Bots')
   const icon = main
     ? h(BotAvatar, { bot: main, size: 24, badge: false, live: false })
     : h(BotMark, { look: MAIN_LOOK, size: 24 })
   return h('button', { type: 'button', className: 'bt-return bt-return-avatar', 'aria-label': label, title: label, onClick: event => switchFromIcon ? switchFromIcon('bot', event.currentTarget) : actions.setSurface('bot') },
-    icon, switchBadge(count))
+    icon, switchBadge(count > 0 || hasUnread))
 }
 
 // Agent mode has none of the shell-group styles, so the return button carries its own.
