@@ -30,7 +30,8 @@ import { HeaderPill } from './header.js'
 import { watchAgentTerminals } from './agent-terminals.js'
 import { ComposerPlus, ComposerVoice, DraftKeeper, menuIcons } from './composer.js'
 import { CHATS_SOURCE, atSources } from './at-menu.js'
-import { installInputInbox } from './input-inbox.js'
+import { installInputInbox, isBotOrGroupComposerSession } from './input-inbox.js'
+import { chatOfSession, clearPendingSentWire, markSentAdmitted, noteSentWireText } from './draft-keep.js'
 import { SIDE_CSS, sideSource } from './side-chat.js'
 import { closingReplyText } from './speech.js'
 import { AnsweredReply, WIDGET_CSS } from './widget-cell.js'
@@ -93,7 +94,7 @@ import { BotMention, USER_MESSAGE_CSS, UserMessageCell, canDrawUserMessages, ins
 import { BOT_MENTION_ID, installBotMentionRule } from './user-text-rule.js'
 import { SessionQueueDock, QUEUE_CSS } from './queue-dock.js'
 import { PASTE_CSS } from './paste-card.js'
-import { DSH_PASTE_CSS, PasteGuard } from './paste-card-dsh.js'
+import { DSH_PASTE_CSS, PasteGuard, installPasteSendInline } from './paste-card-dsh.js'
 import { OPENING_CSS, bindOpeningWait } from './opening.js'
 import { TEAM_CAPABILITIES_CSS } from './team-capabilities.js'
 import { noticeApprovals } from './approval-notices.js'
@@ -763,7 +764,7 @@ export function apply(ctx) {
         draftFiles: (ids) => {
           const conversation = ctx.get('conversation')
           if (ids.length === 0 || typeof conversation?.resolveDraftAttachments !== 'function') return []
-          return conversation.resolveDraftAttachments(ids).map(item => ({ kind: item.kind, file: item.file }))
+          return conversation.resolveDraftAttachments(ids).map(item => ({ id: item.id, kind: item.kind, file: item.file }))
         },
         restoreDraftFiles: (sessionId, files) => {
           const conversation = ctx.get('conversation')
@@ -1110,6 +1111,39 @@ export function apply(ctx) {
     () => installMentions(),
     () => installAtMenu(),
     () => installInputInbox({ ctx, roster, actions, isAgentSession: isAgentSessionId }),
+    () => installPasteSendInline({
+      ctx,
+      isTargetSession: sessionId => isBotOrGroupComposerSession(roster.getSnapshot(), sessionId, isAgentSessionId),
+      getPasteBlocks: sessionId => ui.getSnapshot()?.paste?.[sessionId] ?? [],
+      getRawDraftText: (sessionId) => {
+        try {
+          const binding = ctx.sessions?.binding?.(sessionId)
+          if (binding === undefined) return undefined
+          const conv = ctx.get?.('conversation')
+          const rawConv = conv?.[Symbol.for('cordis.original')] ?? conv
+          return rawConv?.input?.for?.(binding.ctx)?.state?.getSnapshot?.()?.draft
+        } catch {
+          return undefined
+        }
+      },
+      onWireText: (sessionId, draftText, wireText) => {
+        if (!draftText) return
+        const chatId = chatOfSession(roster.getSnapshot(), sessionId)?.id
+        if (chatId) noteSentWireText({ chatId, sessionId, draftText, wireText })
+      },
+      onInlinedAccept: (sessionId, blockIds, draftText) => {
+        if (draftText) {
+          const chatId = chatOfSession(roster.getSnapshot(), sessionId)?.id
+          if (chatId) markSentAdmitted({ chatId, sessionId, draftText })
+        }
+        actions.removePaste(sessionId, blockIds)
+      },
+      onInlinedFail: (sessionId, draftText) => {
+        if (!draftText) return
+        const chatId = chatOfSession(roster.getSnapshot(), sessionId)?.id
+        if (chatId) clearPendingSentWire({ chatId, sessionId, draftText })
+      },
+    }),
     () => ctx.uiConversation.views?.register(historyView),
     installHeader,
     () => shadow('conversation.chat.text-interaction', { key: 'quote', priority: BOT_PRIORITY, locale: 'messageQuotes', inject: face }, TextSelectionAction),

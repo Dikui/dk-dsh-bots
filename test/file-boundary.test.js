@@ -382,3 +382,294 @@ test('grep checks glob/include (not pattern), relative symlink traversal escapes
   ]
   assert.equal(fileBoundaryRefusal(w.rt, room.sessions.a, call('present', { files: [{ path: join(extra, 'shared.txt') }] })), undefined)
 })
+
+test('allows read-only single-file access to session-owned hard-linked attachments while refusing other sessions, searches, writes, and outputs', async (t) => {
+  const { install: installFileBoundary } = await import('../src/host/file-boundary.js')
+  const w = world(t, { bots: { a: 'a-dir', b: 'b-dir', c: 'c-dir' }, rooms: { g: 'g-dir' } })
+  const a = w.addBot('a')
+  const b = w.addBot('b')
+  const c = w.addBot('c')
+  const room = w.addRoom('g', { members: ['a', 'b'] })
+
+  const attRoot = join(w.dshHome, 'attachments', 'v1')
+  const objDir = join(attRoot, 'file-objects')
+  const filesDir = join(attRoot, 'files')
+  const imagesDir = join(attRoot, 'images')
+  mkdirSync(objDir, { recursive: true })
+  mkdirSync(filesDir, { recursive: true })
+  mkdirSync(imagesDir, { recursive: true })
+
+  // Mirror dsh-attachment-local: hard-linked file object (nlink === 2).
+  const canonicalObj = join(objDir, 'doc-obj')
+  const filePath = join(filesDir, 'doc.pdf')
+  const imagePath = join(imagesDir, 'photo.png')
+  writeFileSync(canonicalObj, 'pdf-bytes')
+  linkSync(canonicalObj, filePath)
+  writeFileSync(imagePath, 'png-bytes')
+
+  const fileRef = { attachmentId: 'sha256:file-a', name: 'doc.pdf', bytes: 9 }
+  const imgRef = { attachmentId: 'sha256:img-g', mediaType: 'image/png', bytes: 9, width: 1, height: 1 }
+
+  room.log = [{ seq: 1, who: 'User', text: 'look', images: [imgRef] }]
+  const sessionA = {
+    id: a,
+    messages: [{ role: 'user', content: [{ type: 'file', attachment: fileRef }] }],
+  }
+  const attachments = {
+    fileHostPath: ref => (ref?.attachmentId === fileRef.attachmentId ? filePath : undefined),
+    imageHostPath: ref => (ref?.attachmentId === imgRef.attachmentId ? imagePath : undefined),
+  }
+  w.rt.ctx = {
+    get: name => (
+      name === 'attachments' ? attachments
+        : name === 'sessions' ? { get: sid => (sid === a ? sessionA : undefined) }
+          : undefined
+    ),
+  }
+  installFileBoundary(w.rt)
+
+  // Owner session can read its own hard-linked file attachment via read, read_image, and document_render input.
+  assert.equal(fileBoundaryRefusal(w.rt, a, call('read', { file_path: filePath })), undefined)
+  assert.equal(fileBoundaryRefusal(w.rt, a, call('read_image', { file_path: filePath })), undefined)
+  assert.equal(fileBoundaryRefusal(w.rt, a, call('document_render', { path: filePath })), undefined)
+  assert.equal(w.rt.guard.isAuthorizedSessionAttachmentRead(a, call('document_render', { path: filePath }), filePath), true)
+
+  // Another Bot cannot read session A's attachment.
+  assert.match(fileBoundaryRefusal(w.rt, b, call('read', { file_path: filePath })) ?? '', /outside the authorized folders/)
+  assert.equal(w.rt.guard.isAuthorizedSessionAttachmentRead(b, call('read', { file_path: filePath }), filePath), false)
+
+  // Writes, directory searches, present, and document_render outputs targeting attachments/v1 remain denied.
+  assert.match(fileBoundaryRefusal(w.rt, a, call('write', { file_path: filePath })) ?? '', /outside the authorized folders/)
+  assert.match(fileBoundaryRefusal(w.rt, a, call('edit', { file_path: filePath })) ?? '', /outside the authorized folders/)
+  assert.match(fileBoundaryRefusal(w.rt, a, call('glob', { path: filesDir, pattern: '*' })) ?? '', /outside the authorized folders/)
+  assert.match(fileBoundaryRefusal(w.rt, a, call('grep', { path: filesDir, pattern: 'pdf' })) ?? '', /outside the authorized folders/)
+  assert.match(fileBoundaryRefusal(w.rt, a, call('present', { files: [{ path: filePath }] })) ?? '', /outside the authorized folders/)
+  assert.match(fileBoundaryRefusal(w.rt, a, call('document_render', { path: filePath, output_path: filePath })) ?? '', /outside the authorized folders/)
+  assert.equal(w.rt.guard.isAuthorizedSessionAttachmentRead(a, call('document_render', { path: filePath, output_path: filePath }), filePath), false)
+
+  // Group member can read an image ref listed in room.log; non-member C is refused.
+  assert.equal(fileBoundaryRefusal(w.rt, room.sessions.a, call('read_image', { file_path: imagePath })), undefined)
+  assert.match(fileBoundaryRefusal(w.rt, c, call('read_image', { file_path: imagePath })) ?? '', /outside the authorized folders/)
+})
+
+test('isolates external thread segments for attachment reads and blocks nested .bot-inbox writes (Findings 2 & 3)', async (t) => {
+  const { install: installFileBoundary } = await import('../src/host/file-boundary.js')
+  const w = world(t, { bots: { a: 'a-dir' } })
+  const desktopA = w.addBot('a')
+  const attRoot = join(w.dshHome, 'attachments', 'v1', 'files')
+  mkdirSync(attRoot, { recursive: true })
+  const extFile = join(attRoot, 'ext-doc.pdf')
+  writeFileSync(extFile, 'ext-pdf')
+  const extRef = { attachmentId: 'sha256:ext-1', name: 'ext-doc.pdf', bytes: 7 }
+
+  const ext1Old = 'ext-1-seg-old'
+  const ext1Cur = 'ext-1-seg-cur'
+  const ext2Cur = 'ext-2-seg-cur'
+  const origIsBot = w.rt.isBotSession
+  const origSelfOf = w.rt.selfOf
+  w.rt.externalOwners = new Map([
+    [ext1Cur, { threadId: 'ext-1', botId: 'a' }],
+    [ext2Cur, { threadId: 'ext-2', botId: 'a' }],
+  ])
+  w.rt.externalPastOwners = new Map([[ext1Old, { threadId: 'ext-1', botId: 'a' }]])
+  w.state.externalSessions = {
+    'ext-1': { threadId: 'ext-1', botId: 'a', sessionId: ext1Cur, segments: [{ sessionId: ext1Old }] },
+    'ext-2': { threadId: 'ext-2', botId: 'a', sessionId: ext2Cur, segments: [] },
+  }
+  w.rt.isBotSession = sid => origIsBot(sid) || w.rt.externalOwners.has(sid)
+  w.rt.selfOf = sid => origSelfOf(sid) ?? w.rt.externalOwners.get(sid)?.botId ?? w.rt.externalPastOwners.get(sid)?.botId
+  w.rt.partsOf = () => [{ sessionId: ext1Old }]
+  const sessions = new Map([
+    [ext1Old, { id: ext1Old, messages: [{ role: 'user', content: [{ type: 'file', attachment: extRef }] }] }],
+    [ext1Cur, { id: ext1Cur, messages: [] }],
+    [ext2Cur, { id: ext2Cur, messages: [] }],
+    [desktopA, { id: desktopA, messages: [] }],
+  ])
+  const attachments = { fileHostPath: ref => (ref?.attachmentId === extRef.attachmentId ? extFile : undefined) }
+  w.rt.ctx = {
+    get: name => (
+      name === 'attachments' ? attachments
+        : name === 'sessions' ? { get: sid => sessions.get(sid) }
+          : undefined
+    ),
+  }
+  installFileBoundary(w.rt)
+
+  // External thread ext-1 can read an attachment from its own earlier segment, and render into workspace output.
+  assert.equal(fileBoundaryRefusal(w.rt, ext1Cur, call('read', { file_path: extFile })), undefined)
+  assert.equal(fileBoundaryRefusal(w.rt, ext1Cur, call('document_render', { path: extFile, output_path: 'preview.png' })), undefined)
+  assert.equal(w.rt.guard.isAuthorizedSessionAttachmentRead(ext1Cur, call('document_render', { path: extFile, output_path: 'preview.png' }), extFile), true)
+
+  // Sibling external thread ext-2 on the same Bot cannot read ext-1's attachment.
+  assert.match(fileBoundaryRefusal(w.rt, ext2Cur, call('read', { file_path: extFile })) ?? '', /outside the authorized folders/)
+  assert.equal(w.rt.guard.isAuthorizedSessionAttachmentRead(ext2Cur, call('read', { file_path: extFile }), extFile), false)
+
+  // Relative document_render output_path resolving to the same target file is refused as a write.
+  w.rt.sessionFolder = () => attRoot
+  assert.match(fileBoundaryRefusal(w.rt, ext1Cur, call('document_render', { path: extFile, output_path: 'ext-doc.pdf' })) ?? '', /outside the authorized folders/)
+  assert.equal(w.rt.guard.isAuthorizedSessionAttachmentRead(ext1Cur, call('document_render', { path: extFile, output_path: 'ext-doc.pdf' }), extFile), false)
+
+  // Parent Bot at workspace root can read nested sub/.bot-inbox but cannot write/edit/patch/render into it.
+  w.rt.sessionFolder = () => w.botDirs.a
+  const nestedInbox = join(w.botDirs.a, 'sub', '.bot-inbox', '0123456789abcdef')
+  mkdirSync(nestedInbox, { recursive: true })
+  const nestedFile = join(nestedInbox, 'note.txt')
+  writeFileSync(nestedFile, 'ro')
+  assert.equal(fileBoundaryRefusal(w.rt, desktopA, call('read', { file_path: nestedFile })), undefined)
+  assert.match(fileBoundaryRefusal(w.rt, desktopA, call('write', { file_path: nestedFile })) ?? '', /staged inbox files are read-only/)
+  assert.match(fileBoundaryRefusal(w.rt, desktopA, call('edit', { file_path: join(nestedInbox, 'new.txt') })) ?? '', /staged inbox files are read-only/)
+  assert.match(
+    fileBoundaryRefusal(w.rt, desktopA, call('apply_patch', { input: `*** Begin Patch\n*** Update File: ${nestedFile}\n*** End Patch` })) ?? '',
+    /staged inbox files are read-only/,
+  )
+  assert.match(
+    fileBoundaryRefusal(w.rt, desktopA, call('document_render', { path: join(w.botDirs.a, 'own.txt'), output_path: 'sub/.bot-inbox/out.png' })) ?? '',
+    /staged inbox files are read-only/,
+  )
+})
+
+test('reads unloaded cold external segments via eventsBackwards and blocks writes when Bot root is inside .bot-inbox (Round-3 Findings 2 & 3)', async (t) => {
+  const { install: installFileBoundary } = await import('../src/host/file-boundary.js')
+  const w = world(t, { bots: { a: 'a-dir' } })
+  const desktopA = w.addBot('a')
+  const attRoot = join(w.dshHome, 'attachments', 'v1', 'files')
+  mkdirSync(attRoot, { recursive: true })
+  const extFile = join(attRoot, 'cold-ext.pdf')
+  writeFileSync(extFile, 'cold-pdf')
+  const extRef = { attachmentId: 'sha256:cold-ext-1', name: 'cold-ext.pdf', bytes: 8 }
+
+  const ext1Old = 'ext-cold-seg-old'
+  const ext1Cur = 'ext-cold-seg-cur'
+  const ext2Cur = 'ext-cold-2-cur'
+  const origIsBot = w.rt.isBotSession
+  const origSelfOf = w.rt.selfOf
+  w.rt.externalOwners = new Map([
+    [ext1Cur, { threadId: 'ext-cold-1', botId: 'a' }],
+    [ext2Cur, { threadId: 'ext-cold-2', botId: 'a' }],
+  ])
+  w.rt.externalPastOwners = new Map([[ext1Old, { threadId: 'ext-cold-1', botId: 'a' }]])
+  w.state.externalSessions = {
+    'ext-cold-1': { threadId: 'ext-cold-1', botId: 'a', sessionId: ext1Cur, segments: [{ sessionId: ext1Old, throughSeq: 10 }] },
+    'ext-cold-2': { threadId: 'ext-cold-2', botId: 'a', sessionId: ext2Cur, segments: [] },
+  }
+  w.rt.isBotSession = sid => origIsBot(sid) || w.rt.externalOwners.has(sid)
+  w.rt.selfOf = sid => origSelfOf(sid) ?? w.rt.externalOwners.get(sid)?.botId ?? w.rt.externalPastOwners.get(sid)?.botId
+  w.rt.partsOf = () => [{ sessionId: desktopA }]
+  const attachments = { fileHostPath: ref => (ref?.attachmentId === extRef.attachmentId ? extFile : undefined) }
+  // sessions.get returns undefined for the unloaded cold segment; only eventsBackwards has it.
+  w.rt.ctx = {
+    get: name => (
+      name === 'attachments' ? attachments
+        : name === 'sessions' ? { get: () => undefined }
+          : undefined
+    ),
+  }
+  w.rt.eventsBackwards = async function* (sid) {
+    if (sid === ext1Old) {
+      yield { seq: 5, type: 'user/message', data: { content: [{ type: 'file', attachment: extRef }] } }
+    }
+  }
+  installFileBoundary(w.rt)
+
+  assert.equal(await w.rt.guard.fileBoundaryRefusal(ext1Cur, call('read', { file_path: extFile })), undefined)
+  assert.equal(await w.rt.guard.isAuthorizedSessionAttachmentRead(ext1Cur, call('document_render', { path: extFile, output_path: 'out.png' }), extFile), true)
+  assert.match((await w.rt.guard.fileBoundaryRefusal(ext2Cur, call('read', { file_path: extFile }))) ?? '', /outside the authorized folders/)
+  assert.match((await w.rt.guard.fileBoundaryRefusal(desktopA, call('read', { file_path: extFile }))) ?? '', /outside the authorized folders/)
+
+  // Bot whose primary root itself sits inside .bot-inbox/bucket can read but cannot write.
+  const inboxBucket = join(w.team, '.bot-inbox', '0123456789abcdef')
+  mkdirSync(inboxBucket, { recursive: true })
+  const inboxFile = join(inboxBucket, 'item.txt')
+  writeFileSync(inboxFile, 'ro')
+  const inboxBot = w.addBot('inboxbot', { workDir: inboxBucket })
+  w.rt.sessionFolder = () => inboxBucket
+  assert.equal(fileBoundaryRefusal(w.rt, inboxBot, call('read', { file_path: 'item.txt' })), undefined)
+  assert.match(fileBoundaryRefusal(w.rt, inboxBot, call('write', { file_path: 'new.txt' })) ?? '', /staged inbox files are read-only/)
+  assert.match(fileBoundaryRefusal(w.rt, inboxBot, call('edit', { file_path: 'item.txt' })) ?? '', /staged inbox files are read-only/)
+  assert.match(fileBoundaryRefusal(w.rt, inboxBot, call('apply_patch', { input: '*** Begin Patch\n*** Add File: new.txt\n*** End Patch' })) ?? '', /staged inbox files are read-only/)
+})
+
+test('enforces throughSeq on warm resident segments and unloaded cold segments (Round-4 Finding 2-B)', async (t) => {
+  const { install: installFileBoundary } = await import('../src/host/file-boundary.js')
+  const w = world(t, { bots: { a: 'a-dir' } })
+  const botASid = w.addBot('a')
+
+  const attRoot = join(w.dshHome, 'attachments', 'v1', 'files')
+  mkdirSync(attRoot, { recursive: true })
+  const seq5File = join(attRoot, 'seq5.pdf')
+  const seq15File = join(attRoot, 'seq15.pdf')
+  const noSeqFile = join(attRoot, 'noseq.pdf')
+  const strSeqFile = join(attRoot, 'strseq.pdf')
+  writeFileSync(seq5File, 'ok-seq5')
+  writeFileSync(seq15File, 'blocked-seq15')
+  writeFileSync(noSeqFile, 'blocked-noseq')
+  writeFileSync(strSeqFile, 'blocked-strseq')
+
+  const ref5 = { attachmentId: 'sha256:seq-5', name: 'seq5.pdf', bytes: 7 }
+  const ref15 = { attachmentId: 'sha256:seq-15', name: 'seq15.pdf', bytes: 13 }
+  const refNoSeq = { attachmentId: 'sha256:no-seq', name: 'noseq.pdf', bytes: 13 }
+  const refStrSeq = { attachmentId: 'sha256:str-seq', name: 'strseq.pdf', bytes: 14 }
+
+  const segOld = 'a-seg-old'
+  const eventsById = new Map([
+    [segOld, [
+      { seq: 5, type: 'user/message', data: { content: [{ type: 'file', attachment: ref5 }] } },
+      { seq: '5', type: 'user/message', data: { content: [{ type: 'file', attachment: refStrSeq }] } },
+      { type: 'user/message', data: { content: [{ type: 'file', attachment: refNoSeq }] } },
+      { seq: 15, type: 'user/message', data: { content: [{ type: 'file', attachment: ref15 }] } },
+    ]],
+  ])
+  const warmSegOld = {
+    id: segOld,
+    surface: { nodes: [5, { strSeq: true }, { noSeq: true }, 15] },
+    eventAt: node => (typeof node === 'number'
+      ? eventsById.get(segOld).find(e => e.seq === node)
+      : node?.strSeq
+        ? eventsById.get(segOld).find(e => e.seq === '5')
+        : eventsById.get(segOld).find(e => e.seq === undefined)),
+    deriveMessages: () => [{ role: 'user', content: [{ type: 'file', attachment: ref15 }] }],
+    messages: [{ role: 'user', content: [{ type: 'file', attachment: ref15 }] }],
+  }
+  const origParts = w.rt.partsOf
+  w.rt.partsOf = botId => (
+    botId === 'a'
+      ? [{ sessionId: segOld, throughSeq: 10 }, { sessionId: botASid }]
+      : (origParts?.(botId) ?? [])
+  )
+  const attachments = {
+    fileHostPath: ref => (
+      ref?.attachmentId === ref5.attachmentId ? seq5File
+        : ref?.attachmentId === ref15.attachmentId ? seq15File
+          : ref?.attachmentId === refNoSeq.attachmentId ? noSeqFile
+            : ref?.attachmentId === refStrSeq.attachmentId ? strSeqFile
+              : undefined
+    ),
+  }
+  const warmSessions = new Map([[segOld, warmSegOld]])
+  w.rt.ctx = {
+    get: name => (
+      name === 'attachments' ? attachments
+        : name === 'sessions' ? { get: sid => warmSessions.get(sid) }
+          : undefined
+    ),
+  }
+  w.rt.eventsBackwards = async function* (sid) {
+    const list = eventsById.get(sid) ?? []
+    for (let i = list.length - 1; i >= 0; i -= 1) yield list[i]
+  }
+  installFileBoundary(w.rt)
+
+  // Warm resident segment respects throughSeq=10 (allows integer seq=5, denies seq=15, missing seq, and string seq='5').
+  assert.equal(await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: seq5File })), undefined)
+  assert.match((await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: seq15File }))) ?? '', /outside the authorized folders/)
+  assert.match((await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: noSeqFile }))) ?? '', /outside the authorized folders/)
+  assert.match((await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: strSeqFile }))) ?? '', /outside the authorized folders/)
+  assert.equal(await w.rt.guard.isAuthorizedSessionAttachmentRead(botASid, call('read', { file_path: seq15File }), seq15File), false)
+
+  // Unloaded cold segment behaves identically, rejecting seq=15, missing seq, and string seq='5'.
+  warmSessions.delete(segOld)
+  assert.equal(await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: seq5File })), undefined)
+  assert.match((await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: seq15File }))) ?? '', /outside the authorized folders/)
+  assert.match((await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: noSeqFile }))) ?? '', /outside the authorized folders/)
+  assert.match((await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: strSeqFile }))) ?? '', /outside the authorized folders/)
+})

@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { open as openPromise } from 'node:fs/promises'
+import * as realFs from 'node:fs'
 import {
   existsSync,
+  chmodSync,
   ftruncateSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -12,18 +17,25 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
-import { fakeContext } from './fake-ctx.js'
+import { fakeAttachments, fakeContext } from './fake-ctx.js'
 import { fileBoundaryRefusal } from '../src/host/file-boundary.js'
+import { handleDirfdCommand } from '../src/host/inbox-dirfd-worker.js'
 import {
   MAX_STAGED_INPUT_FILE_BYTES,
   STAGED_INBOX_DIR,
+  formatBotFileHandleText,
   isSensitiveSourcePath,
+  projectMessagesFilesToInbox,
+  resetDirfdWorker,
+  stageAttachmentFile,
   stageInputFiles,
 } from '../src/host/input-inbox.js'
 import {
@@ -632,4 +644,825 @@ test('turns.js omits "and the user has fixed it" for non-blocking runtime errors
   res = await (await route.fetch(new Request('http://localhost/api/bot', { method: 'POST', body: JSON.stringify({ endpoint: 'resume', payload: { botId: chief } }) }))).json()
   assert.equal(res.ok, true, JSON.stringify(res))
   assert.match(delivered.at(-1).text, /Your last turn failed \(QUOTA\) and the user has fixed it/)
+})
+
+test('stageAttachmentFile and projectMessagesFilesToInbox materialize FileBlocks read-only with cache reuse and fallback', async (t) => {
+  const w = createWorld(t)
+  const attDir = join(w.dshHome, 'attachments', 'v1')
+  mkdirSync(attDir, { recursive: true })
+  const attachments = fakeAttachments(attDir)
+  w.rt.ctx = { get: name => (name === 'attachments' ? attachments : undefined) }
+
+  const pasteName = 'Pasted text (5420 characters).txt'
+  const pasteBody = 'x'.repeat(5420)
+  const ref = await attachments.saveFile({ data: Buffer.from(pasteBody), name: pasteName })
+  const rawHostPath = attachments.fileHostPath(ref)
+  assert.ok(rawHostPath.startsWith(attDir))
+
+  const largeName = 'Pasted text (12000 characters).txt'
+  const largeRef = await attachments.saveFile({ data: Buffer.from('y'.repeat(12000)), name: largeName })
+
+  // Without session history membership, raw attachments/v1 path stays denied.
+  assert.match(
+    fileBoundaryRefusal(w.rt, 's-asset', callTool('read', { file_path: rawHostPath }, 's-asset')) ?? '',
+    /outside the authorized folders/,
+  )
+
+  const plainMsg = Object.freeze({ role: 'user', content: Object.freeze([{ type: 'text', text: 'hello' }]) })
+  const fileMsg = Object.freeze({
+    role: 'user',
+    content: Object.freeze([
+      Object.freeze({ type: 'file', attachment: ref }),
+      Object.freeze({ type: 'file', attachment: largeRef }),
+      Object.freeze({ type: 'text', text: '收藏这个项目' }),
+    ]),
+  })
+  const input = Object.freeze([plainMsg, fileMsg])
+
+  const projected = await projectMessagesFilesToInbox(w.rt, input, 's-asset')
+  assert.notEqual(projected, input)
+  assert.equal(projected[0], plainMsg, 'messages without FileBlocks stay strictly identical')
+  assert.equal(projected[1].content[2], fileMsg.content[2])
+  const handle1 = projected[1].content[0].text
+  const handle2 = projected[1].content[1].text
+  assert.ok(handle1.includes(ref.attachmentId), 'handle must expose full attachment_id')
+  assert.ok(handle2.includes(largeRef.attachmentId), 'second handle must expose full attachment_id')
+  assert.doesNotMatch(handle1, /attachments[\\/]v1/)
+
+  const stagedPath = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref })
+  const stagedLargePath = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: largeRef })
+  assert.ok(stagedPath?.startsWith(join(w.team, STAGED_INBOX_DIR)))
+  assert.ok(stagedLargePath?.startsWith(join(w.team, STAGED_INBOX_DIR)))
+  assert.notEqual(stagedPath, stagedLargePath, 'hashed attachmentId buckets must not collide')
+  assert.equal(readFileSync(stagedPath, 'utf8'), pasteBody)
+  assert.equal(statSync(stagedPath).mode & 0o222, 0, 'materialized attachment must be read-only (0o444)')
+  assert.ok(handle1.includes(JSON.stringify(stagedPath)))
+
+  // Bot can read the staged .bot-inbox copy but cannot write/edit it.
+  assert.equal(fileBoundaryRefusal(w.rt, 's-asset', callTool('read', { file_path: stagedPath }, 's-asset')), undefined)
+  assert.match(fileBoundaryRefusal(w.rt, 's-asset', callTool('write', { file_path: stagedPath }, 's-asset')) ?? '', /staged inbox files are read-only/)
+  assert.match(fileBoundaryRefusal(w.rt, 's-asset', callTool('edit', { file_path: stagedPath }, 's-asset')) ?? '', /staged inbox files are read-only/)
+
+  // Second projection hits disk cache without re-streaming bytes and stays byte-identical.
+  const bytesAfterFirst = attachments.stats.streamBytes
+  const projectedAgain = await projectMessagesFilesToInbox(w.rt, input, 's-asset')
+  assert.equal(attachments.stats.streamBytes, bytesAfterFirst)
+  assert.equal(projectedAgain[1].content[0].text, handle1)
+
+  // Missing workspace falls back cleanly to read_own_chat instructions without leaking attachments/v1.
+  w.rt.teamFolder = () => join(w.base, 'does-not-exist')
+  w.rt.defaultTeamFolder = () => join(w.base, 'does-not-exist')
+  w.rt.sessionFolder = () => undefined
+  const fallbackProjected = await projectMessagesFilesToInbox(w.rt, [fileMsg], 's-asset')
+  const fallbackText = fallbackProjected[0].content[0].text
+  assert.equal(fallbackText, formatBotFileHandleText(ref, undefined))
+  assert.match(fallbackText, /read_own_chat/)
+  assert.ok(fallbackText.includes(ref.attachmentId))
+  assert.doesNotMatch(fallbackText, /attachments[\\/]v1/)
+})
+
+test('llm/stream materializes Bot FileBlocks into .bot-inbox before dispatching downstream', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ds-bot-inbox-stream-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const attDir = join(home, 'att-store')
+  mkdirSync(attDir, { recursive: true })
+  const attachments = fakeAttachments(attDir)
+  const ref = await attachments.saveFile({ data: Buffer.from('hello from upload'), name: 'notes.txt' })
+  const seenRequests = []
+  const nativeLlm = {
+    stream(options) {
+      seenRequests.push(options)
+      return (async function* () {
+        yield { type: 'text-delta', text: 'ok' }
+      })()
+    },
+  }
+  const ctx = fakeContext({ services: { attachments, llm: nativeLlm } })
+  const rt = createRuntime(ctx, { home })
+  t.after(() => ctx.dispose())
+  await rt.load()
+  const sessionId = 's-stream-bot'
+  rt.state.bots.chief = { id: 'chief', name: 'Chief', sessionId, extraDirs: [] }
+  rt.chatOwners.set(sessionId, 'chief')
+  const workspace = join(home, 'workspace')
+  mkdirSync(workspace, { recursive: true })
+  rt.state.teamWorkDir = workspace
+
+  const frozenMessages = Object.freeze([
+    Object.freeze({ role: 'user', content: Object.freeze([Object.freeze({ type: 'file', attachment: ref })]) }),
+  ])
+  const result = []
+  for await (const chunk of rt.ctx.llm.stream({ sessionId, provider: 'deepseek', model: 'deepseek-chat', messages: frozenMessages })) {
+    result.push(chunk)
+  }
+  assert.deepEqual(result, [{ type: 'text-delta', text: 'ok' }])
+  assert.equal(seenRequests.length, 1)
+  const dispatchedContent = seenRequests[0].messages[0].content
+  assert.equal(dispatchedContent.some(b => b.type === 'file'), false, 'FileBlock must be projected before downstream')
+  assert.equal(dispatchedContent[0].type, 'text')
+  assert.ok(dispatchedContent[0].text.includes(join(realpathSync(workspace), STAGED_INBOX_DIR)), dispatchedContent[0].text)
+  assert.ok(dispatchedContent[0].text.includes(ref.attachmentId))
+  assert.equal(frozenMessages[0].content[0].type, 'file', 'caller frozen messages must not be mutated')
+  assert.equal(Object.isFrozen(dispatchedContent[0]), true, 'projected text blocks must stay frozen when source is frozen')
+})
+
+test('hardens .bot-inbox against symlinked dirs, link targets, and fake same-length files (Finding 1)', async (t) => {
+  const w = createWorld(t)
+  const outside = join(w.base, 'outside-target')
+  mkdirSync(outside, { recursive: true })
+  const oldOutsideFile = join(outside, 'keep.txt')
+  writeFileSync(oldOutsideFile, 'do-not-delete')
+  const oldTime = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000)
+  utimesSync(oldOutsideFile, oldTime, oldTime)
+
+  const src = join(w.downloads, 'real.txt')
+  const body = 'REAL-CONTENT-1234'
+  writeFileSync(src, body)
+  const realDigest = createHash('sha256').update(body).digest('hex')
+  const realBucket = realDigest.slice(0, 16)
+
+  const attDir = join(w.dshHome, 'attachments', 'v1')
+  mkdirSync(attDir, { recursive: true })
+  const attachments = fakeAttachments(attDir)
+  w.rt.ctx = { get: name => (name === 'attachments' ? attachments : undefined) }
+  const ref = await attachments.saveFile({ data: Buffer.from(body), name: 'real.txt' })
+  const attBucket = createHash('sha256').update(ref.attachmentId).digest('hex').slice(0, 16)
+
+  // 1a. Symlinked .bot-inbox is refused and GC never deletes files inside the symlink target.
+  const inboxLink = join(w.team, STAGED_INBOX_DIR)
+  symlinkSync(outside, inboxLink)
+  const refusedInbox = await stageInputFiles(w.rt, { sessionId: 's-asset', items: [{ path: src, name: 'real.txt' }] })
+  assert.equal(refusedInbox.results[0].status, 'refused')
+  assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref }), undefined)
+  await new Promise(r => setTimeout(r, 40))
+  assert.equal(existsSync(oldOutsideFile), true)
+  rmSync(inboxLink, { force: true })
+
+  // 1b. Symlinked bucket dir is refused and outside target stays untouched.
+  mkdirSync(inboxLink, { recursive: true })
+  const bucketLink = join(inboxLink, realBucket)
+  symlinkSync(outside, bucketLink)
+  const refusedBucket = await stageInputFiles(w.rt, { sessionId: 's-asset', items: [{ path: src, name: 'real.txt' }] })
+  assert.equal(refusedBucket.results[0].status, 'refused')
+  assert.equal(existsSync(oldOutsideFile), true)
+  rmSync(bucketLink, { force: true })
+
+  const attBucketLink = join(inboxLink, attBucket)
+  symlinkSync(outside, attBucketLink)
+  assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref }), undefined)
+  assert.equal(existsSync(oldOutsideFile), true)
+  rmSync(attBucketLink, { force: true })
+
+  // 1c. Pre-existing symlink and hardlink at destPath are refused without unlinking or chmod-ing their targets.
+  const attBucketDir = join(inboxLink, attBucket)
+  mkdirSync(attBucketDir, { recursive: true })
+  const destPath = join(attBucketDir, 'real.txt')
+  const victim = join(outside, 'victim.txt')
+  writeFileSync(victim, 'VICTIM-LONG-BYTES-HERE', { mode: 0o644 })
+  const origMode = statSync(victim).mode & 0o777
+  symlinkSync(victim, destPath)
+  assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref }), undefined)
+  assert.equal(readFileSync(victim, 'utf8'), 'VICTIM-LONG-BYTES-HERE')
+  assert.equal(statSync(victim).mode & 0o777, origMode)
+
+  const hardVictim = join(outside, 'hard-victim.txt')
+  writeFileSync(hardVictim, 'HARD-VICTIM-BYTES-HERE', { mode: 0o644 })
+  const hardOrigMode = statSync(hardVictim).mode & 0o777
+  rmSync(destPath, { force: true })
+  linkSync(hardVictim, destPath)
+  assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref }), undefined)
+  assert.equal(statSync(hardVictim).mode & 0o777, hardOrigMode)
+  assert.equal(readFileSync(hardVictim, 'utf8'), 'HARD-VICTIM-BYTES-HERE')
+
+  // Removing the tampered entry lets staging succeed with a single read-only link.
+  rmSync(destPath, { force: true })
+  const stagedFresh = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref })
+  assert.equal(stagedFresh, destPath)
+  assert.equal(readFileSync(destPath, 'utf8'), body)
+  assert.equal(statSync(destPath).mode & 0o222, 0)
+  assert.equal(statSync(destPath).nlink, 1)
+
+  // 1d. Pre-existing same-length writable or read-only fake file is refused without unlinking it.
+  const realBucketDir = join(inboxLink, realBucket)
+  mkdirSync(realBucketDir, { recursive: true })
+  const inputDest = join(realBucketDir, 'real.txt')
+  writeFileSync(inputDest, 'FAKE-CONTENT-1234', { mode: 0o644 })
+  const refusedFakeRw = await stageInputFiles(w.rt, { sessionId: 's-asset', items: [{ path: src, name: 'real.txt' }] })
+  assert.equal(refusedFakeRw.results[0].status, 'refused')
+  assert.equal(readFileSync(inputDest, 'utf8'), 'FAKE-CONTENT-1234')
+
+  rmSync(inputDest, { force: true })
+  writeFileSync(inputDest, 'FAKE-CONTENT-9999', { mode: 0o444 })
+  const refusedFakeRo = await stageInputFiles(w.rt, { sessionId: 's-asset', items: [{ path: src, name: 'real.txt' }] })
+  assert.equal(refusedFakeRo.results[0].status, 'refused')
+  assert.equal(readFileSync(inputDest, 'utf8'), 'FAKE-CONTENT-9999')
+
+  // Once removed, input staging publishes the verified read-only file.
+  rmSync(inputDest, { force: true })
+  const stagedInputClean = await stageInputFiles(w.rt, { sessionId: 's-asset', items: [{ path: src, name: 'real.txt' }] })
+  assert.equal(stagedInputClean.results[0].status, 'staged')
+  assert.equal(readFileSync(inputDest, 'utf8'), body)
+  assert.equal(statSync(inputDest).mode & 0o222, 0)
+})
+
+test('isolates external sessions from .bot-inbox and withholds files when group vault is locked (Finding 2)', async (t) => {
+  const w = createWorld(t)
+  const attDir = join(w.dshHome, 'attachments', 'v1')
+  mkdirSync(attDir, { recursive: true })
+  const attachments = fakeAttachments(attDir)
+  const ref = await attachments.saveFile({ data: Buffer.from('external secret'), name: 'ext.txt' })
+  w.rt.externalOwners = new Map([['s-ext-1', { threadId: 'ext-1', botId: 'asset' }]])
+  w.rt.ctx = {
+    get: name => (
+      name === 'attachments' ? attachments
+        : name === 'fs' ? { processPathFromHostPath: p => p }
+          : undefined
+    ),
+  }
+
+  assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-ext-1', ref }), undefined)
+  await assert.rejects(
+    () => stageInputFiles(w.rt, { sessionId: 's-ext-1', items: [{ path: attachments.fileHostPath(ref), name: 'ext.txt' }] }),
+    /not permitted/,
+  )
+  const extMsg = Object.freeze({ role: 'user', content: Object.freeze([Object.freeze({ type: 'file', attachment: ref })]) })
+  const extProjected = await projectMessagesFilesToInbox(w.rt, Object.freeze([extMsg]), 's-ext-1')
+  const extText = extProjected[0].content[0].text
+  assert.match(extText, /session-isolated read-only attachment/)
+  assert.ok(extText.includes(attachments.fileHostPath(ref)))
+  assert.equal(existsSync(join(w.team, STAGED_INBOX_DIR)), false, 'external sessions must not materialize into shared .bot-inbox')
+  assert.equal(Object.isFrozen(extProjected[0].content[0]), true)
+
+  // Locked group vault withholds FileBlock without leaking paths or staging into .bot-inbox.
+  w.rt.groupVaultUnavailable = () => true
+  assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-r1-asset', ref }), undefined)
+  const lockedProjected = await projectMessagesFilesToInbox(w.rt, [extMsg], 's-r1-asset')
+  assert.match(lockedProjected[0].content[0].text, /withheld until group vault unlocks/)
+  assert.doesNotMatch(lockedProjected[0].content[0].text, /attachments[\\/]v1/)
+  assert.equal(existsSync(join(w.groupDir, STAGED_INBOX_DIR)), false)
+})
+
+test('llm/stream projects aside history requests tagged by tagUsage while bypassing non-history ownRequest (Finding 5)', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ds-bot-inbox-aside-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const attDir = join(home, 'att-store')
+  mkdirSync(attDir, { recursive: true })
+  const attachments = fakeAttachments(attDir)
+  const ref = await attachments.saveFile({ data: Buffer.from('aside doc'), name: 'aside.txt' })
+  const seen = []
+  const nativeLlm = {
+    stream(options) {
+      seen.push(options)
+      return (async function* () { yield { type: 'text-delta', text: 'ok' } })()
+    },
+  }
+  const ctx = fakeContext({ services: { attachments, llm: nativeLlm } })
+  const rt = createRuntime(ctx, { home })
+  t.after(() => ctx.dispose())
+  await rt.load()
+  const sessionId = 's-aside-bot'
+  rt.state.bots.chief = { id: 'chief', name: 'Chief', sessionId, extraDirs: [] }
+  rt.chatOwners.set(sessionId, 'chief')
+  const workspace = join(home, 'workspace')
+  mkdirSync(workspace, { recursive: true })
+  rt.state.teamWorkDir = workspace
+
+  const asideMsgs = Object.freeze([Object.freeze({ role: 'user', content: Object.freeze([Object.freeze({ type: 'file', attachment: ref })]) })])
+  rt.tagUsage(asideMsgs, { kind: 'aside', sessionId })
+  assert.equal(rt.ownRequest({ messages: asideMsgs }), true)
+  for await (const chunk of rt.ctx.llm.stream({ sessionId, purpose: 'aside', provider: 'deepseek', model: 'deepseek-chat', messages: asideMsgs })) { void chunk }
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].messages[0].content[0].type, 'text')
+  assert.ok(seen[0].messages[0].content[0].text.includes(STAGED_INBOX_DIR))
+  assert.equal(rt.ownRequest(seen[0]), true, 'usage tag must carry onto projected messages')
+  assert.equal(Object.isFrozen(seen[0].messages[0].content[0]), true)
+
+  const titleMsgs = Object.freeze([Object.freeze({ role: 'user', content: Object.freeze([Object.freeze({ type: 'file', attachment: ref })]) })])
+  rt.tagUsage(titleMsgs, { kind: 'title', sessionId })
+  for await (const chunk of rt.ctx.llm.stream({ sessionId, purpose: 'title', provider: 'deepseek', model: 'deepseek-chat', messages: titleMsgs })) { void chunk }
+  assert.equal(seen.length, 2)
+  assert.equal(seen[1].messages[0].content[0].type, 'file', 'non-history ownRequest must bypass projection')
+})
+
+test('decouples singleflight cancellation across concurrent stageAttachmentFile callers (Finding 6)', async (t) => {
+  const w = createWorld(t)
+  let streamAborted = false
+  let releaseChunk
+  let streamStarted = false
+  const attachments = {
+    async* readFileStream(_ref, signal) {
+      streamStarted = true
+      await new Promise((resolveDone, rejectDone) => {
+        releaseChunk = resolveDone
+        signal?.addEventListener('abort', () => {
+          streamAborted = true
+          rejectDone(signal.reason ?? Object.assign(new Error('Aborted'), { name: 'AbortError' }))
+        }, { once: true })
+      })
+      yield Buffer.from('shared-payload')
+    },
+  }
+  w.rt.ctx = { get: name => (name === 'attachments' ? attachments : undefined) }
+  const ref = { attachmentId: 'sha256:singleflight-1', name: 'shared.txt', bytes: 14 }
+  const c1 = new AbortController()
+  const c2 = new AbortController()
+
+  const p1 = stageAttachmentFile(w.rt, { sessionId: 's-asset', ref, signal: c1.signal })
+  const p2 = stageAttachmentFile(w.rt, { sessionId: 's-asset', ref, signal: c2.signal })
+  for (let i = 0; i < 40 && !streamStarted; i += 1) await new Promise(r => setTimeout(r, 10))
+  assert.equal(streamStarted, true)
+
+  // Cancelling caller 1 must reject only caller 1 while caller 2 completes.
+  c1.abort()
+  await assert.rejects(() => p1, error => error?.name === 'AbortError')
+  assert.equal(streamAborted, false)
+  releaseChunk()
+  const path2 = await p2
+  assert.ok(path2)
+  assert.equal(readFileSync(path2, 'utf8'), 'shared-payload')
+
+  // Cancelling all callers aborts the underlying stream.
+  streamAborted = false
+  streamStarted = false
+  const ref2 = { attachmentId: 'sha256:singleflight-2', name: 'shared2.txt', bytes: 14 }
+  const a1 = new AbortController()
+  const a2 = new AbortController()
+  const q1 = stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: ref2, signal: a1.signal })
+  const q2 = stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: ref2, signal: a2.signal })
+  for (let i = 0; i < 40 && !streamStarted; i += 1) await new Promise(r => setTimeout(r, 10))
+  a1.abort()
+  a2.abort()
+  await assert.rejects(() => q1, error => error?.name === 'AbortError')
+  await assert.rejects(() => q2, error => error?.name === 'AbortError')
+  assert.equal(streamAborted, true)
+})
+
+test('renews bucket mtime on cache hit so same-turn GC does not delete old attachment A (Finding 7)', async (t) => {
+  const w = createWorld(t)
+  const attDir = join(w.dshHome, 'attachments', 'v1')
+  mkdirSync(attDir, { recursive: true })
+  const attachments = fakeAttachments(attDir)
+  w.rt.ctx = { get: name => (name === 'attachments' ? attachments : undefined) }
+  const refA = await attachments.saveFile({ data: Buffer.from('attachment-A'), name: 'a.txt' })
+  const refB = await attachments.saveFile({ data: Buffer.from('attachment-B'), name: 'b.txt' })
+
+  const pathA = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: refA })
+  assert.ok(pathA)
+  // Let pathA's own background GC pass finish before aging bucketA to simulate an old bucket on disk.
+  await new Promise(r => setTimeout(r, 40))
+  const bucketA = join(pathA, '..')
+  const stale = new Date(Date.now() - 16 * 24 * 60 * 60 * 1000)
+  utimesSync(bucketA, stale, stale)
+
+  // Cache hit on A renews bucketA's mtime before B runs GC.
+  const hitA = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: refA })
+  assert.equal(hitA, pathA)
+  const pathB = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: refB })
+  assert.ok(pathB)
+  await new Promise(r => setTimeout(r, 80))
+  assert.equal(existsSync(pathA), true, 'renewed cache-hit bucket A must survive GC triggered by B')
+  assert.equal(existsSync(pathB), true)
+})
+
+test('GC removes only expired UUID temp files and leaves .tmp-notes/ and non-UUID temp files untouched (Round-3 Finding 7)', async (t) => {
+  const w = createWorld(t)
+  const attDir = join(w.dshHome, 'attachments', 'v1')
+  mkdirSync(attDir, { recursive: true })
+  const attachments = fakeAttachments(attDir)
+  w.rt.ctx = { get: name => (name === 'attachments' ? attachments : undefined) }
+  const ref = await attachments.saveFile({ data: Buffer.from('trigger-gc'), name: 'trigger.txt' })
+  const inboxDir = join(w.team, STAGED_INBOX_DIR)
+  const tmpNotesDir = join(inboxDir, '.tmp-notes')
+  const tmpKeepFile = join(inboxDir, '.tmp-keep.txt')
+  const tmpUuidFile = join(inboxDir, '.tmp-11111111-2222-3333-4444-555555555555')
+  mkdirSync(tmpNotesDir, { recursive: true })
+  writeFileSync(join(tmpNotesDir, 'memo.txt'), 'keep me')
+  writeFileSync(tmpKeepFile, 'keep me too')
+  writeFileSync(tmpUuidFile, 'stale-orphan')
+  const old = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000)
+  utimesSync(tmpNotesDir, old, old)
+  utimesSync(tmpKeepFile, old, old)
+  utimesSync(tmpUuidFile, old, old)
+
+  assert.ok(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref }))
+  await new Promise(r => setTimeout(r, 80))
+  assert.equal(existsSync(tmpNotesDir), true, '.tmp-notes/ directory must not be deleted by GC')
+  assert.equal(existsSync(join(tmpNotesDir, 'memo.txt')), true)
+  assert.equal(existsSync(tmpKeepFile), true, 'non-UUID .tmp-* file must not be deleted by GC')
+  assert.equal(existsSync(tmpUuidFile), false, 'expired UUID temp file must be cleaned up by GC')
+})
+
+test('stream failure uses controlled staging dir, never chmods swapped temp path, closes handles on EEXIST, and quarantines GC safely (Round-4 Finding 1)', async (t) => {
+  const w = createWorld(t)
+  const victim = join(w.base, 'victim-mode.txt')
+  writeFileSync(victim, 'secret', { mode: 0o644 })
+  const origMode = statSync(victim).mode & 0o777
+  const inboxDir = join(w.team, STAGED_INBOX_DIR)
+  const controlledDir = join(w.dshHome, '.staging-inbox')
+  let sawControlledTemp = false
+  let sawWorkspaceTemp = false
+  const inspectAttachments = {
+    async* readFileStream() {
+      if (existsSync(controlledDir) && readdirSync(controlledDir).some(n => n.startsWith('.tmp-'))) {
+        sawControlledTemp = true
+      }
+      if (existsSync(inboxDir) && readdirSync(inboxDir).some(n => n.startsWith('.tmp-'))) {
+        sawWorkspaceTemp = true
+      }
+      throw new Error('upstream stream boom')
+    },
+  }
+  w.rt.ctx = { get: name => (name === 'attachments' ? inspectAttachments : undefined) }
+  const ref = { attachmentId: 'sha256:swap-fail-1', name: 'boom.txt', bytes: 10 }
+  assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref }), undefined)
+  assert.equal(sawControlledTemp, true, 'temp files must live in host-controlled .staging-inbox')
+  assert.equal(sawWorkspaceTemp, false, 'temp files must not enter workspace .bot-inbox when controlled dir exists')
+
+  // Even without a controlled dir (fallback mode), swapping a temp path for a symlink never chmods the target.
+  const origHome = w.rt.home
+  const origDshHome = w.rt.dshHome
+  w.rt.home = undefined
+  w.rt.dshHome = undefined
+  let swapped = false
+  const swapAttachments = {
+    async* readFileStream() {
+      if (!swapped && existsSync(inboxDir)) {
+        for (const name of readdirSync(inboxDir)) {
+          if (name.startsWith('.tmp-')) {
+            const p = join(inboxDir, name)
+            rmSync(p, { force: true })
+            symlinkSync(victim, p)
+            swapped = true
+          }
+        }
+      }
+      throw new Error('upstream stream boom')
+    },
+  }
+  w.rt.ctx = { get: name => (name === 'attachments' ? swapAttachments : undefined) }
+  assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: { attachmentId: 'sha256:swap-fail-2', name: 'boom2.txt', bytes: 10 } }), undefined)
+  assert.equal(swapped, true)
+  assert.equal(statSync(victim).mode & 0o777, origMode)
+  assert.equal(readFileSync(victim, 'utf8'), 'secret')
+  w.rt.home = origHome
+  w.rt.dshHome = origDshHome
+
+  // Repeated EEXIST publish failures must close every FileHandle (no fd leak).
+  const attDir = join(w.dshHome, 'attachments', 'v1')
+  mkdirSync(attDir, { recursive: true })
+  const fakeAtt = fakeAttachments(attDir)
+  w.rt.ctx = { get: name => (name === 'attachments' ? fakeAtt : undefined) }
+  const conflictRef = await fakeAtt.saveFile({ data: Buffer.from('REAL-BYTES'), name: 'conflict.txt' })
+  const conflictBucket = createHash('sha256').update(conflictRef.attachmentId).digest('hex').slice(0, 16)
+  const conflictBucketDir = join(inboxDir, conflictBucket)
+  mkdirSync(conflictBucketDir, { recursive: true })
+  writeFileSync(join(conflictBucketDir, 'conflict.txt'), 'FAKE-BYTES', { mode: 0o644 })
+  const countFds = () => (existsSync('/dev/fd') ? readdirSync('/dev/fd').length : undefined)
+  const beforeFds = countFds()
+  for (let i = 0; i < 20; i += 1) {
+    assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: conflictRef }), undefined)
+  }
+  const afterFds = countFds()
+  if (beforeFds !== undefined && afterFds !== undefined) {
+    assert.ok(afterFds <= beforeFds + 2, `FileHandle leak suspected: fds went ${beforeFds} -> ${afterFds}`)
+  }
+
+  // Quarantine GC deletes a stale real bucket while leaving a symlinked bucket target completely untouched.
+  const externalKeep = join(w.base, 'ext-gc-keep')
+  mkdirSync(externalKeep, { recursive: true })
+  writeFileSync(join(externalKeep, 'user.txt'), 'must-stay')
+  const staleRealBucket = join(inboxDir, 'aaaaaaaaaaaaaaaa')
+  const staleLinkBucket = join(inboxDir, 'bbbbbbbbbbbbbbbb')
+  mkdirSync(staleRealBucket, { recursive: true })
+  writeFileSync(join(staleRealBucket, 'old.txt'), 'bye', { mode: 0o444 })
+  symlinkSync(externalKeep, staleLinkBucket)
+  const old = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000)
+  utimesSync(staleRealBucket, old, old)
+  const triggerRef = await fakeAtt.saveFile({ data: Buffer.from('gc-ok'), name: 'gc.txt' })
+  assert.ok(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: triggerRef }))
+  await new Promise(r => setTimeout(r, 80))
+  assert.equal(existsSync(staleRealBucket), false, 'stale real bucket must be quarantined and removed')
+  assert.equal(existsSync(join(externalKeep, 'user.txt')), true, 'external symlink target must never be touched by GC')
+
+  // Pre-existing permissive .staging-inbox mode is tightened to 0o700, and pre-link fchmod EPERM leaves no writable file.
+  const { chmodSync } = await import('node:fs')
+  chmodSync(controlledDir, 0o755)
+  const tightenRef = await fakeAtt.saveFile({ data: Buffer.from('tighten-me'), name: 'tighten.txt' })
+  const tightenedPath = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: tightenRef })
+  assert.ok(tightenedPath)
+  assert.equal(statSync(controlledDir).mode & 0o077, 0, '.staging-inbox permissions must be tightened to 0o700')
+
+  const epermRef = await fakeAtt.saveFile({ data: Buffer.from('eperm-bytes'), name: 'eperm.txt' })
+  const epermBucket = createHash('sha256').update(epermRef.attachmentId).digest('hex').slice(0, 16)
+  const epermDest = join(inboxDir, epermBucket, 'eperm.txt')
+  const probeFile = join(w.base, 'fh-probe.txt')
+  writeFileSync(probeFile, 'p')
+  const probeFh = await openPromise(probeFile, 'r')
+  const fhProto = Object.getPrototypeOf(probeFh)
+  await probeFh.close()
+  const origChmod = fhProto.chmod
+  let threwOnce = false
+  fhProto.chmod = async function patchedChmod(mode) {
+    if (!threwOnce && mode === 0o444) {
+      threwOnce = true
+      throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' })
+    }
+    return origChmod.call(this, mode)
+  }
+  try {
+    assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: epermRef }), undefined)
+  } finally {
+    fhProto.chmod = origChmod
+  }
+  assert.equal(threwOnce, true)
+  assert.equal(existsSync(epermDest), false, 'failed pre-link fchmod must never leave a writable file at destPath')
+  const retriedPath = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: epermRef })
+  assert.equal(retriedPath, epermDest)
+  assert.equal(statSync(epermDest).mode & 0o222, 0)
+})
+
+test('abort during cache lookup skips stream start and immediate retry after full cancel succeeds (Round-3 Finding 6)', async (t) => {
+  const w = createWorld(t)
+  let streamCalls = 0
+  let releaseFirst
+  let firstStarted = false
+  const attachments = {
+    async* readFileStream(_ref, signal) {
+      streamCalls += 1
+      if (streamCalls === 1) {
+        firstStarted = true
+        await new Promise((resolveDone, rejectDone) => {
+          releaseFirst = resolveDone
+          signal?.addEventListener('abort', () => rejectDone(signal.reason ?? Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true })
+        })
+      }
+      yield Buffer.from('retry-ok')
+    },
+  }
+  w.rt.ctx = { get: name => (name === 'attachments' ? attachments : undefined) }
+
+  // 1) Pre-aborted signal during cache lookup never starts readFileStream.
+  const preAbort = new AbortController()
+  const preRef = { attachmentId: 'sha256:preabort-1', name: 'never.txt', bytes: 8 }
+  const pPre = stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: preRef, signal: preAbort.signal })
+  preAbort.abort()
+  await assert.rejects(() => pPre, error => error?.name === 'AbortError')
+  assert.equal(streamCalls, 0)
+
+  // 2) Aborting all callers and retrying immediately in the next tick succeeds cleanly.
+  const ref = { attachmentId: 'sha256:retry-after-abort', name: 'ok.txt', bytes: 8 }
+  const c1 = new AbortController()
+  const p1 = stageAttachmentFile(w.rt, { sessionId: 's-asset', ref, signal: c1.signal })
+  for (let i = 0; i < 40 && !firstStarted; i += 1) await new Promise(r => setTimeout(r, 10))
+  assert.equal(firstStarted, true)
+  c1.abort()
+  const retryPromise = stageAttachmentFile(w.rt, { sessionId: 's-asset', ref })
+  await assert.rejects(() => p1, error => error?.name === 'AbortError')
+  releaseFirst?.()
+  const retryPath = await retryPromise
+  assert.ok(retryPath)
+  assert.equal(readFileSync(retryPath, 'utf8'), 'retry-ok')
+  assert.equal(streamCalls, 2)
+})
+
+test('read_own_chat blocks desktop main chat from reading external_thread attachment_id while keeping browse (Round-3 Finding 2)', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ds-bot-ext-att-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const attDir = join(home, 'att')
+  mkdirSync(attDir, { recursive: true })
+  const attachments = fakeAttachments(attDir)
+  const ref = await attachments.saveFile({ data: Buffer.from('external-only-bytes'), name: 'ext-secret.txt' })
+  const ctx = fakeContext({ services: { attachments } })
+  const extEvent = {
+    seq: 0,
+    time: Date.now() - 1000,
+    type: 'user/message',
+    data: {
+      content: [{ type: 'file', attachment: ref }, { type: 'text', text: 'ext upload msg' }],
+      source: { kind: 'bot', role: 'request', coordWorkId: 'w_ext_alpha' },
+    },
+  }
+  const mainSid = 's-asset-main'
+  const extSid = 's-ext-alpha'
+  ctx.sessionController = {
+    ...(ctx.sessionController ?? {}),
+    events: async ({ address, beforeSeq, throughSeq }) => {
+      const all = address?.sessionId === extSid ? [{ event: extEvent }] : []
+      const upper = throughSeq === undefined ? all : all.filter(r => r.event.seq <= throughSeq)
+      const filtered = beforeSeq === undefined ? upper : upper.filter(r => r.event.seq < beforeSeq)
+      return { records: filtered, hasMore: false }
+    },
+  }
+  const rt = createRuntime(ctx, { home })
+  t.after(() => ctx.dispose())
+  await rt.load()
+  rt.ctx.sessionController = ctx.sessionController
+  rt.state.bots.asset = { id: 'asset', name: 'Asset', sessionId: mainSid, extraDirs: [] }
+  rt.chatOwners.set(mainSid, 'asset')
+  rt.state.externalSessions = {
+    thr_alpha: {
+      threadId: 'thr_alpha',
+      botId: 'asset',
+      callerId: 'u1',
+      callerName: 'Alice',
+      threadKey: 'k1',
+      role: 'root',
+      sessionId: extSid,
+      segments: [],
+    },
+  }
+  rt.externalOwners.set(extSid, { threadId: 'thr_alpha', botId: 'asset', callerId: 'u1', threadKey: 'k1', role: 'root' })
+
+  const readOwnChat = rt.teamTools.find(t => t.name === 'read_own_chat')
+  assert.ok(readOwnChat)
+
+  // External thread can still read its own attachment.
+  const extRead = await readOwnChat.execute({ attachment_id: ref.attachmentId }, { agent: { id: extSid } })
+  assert.match(extRead, /external-only-bytes/)
+
+  // Desktop main chat can still browse the external thread transcript, but cannot extract its attachment bytes.
+  const desktopBrowse = await readOwnChat.execute({ external_thread: 'thr_alpha', view: 'browse' }, { agent: { id: mainSid } })
+  assert.match(desktopBrowse, /ext upload msg/)
+  const desktopAtt = await readOwnChat.execute({ external_thread: 'thr_alpha', attachment_id: ref.attachmentId }, { agent: { id: mainSid } })
+  assert.match(desktopAtt, /isolated to their own external conversation/)
+  assert.doesNotMatch(desktopAtt, /external-only-bytes/)
+})
+
+test('Round-6 hardening: pinned futimes renewal, nlink=2 rollback on temp unlink failure, 0o500 repair, and IPC child disconnect race', async (t) => {
+  const w = createWorld(t)
+  const attDir = join(w.dshHome, 'attachments', 'v1')
+  mkdirSync(attDir, { recursive: true })
+  const fakeAtt = fakeAttachments(attDir)
+  w.rt.ctx = { get: name => (name === 'attachments' ? fakeAtt : undefined) }
+  const inboxDir = join(w.team, STAGED_INBOX_DIR)
+  const controlledDir = join(w.dshHome, '.staging-inbox')
+  t.after(() => {
+    try { if (existsSync(controlledDir)) chmodSync(controlledDir, 0o700) } catch { /* ignore */ }
+  })
+
+  // Warm up so .staging-inbox exists.
+  const warmRef = await fakeAtt.saveFile({ data: Buffer.from('warmup-bytes'), name: 'warm.txt' })
+  assert.ok(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: warmRef }))
+  assert.equal(statSync(controlledDir).mode & 0o777, 0o700)
+
+  // 1) Simulate temp unlink failure (EACCES via 0o500 on controlledDir) leaving nlink=2 before rollback.
+  const rollbackRef = await fakeAtt.saveFile({ data: Buffer.from('rollback-bytes'), name: 'rb.txt' })
+  const rbBucket = createHash('sha256').update(rollbackRef.attachmentId).digest('hex').slice(0, 16)
+  const rbDest = join(inboxDir, rbBucket, 'rb.txt')
+  let lockedOnce = false
+  const lockingAttachments = {
+    async* readFileStream(ref, signal) {
+      for await (const chunk of fakeAtt.readFileStream(ref, signal)) {
+        yield chunk
+      }
+      if (!lockedOnce && ref.attachmentId === rollbackRef.attachmentId) {
+        lockedOnce = true
+        chmodSync(controlledDir, 0o500)
+      }
+    },
+  }
+  w.rt.ctx = { get: name => (name === 'attachments' ? lockingAttachments : undefined) }
+  if (typeof process.getuid !== 'function' || process.getuid() !== 0) {
+    assert.equal(await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: rollbackRef }), undefined)
+    assert.equal(lockedOnce, true)
+    assert.equal(existsSync(rbDest), false, 'failed temp unlink must roll back linked target instead of returning nlink=2')
+    assert.equal(statSync(controlledDir).mode & 0o777, 0o500)
+  }
+
+  // 2) Retry without manual chmod: 0o500 .staging-inbox is auto-repaired to exact 0o700.
+  w.rt.ctx = { get: name => (name === 'attachments' ? fakeAtt : undefined) }
+  const repairedDest = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: rollbackRef })
+  assert.equal(repairedDest, rbDest)
+  assert.equal(statSync(controlledDir).mode & 0o777, 0o700, 'existing 0o500 .staging-inbox must be repaired to 0o700')
+  assert.equal(statSync(rbDest).nlink, 1)
+  assert.equal(statSync(rbDest).mode & 0o222, 0)
+
+  // 3a) Pinned futimes renewal on warm cache hit.
+  const rbBucketDir = join(inboxDir, rbBucket)
+  const old = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000)
+  utimesSync(rbBucketDir, old, old)
+  const warmHitPath = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: rollbackRef })
+  assert.equal(warmHitPath, rbDest)
+  assert.ok(statSync(rbBucketDir).mtimeMs > Date.now() - 60_000, 'warm cache hit must renew bucket mtime via pinned futimes')
+
+  // 3b) Pinned futimes renewal on cold SHA-256 verification hit (pre-existing authentic read-only file, uncached inode).
+  const coldBody = Buffer.from('cold-sha256-renewal-bytes')
+  const coldDigest = createHash('sha256').update(coldBody).digest('hex')
+  const coldRef = { attachmentId: `sha256:${coldDigest}`, name: 'cold.txt', bytes: coldBody.length }
+  const coldBucket = createHash('sha256').update(coldRef.attachmentId).digest('hex').slice(0, 16)
+  const coldBucketDir = join(inboxDir, coldBucket)
+  const coldDest = join(coldBucketDir, 'cold.txt')
+  mkdirSync(coldBucketDir, { recursive: true })
+  writeFileSync(coldDest, coldBody, { mode: 0o444 })
+  utimesSync(coldBucketDir, old, old)
+  const coldHitPath = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: coldRef })
+  assert.equal(coldHitPath, coldDest)
+  assert.ok(statSync(coldBucketDir).mtimeMs > Date.now() - 60_000, 'cold SHA-256 cache hit must renew bucket mtime via pinned futimes')
+
+  // 4) Disconnecting old dirfd worker must not reject requests sent to the newly spawned worker.
+  const ipcRef = await fakeAtt.saveFile({ data: Buffer.from('after-disconnect-bytes'), name: 'ipc.txt' })
+  resetDirfdWorker()
+  const ipcDest = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref: ipcRef })
+  assert.ok(ipcDest)
+  assert.equal(readFileSync(ipcDest, 'utf8'), 'after-disconnect-bytes')
+  assert.equal(statSync(ipcDest).nlink, 1)
+  assert.equal(statSync(ipcDest).mode & 0o222, 0)
+})
+
+test('Round-7 hardening: post-linkSync verification failure inside dirfd worker rolls back newly created link cleanly', async (t) => {
+  const savedCwd = process.cwd()
+  t.after(() => {
+    try { process.chdir(savedCwd) } catch { /* ignore */ }
+  })
+  const w = createWorld(t)
+  const primaryRootReal = realpathSync(w.team)
+  const body = Buffer.from('win-rollback-eio-bytes')
+  const digest = createHash('sha256').update(body).digest('hex')
+  const ref = { attachmentId: `sha256:${digest}`, name: 'eio.txt', bytes: body.length }
+  const bucket = createHash('sha256').update(ref.attachmentId).digest('hex').slice(0, 16)
+  const safeName = 'eio.txt'
+  const destPath = join(primaryRootReal, STAGED_INBOX_DIR, bucket, safeName)
+
+  const runCmd = (cmd, fsOps) => {
+    try {
+      return handleDirfdCommand(cmd, fsOps)
+    } finally {
+      process.chdir(savedCwd)
+    }
+  }
+
+  const inbox = runCmd({ op: 'ensureInbox', primaryRootReal, create: true })
+  assert.equal(inbox.exists, true)
+
+  const tmpPath = join(w.dshHome, `.tmp-${digest.slice(0, 8)}-eio`)
+  writeFileSync(tmpPath, body, { mode: 0o600 })
+  const tmpStat = lstatSync(tmpPath, { bigint: true })
+  const publishPayload = {
+    op: 'publish',
+    primaryRootReal,
+    rootDev: inbox.rootDev,
+    rootIno: inbox.rootIno,
+    inboxIno: inbox.ino,
+    bucket,
+    safeName,
+    srcTmpPath: tmpPath,
+    tmpDev: String(tmpStat.dev),
+    tmpIno: String(tmpStat.ino),
+  }
+
+  // 1) Injected EIO on lstatSync('..') immediately after linkSync rolls back the new writable link.
+  let linked1 = false
+  let injected1 = false
+  const fsParentEio = {
+    ...realFs,
+    linkSync(src, dst) {
+      realFs.linkSync(src, dst)
+      linked1 = true
+    },
+    lstatSync(target, opts) {
+      if (linked1 && !injected1 && target === '..') {
+        injected1 = true
+        throw Object.assign(new Error('injected EIO on parentAfter'), { code: 'EIO' })
+      }
+      return realFs.lstatSync(target, opts)
+    },
+  }
+  assert.throws(() => runCmd(publishPayload, fsParentEio), error => error?.code === 'EIO')
+  assert.equal(injected1, true)
+  assert.equal(existsSync(destPath), false, 'post-linkSync EIO on parentAfter must roll back writable destPath')
+  assert.equal(statSync(tmpPath).nlink, 1)
+
+  // 2) Injected EIO on lstatSync(safeName) immediately after linkSync rolls back the new writable link.
+  let linked2 = false
+  let injected2 = false
+  const fsTargetEio = {
+    ...realFs,
+    linkSync(src, dst) {
+      realFs.linkSync(src, dst)
+      linked2 = true
+    },
+    lstatSync(target, opts) {
+      if (linked2 && !injected2 && target === safeName) {
+        injected2 = true
+        throw Object.assign(new Error('injected EIO on linked'), { code: 'EIO' })
+      }
+      return realFs.lstatSync(target, opts)
+    },
+  }
+  assert.throws(() => runCmd(publishPayload, fsTargetEio), error => error?.code === 'EIO')
+  assert.equal(injected2, true)
+  assert.equal(existsSync(destPath), false, 'post-linkSync EIO on linked must roll back writable destPath')
+  assert.equal(statSync(tmpPath).nlink, 1)
+
+  // 3) Retry via stageAttachmentFile succeeds cleanly with read-only nlink=1 target (no stale EEXIST).
+  w.rt.ctx = {
+    get: name => (name === 'attachments'
+      ? { async* readFileStream() { yield body } }
+      : undefined),
+  }
+  const recovered = await stageAttachmentFile(w.rt, { sessionId: 's-asset', ref })
+  assert.equal(recovered, destPath)
+  assert.equal(readFileSync(recovered, 'utf8'), body.toString('utf8'))
+  assert.equal(statSync(recovered).nlink, 1)
+  assert.equal(statSync(recovered).mode & 0o222, 0)
 })

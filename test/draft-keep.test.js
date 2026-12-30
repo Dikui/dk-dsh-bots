@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import {
-  captureAdmissionBaseline, chatOfSession, clearDraftIfContentMatches, clearDraftIfMatches, dropPartDraft, dropSentDraft,
+  captureAdmissionBaseline, chatOfSession, clearDraftIfContentMatches, clearDraftIfMatches, clearPendingSentWire, dropPartDraft, dropSentDraft,
   flushDrafts, forgetKeptFiles, hasLivePartDraft, hasUnpersistedDraftTexts, isSentAdmitted, keepDraft, keepSentDraft,
-  markSentAdmitted, maxUserSeqOf, peekSentDraft, pruneDrafts, readDraftQuotes, readDraftText, replaceDraftIfMatches, setDraftPendingSend, takeDraft, takeSentDraft,
+  markSentAdmitted, maxUserSeqOf, noteSentWireText, peekSentDraft, pruneDrafts, readDraftQuotes, readDraftText, replaceDraftIfMatches, setDraftPendingSend, takeDraft, takeSentDraft,
 } from '../src/client/draft-keep.js'
 import { createSource } from '../src/client/sources.js'
 import { teamActions } from '../src/client/team-actions.js'
@@ -3757,4 +3757,56 @@ test('PR #3128 R63 P1-1, P2-1 & P2-2: 3-window f0/f1/f2 request-scoped delete no
     const leftover = Array.from(store.keys()).filter(k => k.startsWith('dk-dsh-bots:ds-bot:drafts:slot:bee'))
     assert.deepEqual(leftover, [], 'pruneDrafts must remove all per-chat lock & sidecar keys even after draft was already cleared')
   }
+})
+
+test('sent draft admission and wire text stay bound to draftText and never leak across sends (Finding 8)', () => {
+  const chatId = 'bee-f8'
+  const sessionId = 'bee-f8-s1'
+
+  // Pure card send (empty draftText) leaves no pendingAdmitted latch for a later text draft.
+  noteSentWireText({ chatId, sessionId, draftText: '', wireText: 'pasted-only' })
+  markSentAdmitted({ chatId, sessionId, draftText: '' })
+  keepSentDraft({ chatId, sessionId, text: 'next draft', baseline: { seq: 1 } })
+  const next = peekSentDraft({ chatId, sessionId })
+  assert.equal(next.admitted, false)
+  assert.equal(next.wireText, undefined)
+  takeSentDraft({ chatId, sessionId })
+
+  // Failed/cleared inline send cannot pollute a later send with different text.
+  noteSentWireText({ chatId, sessionId, draftText: 'first draft', wireText: 'EXPANDED-1\n\nfirst draft' })
+  markSentAdmitted({ chatId, sessionId, draftText: 'first draft' })
+  clearPendingSentWire({ chatId, sessionId, draftText: 'first draft' })
+  keepSentDraft({ chatId, sessionId, text: 'second draft', baseline: { seq: 2 } })
+  const second = peekSentDraft({ chatId, sessionId })
+  assert.equal(second.admitted, false)
+  assert.equal(second.wireText, undefined)
+  takeSentDraft({ chatId, sessionId })
+
+  // Un-cleared pending wireText / admitted for draft A still do not attach to draft B.
+  noteSentWireText({ chatId, sessionId, draftText: 'draft A', wireText: 'EXPANDED-A' })
+  markSentAdmitted({ chatId, sessionId, draftText: 'draft A' })
+  keepSentDraft({ chatId, sessionId, text: 'draft B', baseline: { seq: 3 } })
+  const draftB = peekSentDraft({ chatId, sessionId })
+  assert.equal(draftB.admitted, false)
+  assert.equal(draftB.wireText, undefined)
+  takeSentDraft({ chatId, sessionId })
+
+  // Matching draftText consumes both wireText and admitted cleanly.
+  noteSentWireText({ chatId, sessionId, draftText: 'draft C', wireText: 'EXPANDED-C' })
+  markSentAdmitted({ chatId, sessionId, draftText: 'draft C' })
+  keepSentDraft({ chatId, sessionId, text: 'draft C', baseline: { seq: 4 } })
+  const draftC = peekSentDraft({ chatId, sessionId })
+  assert.equal(draftC.admitted, true)
+  assert.equal(draftC.wireText, 'EXPANDED-C')
+  takeSentDraft({ chatId, sessionId })
+
+  // Raw editor draft (@foo.js) matches serialized wireText echo (@src/foo.js) (Round-3 Finding 8).
+  noteSentWireText({ chatId, sessionId, draftText: '@foo.js 看看', wireText: 'PASTED\n\n@src/foo.js 看看' })
+  markSentAdmitted({ chatId, sessionId, draftText: '@foo.js 看看' })
+  keepSentDraft({ chatId, sessionId, text: '@foo.js 看看', baseline: { seq: 5 } })
+  const refWatch = peekSentDraft({ chatId, sessionId })
+  assert.equal(refWatch.admitted, true)
+  assert.equal(refWatch.wireText, 'PASTED\n\n@src/foo.js 看看')
+  assert.equal(isSentAdmitted({ ...refWatch, admitted: false }, { pendingSubmissions: [{ text: 'PASTED\n\n@src/foo.js 看看' }] }), true)
+  takeSentDraft({ chatId, sessionId })
 })

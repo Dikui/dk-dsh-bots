@@ -9679,6 +9679,9 @@ export function install(rt) {
 
       // 0) Read the full text of a file attachment delivered in this conversation.
       if (attachmentId !== '') {
+        if (targetExtThread !== undefined && extOwner?.threadId !== targetExtThread.threadId) {
+          return 'External thread attachments are isolated to their own external conversation and cannot be read from other chats.'
+        }
         if ((room !== undefined || lookupRoomId !== undefined) && rt.groupVaultUnavailable?.()) {
           return '[hidden until vault unlocks]'
         }

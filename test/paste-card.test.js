@@ -50,7 +50,7 @@ runInNewContext(outputFiles[0].text, {
   clearTimeout: (handle) => { const index = timers.indexOf(handle); if (index !== -1) timers.splice(index, 1) },
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
 })
-const { PASTE_LIMIT, foldPastedText, handOffPaste, liveBlocks: _live, blockLives, pastedName, putBackText, PasteGuard } = module.exports
+const { PASTE_LIMIT, PASTE_INLINE_MAX, foldPastedText, handOffPaste, liveBlocks: _live, blockLives, pasteLinks, pastedName, planPasteInline, putBackText, PasteGuard, installPasteSendInline } = module.exports
 void _live
 
 const text = (node, out = []) => {
@@ -182,7 +182,9 @@ test('a long paste becomes the shell file the card carries', () => {
   assert.equal(input.files.length, 1)
   files.push(input.files[0])
   assert.equal(files[0].name, 'Pasted text (3200 characters).txt')
-  assert.deepEqual(JSON.parse(JSON.stringify(added)), [['bot-1', 'x'.repeat(3200), 'Pasted text (3200 characters).txt']])
+  assert.equal(added.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(added[0].slice(0, 3))), ['bot-1', 'x'.repeat(3200), 'Pasted text (3200 characters).txt'])
+  assert.equal(added[0][3], files[0])
 })
 
 test('a short paste stays the shell’s own text', () => {
@@ -372,4 +374,200 @@ test('a user file added while a paste card waits is not claimed or deleted', () 
   } finally {
     guard.stop()
   }
+})
+
+test('planPasteInline inlines folded pastes within PASTE_INLINE_MAX while keeping user files and oversized pastes attached', () => {
+  assert.equal(PASTE_INLINE_MAX, 10_000)
+  const shortPaste = 'a'.repeat(5420)
+  const shortName = pastedName(shortPaste)
+  const plan1 = planPasteInline({
+    text: '收藏这个项目',
+    attachmentIds: ['paste-1'],
+    pasteBlocks: [{ id: 'b1', text: shortPaste, name: shortName, attachmentId: 'paste-1' }],
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(plan1)), {
+    text: `${shortPaste}\n\n收藏这个项目`,
+    remainingAttachmentIds: [],
+    inlinedAttachmentIds: ['paste-1'],
+    inlinedBlockIds: ['b1'],
+  })
+
+  // Keeps real user attachments intact when mixed with an inlineable paste.
+  const plan2 = planPasteInline({
+    text: '请对比',
+    attachmentIds: ['user-pdf', 'paste-1'],
+    pasteBlocks: [{ id: 'b2', text: shortPaste, name: shortName, attachmentId: 'paste-1' }],
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(plan2)), {
+    text: `${shortPaste}\n\n请对比`,
+    remainingAttachmentIds: ['user-pdf'],
+    inlinedAttachmentIds: ['paste-1'],
+    inlinedBlockIds: ['b2'],
+  })
+
+  // Unlinked paste matches strictly by File object reference via attachmentFiles, never filename alone.
+  const pasteFile = new File([shortPaste], shortName, { type: 'text/plain' })
+  const plan3 = planPasteInline({
+    text: '',
+    attachmentIds: ['att-temp'],
+    pasteBlocks: [{ id: 'b3', text: shortPaste, name: shortName, attachmentId: null, file: pasteFile }],
+    attachmentFiles: new Map([['att-temp', pasteFile]]),
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(plan3)), {
+    text: shortPaste,
+    remainingAttachmentIds: [],
+    inlinedAttachmentIds: ['att-temp'],
+    inlinedBlockIds: ['b3'],
+  })
+
+  // Same-name real user attachment is preserved and never replaced by an unlinked paste card (Finding 4).
+  const sameNamePaste = 'z'.repeat(1600)
+  const sameName = pastedName(sameNamePaste)
+  const realUserFile = new File(['real-file'], sameName, { type: 'text/plain' })
+  const cardFile = new File([sameNamePaste], sameName, { type: 'text/plain' })
+  const unlinkedBlocks = [{ id: 'bp', text: sameNamePaste, name: sameName, attachmentId: null, file: cardFile }]
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(pasteLinks(
+      unlinkedBlocks,
+      ['real', 'paste'],
+      [sameName, sameName],
+      [{ id: 'real', file: realUserFile }, { id: 'paste', file: cardFile }],
+    ))),
+    [{ blockId: 'bp', attachmentId: 'paste' }],
+  )
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(pasteLinks(unlinkedBlocks, ['real', 'paste'], [sameName, sameName]))),
+    [],
+    'ambiguous name-only fallback must not claim the real attachment',
+  )
+  const twoWaitingBlocks = [
+    { id: 'bw1', text: sameNamePaste, name: sameName, attachmentId: null },
+    { id: 'bw2', text: sameNamePaste, name: sameName, attachmentId: null },
+  ]
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(pasteLinks(twoWaitingBlocks, ['real-only'], [sameName]))),
+    [],
+    'two same-name waiting cards meeting one same-name file must not bind ambiguously (Round-3 Finding 4)',
+  )
+  const plan4 = planPasteInline({
+    text: 'look',
+    attachmentIds: ['real', 'paste'],
+    pasteBlocks: unlinkedBlocks,
+    attachmentFiles: new Map([['real', realUserFile], ['paste', cardFile]]),
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(plan4)), {
+    text: `${sameNamePaste}\n\nlook`,
+    remainingAttachmentIds: ['real'],
+    inlinedAttachmentIds: ['paste'],
+    inlinedBlockIds: ['bp'],
+  })
+
+  // Pastes exceeding PASTE_INLINE_MAX stay attached as FileBlocks.
+  const hugePaste = 'b'.repeat(12_000)
+  assert.equal(planPasteInline({
+    text: '总结一下',
+    attachmentIds: ['paste-big'],
+    pasteBlocks: [{ id: 'b4', text: hugePaste, name: pastedName(hugePaste), attachmentId: 'paste-big' }],
+  }), null)
+})
+
+test('installPasteSendInline wraps sendSession for Bot targets, settles once on accept, retains on failure, and restores on dispose', async () => {
+  const shortPaste = 'p'.repeat(5420)
+  const calls = []
+  const released = []
+  const wireNotes = []
+  const acceptedBlocks = []
+  const failedSends = []
+  let mode = 'accept-then-success'
+  const pasteFile = new File([shortPaste], pastedName(shortPaste), { type: 'text/plain' })
+  const realSameNameFile = new File(['real-doc'], pastedName(shortPaste), { type: 'text/plain' })
+  const pdfFile = new File(['pdf'], 'doc.pdf', { type: 'application/pdf' })
+  const rawConversation = {
+    resolveDraftAttachments: ids => ids.map(id => ({
+      kind: 'file',
+      id,
+      file: id === 'att-p' ? pasteFile : id === 'att-real-same' ? realSameNameFile : pdfFile,
+    })),
+    releaseDraftAttachment: id => { released.push(id) },
+    async sendSession(session, text, attachmentIds, submitMode, signal, accept) {
+      calls.push({ sessionId: session.sessionId, text, attachmentIds, submitMode })
+      if (mode === 'error') return { kind: 'error' }
+      if (mode === 'throw') throw new Error('network failed')
+      accept?.()
+      return { kind: 'success' }
+    },
+  }
+  const origSend = rawConversation.sendSession
+  const proxyConversation = { [Symbol.for('cordis.original')]: rawConversation }
+  const blocks = { 'bot-1': [{ id: 'b1', text: shortPaste, name: pastedName(shortPaste), attachmentId: 'att-p', file: pasteFile }] }
+  const dispose = installPasteSendInline({
+    ctx: { get: name => (name === 'conversation' ? proxyConversation : undefined) },
+    isTargetSession: sid => sid === 'bot-1',
+    getPasteBlocks: sid => blocks[sid] ?? [],
+    onWireText: (sid, draftText, wireText) => wireNotes.push([sid, draftText, wireText]),
+    onInlinedAccept: (sid, ids, draftText) => acceptedBlocks.push([sid, ids, draftText]),
+    onInlinedFail: (sid, draftText) => failedSends.push([sid, draftText]),
+  })
+
+  // Happy path: inlines short paste, releases only the paste attachment, settles once.
+  const okOutcome = await rawConversation.sendSession({ sessionId: 'bot-1' }, '收藏这个项目', ['att-p', 'att-pdf'], 'queue', undefined, () => {})
+  assert.deepEqual(JSON.parse(JSON.stringify(okOutcome)), { kind: 'success' })
+  assert.equal(calls[0].text, `${shortPaste}\n\n收藏这个项目`)
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].attachmentIds)), ['att-pdf'])
+  assert.deepEqual(JSON.parse(JSON.stringify(wireNotes)), [['bot-1', '收藏这个项目', `${shortPaste}\n\n收藏这个项目`]])
+  assert.deepEqual(JSON.parse(JSON.stringify(released)), ['att-p'])
+  assert.deepEqual(JSON.parse(JSON.stringify(acceptedBlocks)), [['bot-1', ['b1'], '收藏这个项目']])
+  assert.deepEqual(failedSends, [])
+
+  // Unlinked card sharing filename with a real user file never releases the real user file.
+  released.length = 0
+  acceptedBlocks.length = 0
+  blocks['bot-1'] = [{ id: 'b-unlinked', text: shortPaste, name: pastedName(shortPaste), attachmentId: null, file: pasteFile }]
+  await rawConversation.sendSession({ sessionId: 'bot-1' }, '', ['att-real-same', 'att-p'], 'queue', undefined, () => {})
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).attachmentIds)), ['att-real-same'])
+  assert.deepEqual(JSON.parse(JSON.stringify(released)), ['att-p'])
+  assert.deepEqual(JSON.parse(JSON.stringify(acceptedBlocks)), [['bot-1', ['b-unlinked'], '']])
+
+  // Error outcome and thrown rejection retain attachment/paste card and notify onInlinedFail.
+  released.length = 0
+  acceptedBlocks.length = 0
+  blocks['bot-1'] = [{ id: 'b1', text: shortPaste, name: pastedName(shortPaste), attachmentId: 'att-p', file: pasteFile }]
+  mode = 'error'
+  assert.deepEqual(await rawConversation.sendSession({ sessionId: 'bot-1' }, 'hi', ['att-p'], 'queue'), { kind: 'error' })
+  assert.deepEqual(released, [])
+  assert.deepEqual(acceptedBlocks, [])
+  assert.deepEqual(JSON.parse(JSON.stringify(failedSends)), [['bot-1', 'hi']])
+
+  mode = 'throw'
+  await assert.rejects(() => rawConversation.sendSession({ sessionId: 'bot-1' }, 'retry', ['att-p'], 'queue'), /network failed/)
+  assert.deepEqual(released, [])
+  assert.deepEqual(acceptedBlocks, [])
+  assert.deepEqual(JSON.parse(JSON.stringify(failedSends)), [['bot-1', 'hi'], ['bot-1', 'retry']])
+
+  // Non-Bot session passes straight through untouched.
+  mode = 'accept-then-success'
+  await rawConversation.sendSession({ sessionId: 'plain-1' }, 'hi', ['att-p'], 'queue')
+  assert.equal(calls.at(-1).text, 'hi')
+  assert.deepEqual(calls.at(-1).attachmentIds, ['att-p'])
+
+  // Disposer restores original sendSession.
+  dispose()
+  assert.equal(rawConversation.sendSession, origSend)
+
+  // Raw editor draft (@foo.js) is bound separately from serialized wire text (@src/foo.js) (Round-3 Finding 8).
+  wireNotes.length = 0
+  acceptedBlocks.length = 0
+  mode = 'accept-then-success'
+  const refDispose = installPasteSendInline({
+    ctx: { get: name => (name === 'conversation' ? proxyConversation : undefined) },
+    isTargetSession: sid => sid === 'bot-1',
+    getPasteBlocks: sid => (sid === 'bot-1' ? [{ id: 'b-ref', text: shortPaste, name: pastedName(shortPaste), attachmentId: 'att-p', file: pasteFile }] : []),
+    getRawDraftText: () => '@foo.js 看看',
+    onWireText: (sid, draftText, wireText) => wireNotes.push([sid, draftText, wireText]),
+    onInlinedAccept: (sid, ids, draftText) => acceptedBlocks.push([sid, ids, draftText]),
+  })
+  await rawConversation.sendSession({ sessionId: 'bot-1' }, '@src/foo.js 看看', ['att-p'], 'queue', undefined, () => {})
+  assert.deepEqual(JSON.parse(JSON.stringify(wireNotes)), [['bot-1', '@foo.js 看看', `${shortPaste}\n\n@src/foo.js 看看`]])
+  assert.deepEqual(JSON.parse(JSON.stringify(acceptedBlocks)), [['bot-1', ['b-ref'], '@foo.js 看看']])
+  refDispose()
 })

@@ -3,9 +3,9 @@
 // Never imported by the desktop app (`app/ui/src/main.js`).
 import { createElement as h, Fragment, useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { PASTE_LIMIT, PasteCard, blockLives, foldPastedText, pasteLinks, pastedName, putBackText } from './paste-card.js'
+import { PASTE_INLINE_MAX, PASTE_LIMIT, PasteCard, blockLives, foldPastedText, pasteLinks, pastedName, planPasteInline, putBackText } from './paste-card.js'
 
-export { PASTE_LIMIT, PasteCard, blockLives, foldPastedText, pasteLinks, pastedName, putBackText }
+export { PASTE_INLINE_MAX, PASTE_LIMIT, PasteCard, blockLives, foldPastedText, pasteLinks, pastedName, planPasteInline, putBackText }
 
 const NO_BLOCKS = []
 const NO_IDS = []
@@ -41,7 +41,7 @@ export function handOffPaste({ event, card, sessionId, actions }) {
   transfer.items.add(file)
   input.files = transfer.files
   input.dispatchEvent(new Event('change', { bubbles: true }))
-  actions.addPaste(sessionId, kept, file.name)
+  actions.addPaste(sessionId, kept, file.name, file)
   return file.name
 }
 
@@ -97,7 +97,8 @@ export function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }
       if (Array.isArray(records) && isEditableOnly(records)) return
       const { blocks: now, ids: nowIds } = latest.current
       if (!now.some(block => block.attachmentId === null)) return
-      const links = pasteLinks(now, nowIds, composerLabels(card))
+      const draftFiles = typeof actions?.draftFiles === 'function' ? actions.draftFiles(nowIds) : undefined
+      const links = pasteLinks(now, nowIds, composerLabels(card), draftFiles)
       if (links.length > 0) actions.linkPastes(sessionId, links)
     }
     sync()
@@ -188,6 +189,83 @@ export function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }
   return h(Fragment, null,
     h('span', { ref: anchor, className: 'bt-paste-guard', 'aria-hidden': true }),
     list)
+}
+
+export function installPasteSendInline({
+  ctx,
+  isTargetSession,
+  getPasteBlocks,
+  getRawDraftText,
+  onWireText,
+  onInlinedAccept,
+  onInlinedFail,
+  inlineMax = PASTE_INLINE_MAX,
+} = {}) {
+  const conversation = ctx?.get?.('conversation')
+  const raw = conversation?.[Symbol.for('cordis.original')] ?? conversation
+  if (!raw || typeof raw.sendSession !== 'function') return () => {}
+  const origSendSession = raw.sendSession
+  async function sendSessionWithInlinePastes(session, text, attachmentIds, mode, signal, accept) {
+    const sessionId = session?.sessionId
+    if (typeof sessionId !== 'string' || sessionId === '' || isTargetSession?.(sessionId) !== true) {
+      return origSendSession.call(this, session, text, attachmentIds, mode, signal, accept)
+    }
+    const pasteBlocks = getPasteBlocks?.(sessionId) ?? []
+    if (!Array.isArray(pasteBlocks) || pasteBlocks.length === 0 || !Array.isArray(attachmentIds) || attachmentIds.length === 0) {
+      return origSendSession.call(this, session, text, attachmentIds, mode, signal, accept)
+    }
+    const attachmentFiles = new Map()
+    if (typeof this.resolveDraftAttachments === 'function') {
+      try {
+        for (const item of this.resolveDraftAttachments(attachmentIds) ?? []) {
+          if (item?.kind === 'file' && item?.file != null) {
+            attachmentFiles.set(item.id, item.file)
+          }
+        }
+      } catch { /* match strictly by attachmentId when attachment metadata is unavailable */ }
+    }
+    const serializedText = typeof text === 'string' ? text : ''
+    let liveRawDraft
+    try { liveRawDraft = getRawDraftText?.(sessionId) } catch { liveRawDraft = undefined }
+    const draftText = typeof liveRawDraft === 'string' ? liveRawDraft : serializedText
+    const plan = planPasteInline({
+      text: serializedText,
+      attachmentIds,
+      pasteBlocks,
+      attachmentFiles,
+      inlineMax,
+    })
+    if (plan === null) {
+      return origSendSession.call(this, session, text, attachmentIds, mode, signal, accept)
+    }
+    onWireText?.(sessionId, draftText, plan.text)
+    let settled = false
+    const settleAccepted = () => {
+      if (settled) return
+      settled = true
+      for (const id of plan.inlinedAttachmentIds) {
+        try { this.releaseDraftAttachment?.(id) } catch { /* best-effort release */ }
+      }
+      onInlinedAccept?.(sessionId, plan.inlinedBlockIds, draftText)
+    }
+    let outcome
+    try {
+      outcome = await origSendSession.call(this, session, plan.text, plan.remainingAttachmentIds, mode, signal, () => {
+        settleAccepted()
+        accept?.()
+      })
+    } catch (error) {
+      if (!settled) onInlinedFail?.(sessionId, draftText)
+      throw error
+    }
+    if (outcome?.kind === 'success') settleAccepted()
+    else if (!settled) onInlinedFail?.(sessionId, draftText)
+    return outcome
+  }
+  raw.sendSession = sendSessionWithInlinePastes
+  return () => {
+    if (raw.sendSession === sendSessionWithInlinePastes) raw.sendSession = origSendSession
+  }
 }
 
 export const DSH_PASTE_CSS = `[data-composer-card] [data-bt-paste]{display:none!important}`

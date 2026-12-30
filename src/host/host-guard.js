@@ -6388,6 +6388,17 @@ export function install(rt) {
     const botExtraDirs = self ? (rt.botOf?.(self)?.extraDirs ?? []) : []
     const workRoots = [rt.state?.teamWorkDir, base, ...botExtraDirs].filter(Boolean).map(dir => resolve(dir))
 
+    let tier2SessionId
+    const attachmentReadVerdicts = new Map()
+    const isAllowedAttachmentRead = async (candidatePath) => {
+      if (name !== 'document_render' || typeof rt.guard?.isAuthorizedSessionAttachmentRead !== 'function') return false
+      if (attachmentReadVerdicts.has(candidatePath)) return attachmentReadVerdicts.get(candidatePath)
+      if (tier2SessionId === undefined) tier2SessionId = await sessionIdOfExec(exec)
+      const allowed = tier2SessionId !== undefined && (await rt.guard.isAuthorizedSessionAttachmentRead(tier2SessionId, exec, candidatePath)) === true
+      attachmentReadVerdicts.set(candidatePath, allowed)
+      return allowed
+    }
+
     for (const raw of candidates) {
       const expanded = expandTier2Path(raw, vars)
       const baseDir = isAbsolute(expanded) ? undefined : base
@@ -6412,7 +6423,7 @@ export function install(rt) {
           : undefined)
 
       if (absTarget !== undefined && typeof rt.inData === 'function' && !baseIsSyntheticBotHome) {
-        if (await rt.inData(absTarget)) {
+        if (await rt.inData(absTarget) && !(await isAllowedAttachmentRead(absTarget))) {
           throw new Error('Bots cannot read or modify DeepSeek Harness data files.')
         }
       }
@@ -6421,7 +6432,7 @@ export function install(rt) {
         for (const root of dshDataRoots) {
           if (!isInsidePath(p, root)) continue
           const exemptWorkspace = workRoots.some(w => w !== root && isInsidePath(w, root) && isInsidePath(p, w))
-          if (!exemptWorkspace) {
+          if (!exemptWorkspace && !(await isAllowedAttachmentRead(p))) {
             throw new Error('Bots cannot read or modify DeepSeek Harness data files.')
           }
         }

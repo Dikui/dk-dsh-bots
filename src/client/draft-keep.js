@@ -1842,10 +1842,12 @@ export function isSentAdmitted(watch, { chat, pendingSubmissions, queue, nextSte
   if (watch === undefined || watch.text === '') return false
   if (watch.admitted === true) return true
   if (watch.text.trim() === '') return false
+  const matchesWatch = candidate => matchesAdmittedText(watch.text, candidate)
+    || (typeof watch.wireText === 'string' && watch.wireText !== '' && matchesAdmittedText(watch.wireText, candidate))
   const baseline = watch.baseline
   for (const sub of pendingSubmissions ?? []) {
     if (typeof sub?.requestId === 'string' && baseline?.pendingIds?.has(sub.requestId)) continue
-    if (matchesAdmittedText(watch.text, sub?.text)) return true
+    if (matchesWatch(sub?.text)) return true
   }
   const liveQueueIds = new Set()
   for (const list of [queue, nextStep]) {
@@ -1854,7 +1856,7 @@ export function isSentAdmitted(watch, { chat, pendingSubmissions, queue, nextSte
       if (typeof item?.id === 'string' && baseline?.queueIds?.has(item.id)) continue
       if (typeof item?.source?.rpcId === 'string' && baseline?.pendingIds?.has(item.source.rpcId)) continue
       if (item?.source?.kind !== undefined && item.source.kind !== 'user') continue
-      if (matchesAdmittedText(watch.text, contentText(item?.content))) return true
+      if (matchesWatch(contentText(item?.content))) return true
     }
   }
   const minSeq = baseline?.maxUserSeq ?? 0
@@ -1874,7 +1876,7 @@ export function isSentAdmitted(watch, { chat, pendingSubmissions, queue, nextSte
       seenBaselineRpcIds.add(rpcId)
       continue
     }
-    if (!matchesAdmittedText(watch.text, contentText(node?.data?.content))) continue
+    if (!matchesWatch(contentText(node?.data?.content))) continue
     if (msgId !== undefined || rpcId !== undefined) return true
     unidentifiedMatches += 1
   }
@@ -1883,7 +1885,7 @@ export function isSentAdmitted(watch, { chat, pendingSubmissions, queue, nextSte
     for (const item of baseline?.queueTexts ?? []) {
       if (item.id !== undefined && (liveQueueIds.has(item.id) || seenBaselineQueueIds.has(item.id))) continue
       if (item.rpcId !== undefined && seenBaselineRpcIds.has(item.rpcId)) continue
-      if (matchesAdmittedText(watch.text, item.text)) drainedBaselineQueued += 1
+      if (matchesWatch(item.text)) drainedBaselineQueued += 1
     }
     if (unidentifiedMatches > drainedBaselineQueued) return true
   }
@@ -1899,9 +1901,24 @@ export function isSentAdmitted(watch, { chat, pendingSubmissions, queue, nextSte
 // to the Session that sent it, so another Session of the same chat neither reads it nor
 // consumes it (#2003 review).
 const sentTexts = new Map()
+const pendingWireTexts = new Map()
+const pendingAdmitted = new Map()
 const MAX_SENT_DRAFTS = 256
 
 const sentKey = (chatId, sessionId) => `${chatId}:${sessionId ?? ''}`
+
+/**
+ * Record the expanded wire text submitted for a chat session so DraftKeeper's
+ * admission match recognizes messages whose folded paste cards were inlined.
+ * @param {{ chatId: string, sessionId: string, draftText: string, wireText: string }} sent
+ */
+export function noteSentWireText({ chatId, sessionId, draftText, wireText }) {
+  if (!chatId || typeof draftText !== 'string' || draftText === '' || typeof wireText !== 'string' || wireText === '') return
+  const key = sentKey(chatId, sessionId)
+  const live = lruGet(sentTexts, key)
+  if (live !== undefined && live.text === draftText) live.wireText = wireText
+  else lruSet(pendingWireTexts, key, { draftText, wireText }, MAX_SENT_DRAFTS)
+}
 
 /**
  * Remember an in-flight message send for one Session of a chat, along with its
@@ -1910,8 +1927,23 @@ const sentKey = (chatId, sessionId) => `${chatId}:${sessionId ?? ''}`
  */
 export function keepSentDraft({ chatId, sessionId, text, baseline }) {
   const key = sentKey(chatId, sessionId)
-  if (text === '') sentTexts.delete(key)
-  else lruSet(sentTexts, key, { text, baseline, admitted: false }, MAX_SENT_DRAFTS)
+  if (text === '') {
+    sentTexts.delete(key)
+    pendingWireTexts.delete(key)
+    pendingAdmitted.delete(key)
+    return
+  }
+  const existing = sentTexts.get(key)
+  const pendingWire = pendingWireTexts.get(key)
+  pendingWireTexts.delete(key)
+  const pendingAdmittedText = pendingAdmitted.get(key)
+  pendingAdmitted.delete(key)
+  const wireText = pendingWire?.draftText === text
+    ? pendingWire.wireText
+    : (existing?.text === text ? existing.wireText : undefined)
+  const admitted = (pendingAdmittedText !== undefined && pendingAdmittedText === text)
+    || (existing?.text === text && existing.admitted === true)
+  lruSet(sentTexts, key, { text, ...(wireText ? { wireText } : {}), baseline, admitted }, MAX_SENT_DRAFTS)
 }
 
 /**
@@ -1924,11 +1956,43 @@ export function peekSentDraft({ chatId, sessionId }) {
 
 /**
  * Latch confirmed Host admission on an in-flight send watch for this Session.
- * @param {{ chatId: string, sessionId: string }} where
+ * @param {{ chatId: string, sessionId: string, draftText?: string }} where
  */
-export function markSentAdmitted({ chatId, sessionId }) {
-  const entry = lruGet(sentTexts, sentKey(chatId, sessionId))
+export function markSentAdmitted({ chatId, sessionId, draftText }) {
+  if (!chatId) return
+  const key = sentKey(chatId, sessionId)
+  const entry = lruGet(sentTexts, key)
+  if (draftText !== undefined) {
+    if (typeof draftText !== 'string' || draftText === '') return
+    if (entry !== undefined && entry.text === draftText) {
+      entry.admitted = true
+      return
+    }
+    lruSet(pendingAdmitted, key, draftText, MAX_SENT_DRAFTS)
+    return
+  }
   if (entry !== undefined) entry.admitted = true
+}
+
+/**
+ * Clear pending wire-text and admission latches belonging to a failed or cancelled send.
+ * @param {{ chatId: string, sessionId: string, draftText?: string }} where
+ */
+export function clearPendingSentWire({ chatId, sessionId, draftText }) {
+  if (!chatId) return
+  const key = sentKey(chatId, sessionId)
+  const pendingWire = pendingWireTexts.get(key)
+  if (pendingWire !== undefined && (!draftText || pendingWire.draftText === draftText)) {
+    pendingWireTexts.delete(key)
+  }
+  const pendingAdmittedText = pendingAdmitted.get(key)
+  if (pendingAdmittedText !== undefined && (!draftText || pendingAdmittedText === draftText)) {
+    pendingAdmitted.delete(key)
+  }
+  const entry = sentTexts.get(key)
+  if (entry !== undefined && entry.admitted !== true && (!draftText || entry.text === draftText)) {
+    delete entry.wireText
+  }
 }
 
 /**
@@ -1939,6 +2003,8 @@ export function takeSentDraft({ chatId, sessionId }) {
   const key = sentKey(chatId, sessionId)
   const entry = sentTexts.get(key)
   sentTexts.delete(key)
+  pendingWireTexts.delete(key)
+  pendingAdmitted.delete(key)
   return entry
 }
 
@@ -1948,7 +2014,10 @@ export function takeSentDraft({ chatId, sessionId }) {
  * @param {{ chatId: string, sessionId: string }} where
  */
 export function dropSentDraft({ chatId, sessionId }) {
-  sentTexts.delete(sentKey(chatId, sessionId))
+  const key = sentKey(chatId, sessionId)
+  sentTexts.delete(key)
+  pendingWireTexts.delete(key)
+  pendingAdmitted.delete(key)
 }
 
 /**

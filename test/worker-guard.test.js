@@ -10,6 +10,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import { WORKER_SESSION_PREFIX, assertWorkerCanRun, evaluateWorkerTool, installWorkerGuard } from '../src/host/worker-guard.js'
+import { resolveWorkerDirectory } from '../src/host/worker-directory.js'
 
 const WRITE_TOOLS = ['write', 'edit', 'apply_patch']
 const READ_TOOLS = ['read', 'read_image', 'glob', 'grep']
@@ -379,4 +380,49 @@ test('guard fails closed after disposal and for inconsistent Worker identities',
   assert.equal(env.rt.workerGuard.ready, false)
   await assert.rejects(() => assertWorkerCanRun(env.rt, sid, env.workers.get(sid)), error => error.code === 'worker-guard/denied' && /not ready/.test(error.message))
   await env.deniedRun(sid, 'read', { file_path: 'inside.txt' }, /not active|not ready|not available/)
+})
+
+test('allows Worker reads of .bot-inbox and nested sub/.bot-inbox while denying writes (Finding 3)', async t => {
+  const env = await setup(t, { mode: 'write' })
+  const sid = WORKER_SESSION_PREFIX + 'inbox1'
+  env.addWorker(sid)
+  const rootInbox = join(env.botDir, '.bot-inbox', '0123456789abcdef')
+  const nestedInbox = join(env.botDir, 'sub', '.bot-inbox', '0123456789abcdef')
+  mkdirSync(rootInbox, { recursive: true })
+  mkdirSync(nestedInbox, { recursive: true })
+  writeFileSync(join(rootInbox, 'note.txt'), 'ro')
+  writeFileSync(join(nestedInbox, 'nested.txt'), 'ro-nested')
+
+  await env.allowedRun(sid, 'read', { file_path: '.bot-inbox/0123456789abcdef/note.txt' })
+  await env.allowedRun(sid, 'read', { file_path: 'sub/.bot-inbox/0123456789abcdef/nested.txt' })
+  await env.allowedRun(sid, 'write', { file_path: 'inside.txt' })
+
+  await env.deniedRun(sid, 'write', { file_path: '.bot-inbox/0123456789abcdef/note.txt' }, /staged inbox files are read-only/)
+  await env.deniedRun(sid, 'edit', { file_path: 'sub/.bot-inbox/0123456789abcdef/nested.txt' }, /staged inbox files are read-only/)
+  await env.deniedRun(
+    sid,
+    'apply_patch',
+    { input: '*** Begin Patch\n*** Update File: sub/.bot-inbox/0123456789abcdef/nested.txt\n@@\n-ro-nested\n+hacked\n*** End Patch' },
+    /staged inbox files are read-only/,
+  )
+
+  // A write Worker whose cwd itself is inside .bot-inbox/bucket is denied at every layer.
+  const inboxSid = WORKER_SESSION_PREFIX + 'inbox-root'
+  env.addWorker(inboxSid, { id: 'w-inbox-root', cwd: rootInbox, mode: 'write' })
+  assert.match(
+    evaluateWorkerTool(env.rt, {
+      name: 'write',
+      arguments: { file_path: 'new.txt' },
+      agent: { id: inboxSid, session: { id: inboxSid } },
+    })?.reason ?? '',
+    /staged inbox/,
+  )
+  await assert.rejects(
+    () => assertWorkerCanRun(env.rt, inboxSid, env.workers.get(inboxSid)),
+    error => error.code === 'worker-guard/denied' && /staged inbox/.test(error.message),
+  )
+  await assert.rejects(
+    () => resolveWorkerDirectory(env.rt, env.rt.botOf('bot-a'), { cwd: rootInbox, mode: 'write' }, []),
+    error => error.code === 'worker-directory/forbidden' && /staged inbox/.test(error.message),
+  )
 })

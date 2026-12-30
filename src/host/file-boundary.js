@@ -31,6 +31,7 @@ export const STAGED_INBOX_COMPONENT = '.bot-inbox'
 const OUTSIDE_FOLDERS_ERROR = 'the path is outside the authorized folders — ask the user to add or drag the file into the chat, or share its folder in settings; do not probe with other tools'
 
 const FILE_READ_TOOLS = new Set(['read', 'read_image', 'glob', 'grep', 'document_render'])
+const SESSION_ATTACHMENT_READ_TOOLS = new Set(['read', 'read_image', 'document_render'])
 const FILE_WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor', 'document_convert', 'document_recalculate'])
 const DIR_CHANGE_TOOLS = new Set(['working_directory'])
 const FILE_TOOLS = new Set([...FILE_READ_TOOLS, ...FILE_WRITE_TOOLS, ...DIR_CHANGE_TOOLS])
@@ -266,11 +267,36 @@ function insideProtectedComponent(rootPath, realPath) {
   return rel.split(sep).find(part => fold(part) === GIT_METADATA || fold(part) === WORKTREES_CONTROL)
 }
 
-function insideStagedInbox(rootPath, realPath) {
-  const rel = relative(rootPath, realPath)
+const RENDER_OUTPUT_KEYS = ['output', 'output_path', 'target']
+
+function isStagedInboxSegment(part) {
+  return part !== '' && part.toLowerCase().replace(/[. ]+$/u, '') === STAGED_INBOX_COMPONENT
+}
+
+function insideStagedInbox(rootPath, targetPath) {
+  const rel = relative(rootPath, targetPath)
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false
-  const first = rel.split(sep)[0]
-  return first !== undefined && first.toLowerCase() === STAGED_INBOX_COMPONENT
+  return rel.split(sep).some(isStagedInboxSegment)
+}
+
+function hasStagedInboxSegment(targetPath) {
+  return typeof targetPath === 'string' && targetPath.split(/[\\/]/).some(isStagedInboxSegment)
+}
+
+function isRenderOutputTarget(name, args, effectiveCwd, rawCandidate, resolvedReal) {
+  if (name !== 'document_render') return false
+  for (const key of RENDER_OUTPUT_KEYS) {
+    const outRaw = args?.[key]
+    if (!nonEmpty(outRaw)) continue
+    if (outRaw === rawCandidate) return true
+    const outResolved = nonEmpty(effectiveCwd)
+      ? resolvePath(effectiveCwd, outRaw)
+      : (isAbsolute(outRaw) ? resolvePath(dirname(resolve(expandHomeText(outRaw))), outRaw) : { error: 'relative' })
+    if (outResolved.error === undefined && resolvedReal !== undefined && samePath(outResolved.real, resolvedReal)) {
+      return true
+    }
+  }
+  return false
 }
 
 function hardLinked(realPath) {
@@ -307,7 +333,7 @@ function checkTarget(roots, cwd, raw, { write = false } = {}) {
   const root = findRoot(roots, resolved.real)
   if (root === undefined) return { error: OUTSIDE_FOLDERS_ERROR }
   if (write && (root.mode !== 'write' || root.secret === true)) return { error: 'the authorized folder is read-only' }
-  if (write && insideStagedInbox(root.path, resolved.real)) {
+  if (write && (insideStagedInbox(root.path, resolved.real) || insideStagedInbox(root.path, resolved.display) || hasStagedInboxSegment(resolved.real) || hasStagedInboxSegment(resolved.display))) {
     return { error: 'staged inbox files are read-only; copy the file to a writable path before modifying it' }
   }
   const protectedPart = insideProtectedComponent(root.path, resolved.real)
@@ -428,6 +454,360 @@ function targetsOf(name, args) {
   return { error: `the "${name}" tool is not a file tool` }
 }
 
+function createAttachmentContentMatcher(attachments, realTargetPath) {
+  const matchesRef = (kind, ref) => {
+    if (!ref || typeof ref !== 'object') return false
+    let hostPath
+    try {
+      hostPath = kind === 'image' ? attachments.imageHostPath?.(ref) : attachments.fileHostPath?.(ref)
+    } catch { return false }
+    if (!nonEmpty(hostPath)) return false
+    let realHostPath
+    try { realHostPath = realpathSync(hostPath) } catch { return false }
+    return samePath(realTargetPath, realHostPath)
+  }
+  const matchesContent = (content) => {
+    if (!Array.isArray(content)) return false
+    for (const block of content) {
+      if ((block?.type === 'file' || block?.type === 'image') && block.attachment !== undefined) {
+        if (matchesRef(block.type, block.attachment)) return true
+      }
+    }
+    return false
+  }
+  return { matchesRef, matchesContent }
+}
+
+function resolveSessionSegmentBound(rt, sessionId, owner) {
+  const extOwner = rt?.externalOwners?.get?.(sessionId) ?? rt?.externalPastOwners?.get?.(sessionId)
+  if (extOwner !== undefined) {
+    const thread = typeof extOwner.threadId === 'string' && extOwner.threadId !== ''
+      ? rt?.state?.externalSessions?.[extOwner.threadId]
+      : undefined
+    if (thread && typeof thread === 'object') {
+      if (thread.sessionId === sessionId) return undefined
+      if (Array.isArray(thread.segments)) {
+        const seg = thread.segments.find(item => item?.sessionId === sessionId)
+        if (Number.isInteger(seg?.throughSeq)) return seg.throughSeq
+      }
+    }
+    return undefined
+  }
+  if (owner?.room !== undefined) {
+    if (owner.room.sessions?.[owner.botId] === sessionId) return undefined
+    const segs = owner.room.segments?.[owner.botId]
+    if (Array.isArray(segs)) {
+      const seg = segs.find(item => item?.sessionId === sessionId)
+      if (Number.isInteger(seg?.throughSeq)) return seg.throughSeq
+    }
+    return undefined
+  }
+  const taskOwner = rt?.taskOwners?.get?.(sessionId)
+  if (taskOwner !== undefined) {
+    const tasks = rt?.botOf?.(taskOwner.botId)?.tasks
+    const task = Array.isArray(tasks)
+      ? tasks.find(item => item?.id === taskOwner.taskId || item?.sessionId === sessionId)
+      : undefined
+    if (task && typeof task === 'object') {
+      if (task.sessionId === sessionId) return undefined
+      if (Array.isArray(task.segments)) {
+        const seg = task.segments.find(item => item?.sessionId === sessionId)
+        if (Number.isInteger(seg?.throughSeq)) return seg.throughSeq
+      }
+    }
+    return undefined
+  }
+  const botId = owner?.botId ?? rt?.selfOf?.(sessionId)
+  if (typeof botId === 'string' && botId !== '') {
+    if (rt?.chatOf?.(botId) === sessionId) return undefined
+    if (typeof rt?.partsOf === 'function') {
+      let parts = []
+      try { parts = rt.partsOf(botId) ?? [] } catch { parts = [] }
+      const part = parts.find(item => item?.sessionId === sessionId)
+      if (Number.isInteger(part?.throughSeq)) return part.throughSeq
+    }
+  }
+  return undefined
+}
+
+/**
+ * Whether `realTargetPath` exactly matches a file or image attachment delivered
+ * inside the current Session's authorized history (or its group's `room.log`).
+ * Hard-linked files are permitted here because `@deepseek-ai/dsh-attachment-local`
+ * publishes content-addressed attachments as read-only hard links (`nlink >= 2`).
+ */
+export function isAuthorizedSessionAttachmentPath(rt, sessionId, realTargetPath, { owner, agentSession } = {}) {
+  if (!nonEmpty(realTargetPath)) return false
+  const attachments = rt?.ctx?.get?.('attachments')
+  if (!attachments || (typeof attachments.fileHostPath !== 'function' && typeof attachments.imageHostPath !== 'function')) {
+    return false
+  }
+  if (owner?.room !== undefined && rt?.groupVaultUnavailable?.() === true) return false
+
+  const { matchesRef, matchesContent } = createAttachmentContentMatcher(attachments, realTargetPath)
+
+  const visitedBounds = new Map()
+  const matchesSession = (session, throughSeq) => {
+    if (!session || typeof session !== 'object') return false
+    const bounded = Number.isInteger(throughSeq)
+    if (bounded && throughSeq < 0) return false
+    const effectiveBound = bounded ? throughSeq : Infinity
+    const prevBound = visitedBounds.get(session)
+    if (prevBound !== undefined && prevBound >= effectiveBound) return false
+    visitedBounds.set(session, prevBound === undefined ? effectiveBound : Math.max(prevBound, effectiveBound))
+    if (typeof session.eventAt === 'function' && session.surface?.nodes) {
+      try {
+        const nodes = [...session.surface.nodes]
+        for (let i = nodes.length - 1; i >= 0; i -= 1) {
+          const node = nodes[i]
+          const nodeSeq = typeof node === 'number' ? node : node?.seq
+          if (bounded && Number.isInteger(nodeSeq) && nodeSeq > throughSeq) continue
+          const event = session.eventAt(node)
+          const evSeq = Number.isInteger(event?.seq) ? event.seq : nodeSeq
+          if (bounded && (!Number.isInteger(evSeq) || evSeq > throughSeq)) continue
+          if (event?.type !== 'user/message' && event?.type !== 'tool/result') continue
+          const derived = session.deriveEventMessage?.(event)
+          if (matchesContent(derived?.content) || matchesContent(event.data?.content) || matchesContent(event.data?.message?.content)) {
+            return true
+          }
+        }
+      } catch { /* fall through only for unbounded sessions */ }
+    }
+    if (!bounded && typeof session.deriveMessages === 'function') {
+      try {
+        const messages = session.deriveMessages()
+        if (Array.isArray(messages)) {
+          for (let i = messages.length - 1; i >= 0; i -= 1) {
+            if (matchesContent(messages[i]?.content)) return true
+          }
+        }
+      } catch { /* ignore unreadable derived history */ }
+    }
+    if (!bounded && Array.isArray(session.messages)) {
+      for (let i = session.messages.length - 1; i >= 0; i -= 1) {
+        if (matchesContent(session.messages[i]?.content)) return true
+      }
+    }
+    return false
+  }
+
+  const selfBound = resolveSessionSegmentBound(rt, sessionId, owner)
+  const sessions = rt?.ctx?.get?.('sessions')
+  if (matchesSession(agentSession, selfBound)) return true
+  if (matchesSession(rt?.ctx?.get?.('agents')?.get?.(sessionId)?.session, selfBound)) return true
+  if (matchesSession(sessions?.get?.(sessionId), selfBound)) return true
+
+  const extOwner = rt?.externalOwners?.get?.(sessionId) ?? rt?.externalPastOwners?.get?.(sessionId)
+  if (extOwner !== undefined) {
+    const thread = typeof extOwner.threadId === 'string' && extOwner.threadId !== ''
+      ? rt?.state?.externalSessions?.[extOwner.threadId]
+      : undefined
+    if (thread && typeof thread === 'object') {
+      if (typeof thread.sessionId === 'string' && thread.sessionId !== '') {
+        if (matchesSession(sessions?.get?.(thread.sessionId), undefined)) return true
+      }
+      if (Array.isArray(thread.segments)) {
+        for (const seg of thread.segments) {
+          if (typeof seg?.sessionId === 'string' && seg.sessionId !== '') {
+            if (matchesSession(sessions?.get?.(seg.sessionId), seg?.throughSeq)) return true
+          }
+        }
+      }
+    }
+    return false
+  }
+
+  if (owner?.room !== undefined) {
+    const liveRoomSid = owner.room.sessions?.[owner.botId]
+    if (typeof liveRoomSid === 'string' && liveRoomSid !== '') {
+      if (matchesSession(sessions?.get?.(liveRoomSid), undefined)) return true
+    }
+    const roomSegs = owner.room.segments?.[owner.botId]
+    if (Array.isArray(roomSegs)) {
+      for (const seg of roomSegs) {
+        if (typeof seg?.sessionId === 'string' && seg.sessionId !== '') {
+          if (matchesSession(sessions?.get?.(seg.sessionId), seg?.throughSeq)) return true
+        }
+      }
+    }
+  } else {
+    const taskOwner = rt?.taskOwners?.get?.(sessionId)
+    if (taskOwner !== undefined) {
+      const tasks = rt?.botOf?.(taskOwner.botId)?.tasks
+      const task = Array.isArray(tasks)
+        ? tasks.find(item => item?.id === taskOwner.taskId || item?.sessionId === sessionId)
+        : undefined
+      if (task && typeof task === 'object') {
+        if (typeof task.sessionId === 'string' && task.sessionId !== '') {
+          if (matchesSession(sessions?.get?.(task.sessionId), undefined)) return true
+        }
+        if (Array.isArray(task.segments)) {
+          for (const seg of task.segments) {
+            if (typeof seg?.sessionId === 'string' && seg.sessionId !== '') {
+              if (matchesSession(sessions?.get?.(seg.sessionId), seg?.throughSeq)) return true
+            }
+          }
+        }
+      }
+    } else if (typeof rt?.partsOf === 'function') {
+      const botId = owner?.botId ?? rt?.selfOf?.(sessionId)
+      if (typeof botId === 'string' && botId !== '') {
+        let parts = []
+        try { parts = rt.partsOf(botId) ?? [] } catch { parts = [] }
+        if (rt?.chatOf?.(botId) === sessionId || parts.some(part => part?.sessionId === sessionId)) {
+          for (const part of parts) {
+            if (typeof part?.sessionId !== 'string' || part.sessionId === '') continue
+            if (matchesSession(sessions?.get?.(part.sessionId), part?.throughSeq)) return true
+          }
+        }
+      }
+    }
+  }
+
+  if (owner?.room !== undefined && Array.isArray(owner.room.log)) {
+    for (let i = owner.room.log.length - 1; i >= 0; i -= 1) {
+      const line = owner.room.log[i]
+      if (Array.isArray(line?.files) && line.files.some(ref => matchesRef('file', ref))) return true
+      if (Array.isArray(line?.images) && line.images.some(ref => matchesRef('image', ref))) return true
+    }
+  }
+
+  return false
+}
+
+export async function isAuthorizedSessionAttachmentPathAsync(rt, sessionId, realTargetPath, { owner, agentSession, signal } = {}) {
+  if (isAuthorizedSessionAttachmentPath(rt, sessionId, realTargetPath, { owner, agentSession })) return true
+  if (!nonEmpty(realTargetPath) || typeof rt?.eventsBackwards !== 'function') return false
+  const attachments = rt?.ctx?.get?.('attachments')
+  if (!attachments || (typeof attachments.fileHostPath !== 'function' && typeof attachments.imageHostPath !== 'function')) {
+    return false
+  }
+  if (owner?.room !== undefined && rt?.groupVaultUnavailable?.() === true) return false
+
+  const orderedSegments = []
+  const seen = new Set()
+  const addSegment = (sid, throughSeq) => {
+    if (typeof sid !== 'string' || sid === '' || seen.has(sid)) return
+    seen.add(sid)
+    orderedSegments.push({ sessionId: sid, throughSeq: Number.isInteger(throughSeq) ? throughSeq : undefined })
+  }
+
+  const selfBound = resolveSessionSegmentBound(rt, sessionId, owner)
+  const extOwner = rt?.externalOwners?.get?.(sessionId) ?? rt?.externalPastOwners?.get?.(sessionId)
+  if (extOwner !== undefined) {
+    const thread = typeof extOwner.threadId === 'string' && extOwner.threadId !== ''
+      ? rt?.state?.externalSessions?.[extOwner.threadId]
+      : undefined
+    if (thread && typeof thread === 'object') {
+      addSegment(thread.sessionId, undefined)
+      if (Array.isArray(thread.segments)) {
+        for (let i = thread.segments.length - 1; i >= 0; i -= 1) {
+          addSegment(thread.segments[i]?.sessionId, thread.segments[i]?.throughSeq)
+        }
+      }
+    }
+  } else if (owner?.room !== undefined) {
+    addSegment(sessionId, selfBound)
+    addSegment(owner.room.sessions?.[owner.botId], undefined)
+    const segs = owner.room.segments?.[owner.botId]
+    if (Array.isArray(segs)) {
+      for (let i = segs.length - 1; i >= 0; i -= 1) {
+        addSegment(segs[i]?.sessionId, segs[i]?.throughSeq)
+      }
+    }
+  } else {
+    const taskOwner = rt?.taskOwners?.get?.(sessionId)
+    if (taskOwner !== undefined) {
+      addSegment(sessionId, selfBound)
+      const tasks = rt?.botOf?.(taskOwner.botId)?.tasks
+      const task = Array.isArray(tasks)
+        ? tasks.find(item => item?.id === taskOwner.taskId || item?.sessionId === sessionId)
+        : undefined
+      if (task && typeof task === 'object') {
+        addSegment(task.sessionId, undefined)
+        if (Array.isArray(task.segments)) {
+          for (let i = task.segments.length - 1; i >= 0; i -= 1) {
+            addSegment(task.segments[i]?.sessionId, task.segments[i]?.throughSeq)
+          }
+        }
+      }
+    } else {
+      addSegment(sessionId, selfBound)
+      const botId = owner?.botId ?? rt?.selfOf?.(sessionId)
+      if (typeof botId === 'string' && botId !== '' && typeof rt?.partsOf === 'function') {
+        let parts = []
+        try { parts = rt.partsOf(botId) ?? [] } catch { parts = [] }
+        if (rt?.chatOf?.(botId) === sessionId || parts.some(part => part?.sessionId === sessionId)) {
+          for (let i = parts.length - 1; i >= 0; i -= 1) {
+            addSegment(parts[i]?.sessionId, parts[i]?.throughSeq)
+          }
+        }
+      }
+    }
+  }
+
+  if (orderedSegments.length === 0) return false
+  const { matchesContent } = createAttachmentContentMatcher(attachments, realTargetPath)
+  const scanSignal = signal ?? AbortSignal.timeout(5_000)
+  for (const seg of orderedSegments) {
+    try {
+      for await (const event of rt.eventsBackwards(seg.sessionId, scanSignal, Infinity, undefined, seg.throughSeq)) {
+        if (Number.isInteger(seg.throughSeq)) {
+          if (seg.throughSeq < 0 || !Number.isInteger(event?.seq) || event.seq > seg.throughSeq) continue
+        }
+        if (event?.type !== 'user/message' && event?.type !== 'tool/result') continue
+        if (matchesContent(event.data?.content) || matchesContent(event.data?.message?.content)) return true
+      }
+    } catch { /* ignore unreadable segment and continue */ }
+  }
+  return false
+}
+
+async function allowColdAttachmentFileTool(rt, sessionId, exec, openProject) {
+  if (openProject?.rejected === true) return false
+  const name = exec?.name
+  if (!SESSION_ATTACHMENT_READ_TOOLS.has(name)) return false
+  const headerCwd = sessionHeaderCwd(exec)
+  const sessionCwd = headerCwd ?? openProject?.cwd
+  const auth = authorizedFolders(rt, sessionId, { sessionCwd })
+  if (auth.error !== undefined) return false
+  const args = exec?.arguments !== undefined ? exec.arguments : (exec?.args ?? {})
+  const targets = targetsOf(name, args)
+  if (!targets || targets.error !== undefined || targets.search === true || !Array.isArray(targets.paths)) return false
+  const cwd = (nonEmpty(exec?.agent?.session?.header?.cwd) ? exec.agent.session.header.cwd : undefined)
+    ?? sessionCwdOf(rt, sessionId, exec?.agent)
+    ?? auth.roots[0]?.path
+  if (nonEmpty(cwd)) {
+    for (const raw of targets.paths) {
+      if (/(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) && pathEscapes(auth.roots, cwd, raw)) return false
+    }
+  }
+  if (!nonEmpty(cwd)) {
+    for (const raw of targets.paths) {
+      if (!isAbsolute(raw)) return false
+    }
+  }
+  const effectiveCwd = nonEmpty(cwd) ? cwd : auth.roots[0].path
+  for (const raw of targets.paths) {
+    const resolvedForOutput = name === 'document_render' ? resolvePath(effectiveCwd, raw) : undefined
+    const isRenderOutput = isRenderOutputTarget(name, args, effectiveCwd, raw, resolvedForOutput?.error === undefined ? resolvedForOutput?.real : undefined)
+    const checked = checkTarget(auth.roots, effectiveCwd, raw, { write: isRenderOutput })
+    if (checked.error !== undefined) {
+      if (isRenderOutput) return false
+      const resolved = resolvedForOutput ?? resolvePath(effectiveCwd, raw)
+      if (resolved.error !== undefined) return false
+      const allowed = await isAuthorizedSessionAttachmentPathAsync(rt, sessionId, resolved.real, {
+        owner: auth.owner,
+        agentSession: exec?.agent?.session,
+        signal: exec?.signal,
+      })
+      if (!allowed) return false
+    }
+  }
+  if (checkDeliveryAudience(rt, sessionId, exec, auth) !== undefined) return false
+  return true
+}
+
 /**
  * Check one tool call against the Session owner's file zone. Returns undefined
  * when allowed, else a reason string.
@@ -499,9 +879,20 @@ export function checkFileTool(rt, sessionId, exec, scope) {
     }
   }
   const write = FILE_WRITE_TOOLS.has(name)
+  const effectiveCwd = nonEmpty(cwd) ? cwd : roots[0].path
   for (const raw of targets.paths) {
-    const checked = checkTarget(roots, nonEmpty(cwd) ? cwd : roots[0].path, raw, { write })
-    if (checked.error !== undefined) return checked.error
+    const resolvedForOutput = name === 'document_render' ? resolvePath(effectiveCwd, raw) : undefined
+    const isRenderOutput = isRenderOutputTarget(name, args, effectiveCwd, raw, resolvedForOutput?.error === undefined ? resolvedForOutput?.real : undefined)
+    const checked = checkTarget(roots, effectiveCwd, raw, { write: write || isRenderOutput })
+    if (checked.error !== undefined) {
+      if (!write && !isRenderOutput && SESSION_ATTACHMENT_READ_TOOLS.has(name)) {
+        const resolved = resolvedForOutput ?? resolvePath(effectiveCwd, raw)
+        if (resolved.error === undefined && isAuthorizedSessionAttachmentPath(rt, sessionId, resolved.real, { owner: auth.owner, agentSession: exec?.agent?.session })) {
+          continue
+        }
+      }
+      return checked.error
+    }
   }
   return undefined
 }
@@ -723,11 +1114,39 @@ export function install(rt) {
   const guard = rt.guard
   guard.fileBoundaryRefusal = async (sessionId, exec) => {
     const openProject = await sessionOpenFolderOf(rt, sessionId, exec)
-    return fileBoundaryRefusal(rt, sessionId, exec, openProject)
+    const refusal = fileBoundaryRefusal(rt, sessionId, exec, openProject)
+    if (refusal !== undefined
+      && SESSION_ATTACHMENT_READ_TOOLS.has(exec?.name)
+      && typeof rt?.eventsBackwards === 'function') {
+      if (await allowColdAttachmentFileTool(rt, sessionId, exec, openProject)) return undefined
+    }
+    return refusal
   }
   guard.deliveryGuard = request => presentDeliveryRefusal(rt, request)
   guard.deliveryBoundaryRefusal = request => deliveryBoundaryRefusal(rt, request)
   guard.presentDeliveryRefusal = request => presentDeliveryRefusal(rt, request)
+  guard.isAuthorizedSessionAttachmentRead = (sessionId, exec, targetPath) => {
+    if (!SESSION_ATTACHMENT_READ_TOOLS.has(exec?.name)) return false
+    if (typeof sessionId !== 'string' || sessionId === '' || !nonEmpty(targetPath)) return false
+    const args = exec?.arguments !== undefined ? exec.arguments : (exec?.args ?? {})
+    const effectiveCwd = sessionHeaderCwd(exec) ?? sessionCwdOf(rt, sessionId, exec?.agent)
+    const resolved = nonEmpty(effectiveCwd)
+      ? resolvePath(effectiveCwd, targetPath)
+      : (isAbsolute(targetPath) ? resolvePath(dirname(resolve(expandHomeText(targetPath))), targetPath) : { error: 'relative' })
+    if (resolved.error !== undefined) return false
+    if (isRenderOutputTarget(exec?.name, args, effectiveCwd, targetPath, resolved.real)) return false
+    const scope = sessionScopeOf(rt, sessionId)
+    if (scope.error !== undefined) return false
+    if (isAuthorizedSessionAttachmentPath(rt, sessionId, resolved.real, { owner: scope.owner, agentSession: exec?.agent?.session })) {
+      return true
+    }
+    if (typeof rt?.eventsBackwards !== 'function') return false
+    return isAuthorizedSessionAttachmentPathAsync(rt, sessionId, resolved.real, {
+      owner: scope.owner,
+      agentSession: exec?.agent?.session,
+      signal: exec?.signal,
+    })
+  }
 }
 
 async function sessionOpenFolderOf(rt, sessionId, exec) {

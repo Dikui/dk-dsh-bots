@@ -331,9 +331,9 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     },
     quote: (sessionId, text) => ui.set(state => ({ ...state, quote: { sessionId, text, token: Date.now() } })),
     // A long paste becomes a card; its text stays here until it goes back into the box.
-    addPaste: (sessionId, text, name) => {
+    addPaste: (sessionId, text, name, file = null) => {
       pastes += 1
-      const block = { id: `paste-${pastes}`, text, name, attachmentId: null }
+      const block = { id: `paste-${pastes}`, text, name, attachmentId: null, ...(file != null ? { file } : {}) }
       ui.set(state => pasteState(state, sessionId, [...(state.paste?.[sessionId] ?? []), block]))
       return block.id
     },

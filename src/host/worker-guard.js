@@ -15,6 +15,7 @@ const READ_TOOLS = new Set(['read', 'read_image', 'glob', 'grep'])
 const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch'])
 const GIT_METADATA = '.git'
 const WORKTREES_DIR = '.dsh-worktrees'
+const STAGED_INBOX_DIR = '.bot-inbox'
 // Tool arguments that ask the filesystem sandbox for wider access. Workers only
 // edit inside their approved cwd, so they never need an escalation route (and
 // must not reach a user approval prompt through one).
@@ -72,6 +73,7 @@ function realBeyondSync(target, depth = 0) {
 const componentKey = part => fold(part).replace(/[. ]+$/u, '')
 const isGitMetadata = part => componentKey(part) === GIT_METADATA
 const isWorktreesControl = part => componentKey(part) === WORKTREES_DIR
+const isStagedInbox = part => componentKey(part).toLowerCase() === STAGED_INBOX_DIR
 
 // A target path below base may not touch Git metadata or the managed-worktree
 // control tree. Paths inside a Worker's own managed worktree are relative to
@@ -80,6 +82,16 @@ function protectedComponent(base, target) {
   const rel = relative(base, target)
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
   return rel.split(sep).find(part => isGitMetadata(part) || isWorktreesControl(part))
+}
+
+function insideStagedInbox(base, target) {
+  const rel = relative(base, target)
+  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false
+  return rel.split(sep).some(isStagedInbox)
+}
+
+function hasStagedInboxSegment(targetPath) {
+  return typeof targetPath === 'string' && targetPath.split(/[\\/]/).some(isStagedInbox)
 }
 
 function realDirectorySync(target) {
@@ -213,6 +225,7 @@ function workerDirectorySync(rt, bot, active) {
   if (!samePath(real, absolute)) return { error: 'the Worker directory changed or is not canonical' }
   if (!auth.roots.some(root => within(real, root))) return { error: 'the Worker directory is outside the owning Bot allowed folders' }
   if (isSensitiveSync(rt, real, auth.teamReal)) return { error: 'the Worker directory is inside sensitive data' }
+  if (active.mode === 'write' && hasStagedInboxSegment(real)) return { error: 'the Worker directory is inside the read-only staged inbox' }
   if (real.split(sep).some(isGitMetadata)) return { error: 'the Worker directory is inside Git metadata' }
   // A Worker already bound inside a managed worktree owns that checkout, but
   // the control directory itself and non-managed paths below it stay closed.
@@ -278,7 +291,7 @@ function escalationField(args) {
 
 // Resolve one path argument relative to the current working directory. Both the
 // checked lexical target and its real existing ancestor must stay in cwd.
-function containedPath(cwd, raw) {
+function containedPath(cwd, raw, { write = false } = {}) {
   if (!nonEmptyPath(raw)) return { error: 'the file path is missing' }
   // `..` after a symlink is resolved by the filesystem against the link's
   // target, not against the lexical path. Refuse parent traversal outright so
@@ -290,6 +303,9 @@ function containedPath(cwd, raw) {
   const absolute = resolve(cwd, expanded)
   const real = realBeyondSync(absolute)
   if (real === undefined || !within(absolute, cwd) || !within(real, cwd)) return { error: 'the path is outside the Worker directory' }
+  if (write && (insideStagedInbox(cwd, absolute) || insideStagedInbox(cwd, real) || hasStagedInboxSegment(absolute) || hasStagedInboxSegment(real))) {
+    return { error: 'staged inbox files are read-only; copy the file to a writable path before modifying it' }
+  }
   const lexicalProtected = protectedComponent(cwd, absolute)
   if (lexicalProtected !== undefined) return { error: `direct access to protected path "${lexicalProtected}" is not available to Workers` }
   const realProtected = protectedComponent(cwd, real)
@@ -389,18 +405,19 @@ function checkToolArgs(cwd, name, args, roots) {
     for (const match of args.input.matchAll(header)) headerPaths.push(match[1])
     if (paths.length === 0 || headerPaths.length === 0) return 'the patch targets cannot be verified'
     for (const raw of [...paths, ...headerPaths]) {
-      const checked = containedPath(cwd, raw)
+      const checked = containedPath(cwd, raw, { write: true })
       if (checked.error) return checked.error
     }
     return undefined
   }
   // read, read_image, write, edit: require at least one path field, and every
   // supplied path-like field must be inside cwd.
+  const write = WRITE_TOOLS.has(name)
   let found = false
   for (const field of ['file_path', 'path']) {
     if (!Object.hasOwn(args, field) || args[field] === undefined) continue
     found = true
-    const checked = containedPath(cwd, args[field])
+    const checked = containedPath(cwd, args[field], { write })
     if (checked.error) return checked.error
   }
   return found ? undefined : 'the file path is missing'

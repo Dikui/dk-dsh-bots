@@ -15,6 +15,7 @@ import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
 const WORKTREES_DIR = '.dsh-worktrees'
+const STAGED_INBOX_DIR = '.bot-inbox'
 const GIT_TIMEOUT_MS = 60_000
 const GIT_MAX_BUFFER = 4 * 1024 * 1024
 const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null'
@@ -178,6 +179,11 @@ function isInsideWorktreesControl(root, path) {
   const rel = relative(root, path)
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false
   return rel.split(sep).some(part => foldPath(part) === foldPath(WORKTREES_DIR))
+}
+
+function hasStagedInboxSegment(targetPath) {
+  return typeof targetPath === 'string'
+    && targetPath.split(/[\\/]/).some(part => foldPath(part).replace(/[. ]+$/u, '').toLowerCase() === STAGED_INBOX_DIR)
 }
 
 /**
@@ -504,6 +510,9 @@ export async function resolveWorkerDirectory(rt, bot, input, active) {
     if (auth.roots.some(root => isInsideWorktreesControl(root, requested))) {
       throw refused(`A managed worktree folder cannot be requested directly: ${requested}`, 'worker-directory/forbidden')
     }
+    if (input.mode === 'write' && hasStagedInboxSegment(requested)) {
+      throw refused(`A write worker directory cannot be inside the read-only staged inbox: ${requested}`, 'worker-directory/forbidden')
+    }
     if (await isSensitive(rt, requested, auth.teamReal)) {
       throw refused(`Worker directory is inside sensitive data: ${requested}`, 'worker-directory/sensitive')
     }
@@ -546,6 +555,9 @@ export async function validateWorkerDirectory(rt, bot, worker) {
     }
     if (!auth.roots.some(root => within(real, root))) {
       throw refused(`Worker directory is outside this Bot's allowed folders: ${real}`, 'worker-directory/forbidden')
+    }
+    if (worker.mode === 'write' && hasStagedInboxSegment(real)) {
+      throw refused(`A write worker directory cannot be inside the read-only staged inbox: ${real}`, 'worker-directory/forbidden')
     }
     if (await isSensitive(rt, real, auth.teamReal)) {
       throw refused(`Worker directory is inside sensitive data: ${real}`, 'worker-directory/sensitive')

@@ -14,6 +14,10 @@ import { visibleCharCount } from '../shared/text-count.js'
 // Longer than this and the paste folds. It is where the transcript starts folding a
 // message, so "long" means the same in the box and in the chat.
 export const PASTE_LIMIT = 1500
+// Folded pastes whose combined submitted text fits within this cap are inlined
+// back into the outgoing TextBlock on submit so Bots answer in a single turn
+// without needing a read tool call, while keeping token metering exact.
+export const PASTE_INLINE_MAX = 10_000
 
 // The kept text of a paste that is long enough to fold, else null.
 export const foldPastedText = text => (typeof text === 'string' && text.length > PASTE_LIMIT ? text : null)
@@ -25,20 +29,57 @@ export const pastedName = text => `Pasted text (${text.length} characters).txt`
 // A card still backed by an attachment, or still waiting for one.
 export const blockLives = (block, ids) => block.attachmentId === null || ids.includes(block.attachmentId)
 
-// Waiting cards bind to the attachments whose labels are those cards' own file names.
+// Waiting cards bind strictly by File reference when draft file metadata is available.
 // A rail that has not caught up has a different count; pairing it early would claim
-// a file the user added while the card was waiting.
-export function pasteLinks(blocks, ids, labels) {
+// a file the user added while the card was waiting. Without File metadata (legacy DOM
+// callers), name fallback only binds when the rail count is unambiguous.
+export function pasteLinks(blocks, ids, labels, draftFiles) {
   if (labels.length !== ids.length) return []
   const taken = new Set()
   for (const block of blocks) if (block.attachmentId !== null) taken.add(block.attachmentId)
+  const hasDraftFiles = Array.isArray(draftFiles)
+  const fileById = hasDraftFiles ? new Map() : null
+  if (hasDraftFiles) {
+    for (let i = 0; i < draftFiles.length; i += 1) {
+      const entry = draftFiles[i]
+      if (!entry || entry.file == null) continue
+      const entryId = entry.id !== undefined ? entry.id : (draftFiles.length === ids.length ? ids[i] : undefined)
+      if (entryId !== undefined) fileById.set(entryId, entry.file)
+    }
+  }
+  const waiting = blocks.filter(block => block.attachmentId === null && block.name)
   const links = []
-  for (const block of blocks) {
-    if (block.attachmentId !== null || !block.name) continue
-    const index = labels.findIndex((label, i) => label === block.name && !taken.has(ids[i]))
-    if (index === -1) continue
-    taken.add(ids[index])
-    links.push({ blockId: block.id, attachmentId: ids[index] })
+  const linkedBlocks = new Set()
+  // Pass 1: exact File object identity match.
+  if (hasDraftFiles) {
+    for (const block of waiting) {
+      if (block.file == null) continue
+      const index = ids.findIndex((id, i) => !taken.has(id)
+        && fileById.get(id) === block.file
+        && (labels[i] === '' || labels[i] === block.name))
+      if (index === -1) continue
+      taken.add(ids[index])
+      linkedBlocks.add(block.id)
+      links.push({ blockId: block.id, attachmentId: ids[index] })
+    }
+  }
+  // Pass 2: name fallback only for legacy callers without draftFiles, requiring an
+  // exact count match so ambiguous same-name cards/files never bind by guesswork.
+  if (!hasDraftFiles) {
+    const fallbackWaiting = waiting.filter(block => !linkedBlocks.has(block.id))
+    const remainingByName = new Map()
+    for (const block of fallbackWaiting) remainingByName.set(block.name, (remainingByName.get(block.name) ?? 0) + 1)
+    for (const block of fallbackWaiting) {
+      const waitingCount = remainingByName.get(block.name) ?? 0
+      const matchingIndices = []
+      for (let i = 0; i < labels.length; i += 1) {
+        if (labels[i] === block.name && !taken.has(ids[i])) matchingIndices.push(i)
+      }
+      if (matchingIndices.length === 0 || matchingIndices.length !== waitingCount) continue
+      taken.add(ids[matchingIndices[0]])
+      remainingByName.set(block.name, waitingCount - 1)
+      links.push({ blockId: block.id, attachmentId: ids[matchingIndices[0]] })
+    }
   }
   return links
 }
@@ -52,6 +93,47 @@ export function putBackText({ block, inputActions, draft = '' }) {
   if (typeof inputActions.insertText === 'function' && inputActions.insertText(text, inputActions.captureInsertion())) return true
   inputActions.setDraft?.(`${draft}${text}`)
   return true
+}
+
+export function planPasteInline({ text = '', attachmentIds = [], pasteBlocks = [], attachmentFiles = null, inlineMax = PASTE_INLINE_MAX } = {}) {
+  if (!Array.isArray(attachmentIds) || attachmentIds.length === 0 || !Array.isArray(pasteBlocks) || pasteBlocks.length === 0) {
+    return null
+  }
+  const takenBlocks = new Set()
+  const matched = []
+  for (const id of attachmentIds) {
+    let block = pasteBlocks.find(item => item && !takenBlocks.has(item.id) && item.attachmentId === id)
+    if (block === undefined && typeof attachmentFiles?.get === 'function') {
+      const file = attachmentFiles.get(id)
+      if (file != null) {
+        block = pasteBlocks.find(item => item && !takenBlocks.has(item.id) && item.attachmentId === null && item.file != null && item.file === file)
+      }
+    }
+    if (block !== undefined) {
+      takenBlocks.add(block.id)
+      matched.push({ id, block })
+    }
+  }
+  const inlinedTexts = []
+  const inlinedAttachmentIds = []
+  const inlinedBlockIds = []
+  const tail = typeof text === 'string' && text !== '' ? [text] : []
+  for (const { id, block } of matched) {
+    if (typeof block?.text !== 'string' || block.text === '') continue
+    const candidateText = [...inlinedTexts, block.text, ...tail].join('\n\n')
+    if (candidateText.length > inlineMax) continue
+    inlinedTexts.push(block.text)
+    inlinedAttachmentIds.push(id)
+    inlinedBlockIds.push(block.id)
+  }
+  if (inlinedAttachmentIds.length === 0) return null
+  const inlinedSet = new Set(inlinedAttachmentIds)
+  return {
+    text: [...inlinedTexts, ...tail].join('\n\n'),
+    remainingAttachmentIds: attachmentIds.filter(id => !inlinedSet.has(id)),
+    inlinedAttachmentIds,
+    inlinedBlockIds,
+  }
 }
 
 // One pasted text: how long it is, and the two things the user can do with it.

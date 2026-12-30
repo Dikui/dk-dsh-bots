@@ -21175,10 +21175,11 @@ function isSentAdmitted(watch2, { chat, pendingSubmissions, queue: queue2, nextS
   if (watch2 === void 0 || watch2.text === "") return false;
   if (watch2.admitted === true) return true;
   if (watch2.text.trim() === "") return false;
+  const matchesWatch = (candidate) => matchesAdmittedText(watch2.text, candidate) || typeof watch2.wireText === "string" && watch2.wireText !== "" && matchesAdmittedText(watch2.wireText, candidate);
   const baseline = watch2.baseline;
   for (const sub2 of pendingSubmissions ?? []) {
     if (typeof sub2?.requestId === "string" && baseline?.pendingIds?.has(sub2.requestId)) continue;
-    if (matchesAdmittedText(watch2.text, sub2?.text)) return true;
+    if (matchesWatch(sub2?.text)) return true;
   }
   const liveQueueIds = /* @__PURE__ */ new Set();
   for (const list of [queue2, nextStep]) {
@@ -21187,7 +21188,7 @@ function isSentAdmitted(watch2, { chat, pendingSubmissions, queue: queue2, nextS
       if (typeof item?.id === "string" && baseline?.queueIds?.has(item.id)) continue;
       if (typeof item?.source?.rpcId === "string" && baseline?.pendingIds?.has(item.source.rpcId)) continue;
       if (item?.source?.kind !== void 0 && item.source.kind !== "user") continue;
-      if (matchesAdmittedText(watch2.text, contentText2(item?.content))) return true;
+      if (matchesWatch(contentText2(item?.content))) return true;
     }
   }
   const minSeq = baseline?.maxUserSeq ?? 0;
@@ -21207,7 +21208,7 @@ function isSentAdmitted(watch2, { chat, pendingSubmissions, queue: queue2, nextS
       seenBaselineRpcIds.add(rpcId);
       continue;
     }
-    if (!matchesAdmittedText(watch2.text, contentText2(node?.data?.content))) continue;
+    if (!matchesWatch(contentText2(node?.data?.content))) continue;
     if (msgId !== void 0 || rpcId !== void 0) return true;
     unidentifiedMatches += 1;
   }
@@ -21216,35 +21217,88 @@ function isSentAdmitted(watch2, { chat, pendingSubmissions, queue: queue2, nextS
     for (const item of baseline?.queueTexts ?? []) {
       if (item.id !== void 0 && (liveQueueIds.has(item.id) || seenBaselineQueueIds.has(item.id))) continue;
       if (item.rpcId !== void 0 && seenBaselineRpcIds.has(item.rpcId)) continue;
-      if (matchesAdmittedText(watch2.text, item.text)) drainedBaselineQueued += 1;
+      if (matchesWatch(item.text)) drainedBaselineQueued += 1;
     }
     if (unidentifiedMatches > drainedBaselineQueued) return true;
   }
   return false;
 }
 var sentTexts = /* @__PURE__ */ new Map();
+var pendingWireTexts = /* @__PURE__ */ new Map();
+var pendingAdmitted = /* @__PURE__ */ new Map();
 var MAX_SENT_DRAFTS = 256;
 var sentKey = (chatId, sessionId) => `${chatId}:${sessionId ?? ""}`;
+function noteSentWireText({ chatId, sessionId, draftText, wireText }) {
+  if (!chatId || typeof draftText !== "string" || draftText === "" || typeof wireText !== "string" || wireText === "") return;
+  const key = sentKey(chatId, sessionId);
+  const live2 = lruGet(sentTexts, key);
+  if (live2 !== void 0 && live2.text === draftText) live2.wireText = wireText;
+  else lruSet(pendingWireTexts, key, { draftText, wireText }, MAX_SENT_DRAFTS);
+}
 function keepSentDraft({ chatId, sessionId, text, baseline }) {
   const key = sentKey(chatId, sessionId);
-  if (text === "") sentTexts.delete(key);
-  else lruSet(sentTexts, key, { text, baseline, admitted: false }, MAX_SENT_DRAFTS);
+  if (text === "") {
+    sentTexts.delete(key);
+    pendingWireTexts.delete(key);
+    pendingAdmitted.delete(key);
+    return;
+  }
+  const existing = sentTexts.get(key);
+  const pendingWire = pendingWireTexts.get(key);
+  pendingWireTexts.delete(key);
+  const pendingAdmittedText = pendingAdmitted.get(key);
+  pendingAdmitted.delete(key);
+  const wireText = pendingWire?.draftText === text ? pendingWire.wireText : existing?.text === text ? existing.wireText : void 0;
+  const admitted = pendingAdmittedText !== void 0 && pendingAdmittedText === text || existing?.text === text && existing.admitted === true;
+  lruSet(sentTexts, key, { text, ...wireText ? { wireText } : {}, baseline, admitted }, MAX_SENT_DRAFTS);
 }
 function peekSentDraft({ chatId, sessionId }) {
   return lruGet(sentTexts, sentKey(chatId, sessionId));
 }
-function markSentAdmitted({ chatId, sessionId }) {
-  const entry = lruGet(sentTexts, sentKey(chatId, sessionId));
+function markSentAdmitted({ chatId, sessionId, draftText }) {
+  if (!chatId) return;
+  const key = sentKey(chatId, sessionId);
+  const entry = lruGet(sentTexts, key);
+  if (draftText !== void 0) {
+    if (typeof draftText !== "string" || draftText === "") return;
+    if (entry !== void 0 && entry.text === draftText) {
+      entry.admitted = true;
+      return;
+    }
+    lruSet(pendingAdmitted, key, draftText, MAX_SENT_DRAFTS);
+    return;
+  }
   if (entry !== void 0) entry.admitted = true;
+}
+function clearPendingSentWire({ chatId, sessionId, draftText }) {
+  if (!chatId) return;
+  const key = sentKey(chatId, sessionId);
+  const pendingWire = pendingWireTexts.get(key);
+  if (pendingWire !== void 0 && (!draftText || pendingWire.draftText === draftText)) {
+    pendingWireTexts.delete(key);
+  }
+  const pendingAdmittedText = pendingAdmitted.get(key);
+  if (pendingAdmittedText !== void 0 && (!draftText || pendingAdmittedText === draftText)) {
+    pendingAdmitted.delete(key);
+  }
+  const entry = sentTexts.get(key);
+  if (entry !== void 0 && entry.admitted !== true && (!draftText || entry.text === draftText)) {
+    delete entry.wireText;
+  }
 }
 function takeSentDraft({ chatId, sessionId }) {
   const key = sentKey(chatId, sessionId);
   const entry = sentTexts.get(key);
   sentTexts.delete(key);
+  pendingWireTexts.delete(key);
+  pendingAdmitted.delete(key);
   return entry;
 }
 function dropSentDraft({ chatId, sessionId }) {
-  sentTexts.delete(sentKey(chatId, sessionId));
+  const key = sentKey(chatId, sessionId);
+  sentTexts.delete(key);
+  pendingWireTexts.delete(key);
+  pendingAdmitted.delete(key);
 }
 function takeDraft({ chatId, part, text, attached }, storage = globalThis.localStorage) {
   const kept = keptFiles.get(chatId);
@@ -28695,9 +28749,9 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     },
     quote: (sessionId, text) => ui.set((state) => ({ ...state, quote: { sessionId, text, token: Date.now() } })),
     // A long paste becomes a card; its text stays here until it goes back into the box.
-    addPaste: (sessionId, text, name) => {
+    addPaste: (sessionId, text, name, file = null) => {
       pastes += 1;
-      const block = { id: `paste-${pastes}`, text, name, attachmentId: null };
+      const block = { id: `paste-${pastes}`, text, name, attachmentId: null, ...file != null ? { file } : {} };
       ui.set((state) => pasteState(state, sessionId, [...state.paste?.[sessionId] ?? [], block]));
       return block.id;
     },
@@ -79959,20 +80013,52 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
 var import_react82 = require("react");
 init_i18n();
 var PASTE_LIMIT = 1500;
+var PASTE_INLINE_MAX = 1e4;
 var foldPastedText = (text) => typeof text === "string" && text.length > PASTE_LIMIT ? text : null;
 var pastedName = (text) => `Pasted text (${text.length} characters).txt`;
 var blockLives = (block, ids) => block.attachmentId === null || ids.includes(block.attachmentId);
-function pasteLinks(blocks2, ids, labels2) {
+function pasteLinks(blocks2, ids, labels2, draftFiles) {
   if (labels2.length !== ids.length) return [];
   const taken = /* @__PURE__ */ new Set();
   for (const block of blocks2) if (block.attachmentId !== null) taken.add(block.attachmentId);
+  const hasDraftFiles = Array.isArray(draftFiles);
+  const fileById = hasDraftFiles ? /* @__PURE__ */ new Map() : null;
+  if (hasDraftFiles) {
+    for (let i = 0; i < draftFiles.length; i += 1) {
+      const entry = draftFiles[i];
+      if (!entry || entry.file == null) continue;
+      const entryId = entry.id !== void 0 ? entry.id : draftFiles.length === ids.length ? ids[i] : void 0;
+      if (entryId !== void 0) fileById.set(entryId, entry.file);
+    }
+  }
+  const waiting = blocks2.filter((block) => block.attachmentId === null && block.name);
   const links = [];
-  for (const block of blocks2) {
-    if (block.attachmentId !== null || !block.name) continue;
-    const index = labels2.findIndex((label, i) => label === block.name && !taken.has(ids[i]));
-    if (index === -1) continue;
-    taken.add(ids[index]);
-    links.push({ blockId: block.id, attachmentId: ids[index] });
+  const linkedBlocks = /* @__PURE__ */ new Set();
+  if (hasDraftFiles) {
+    for (const block of waiting) {
+      if (block.file == null) continue;
+      const index = ids.findIndex((id, i) => !taken.has(id) && fileById.get(id) === block.file && (labels2[i] === "" || labels2[i] === block.name));
+      if (index === -1) continue;
+      taken.add(ids[index]);
+      linkedBlocks.add(block.id);
+      links.push({ blockId: block.id, attachmentId: ids[index] });
+    }
+  }
+  if (!hasDraftFiles) {
+    const fallbackWaiting = waiting.filter((block) => !linkedBlocks.has(block.id));
+    const remainingByName = /* @__PURE__ */ new Map();
+    for (const block of fallbackWaiting) remainingByName.set(block.name, (remainingByName.get(block.name) ?? 0) + 1);
+    for (const block of fallbackWaiting) {
+      const waitingCount = remainingByName.get(block.name) ?? 0;
+      const matchingIndices = [];
+      for (let i = 0; i < labels2.length; i += 1) {
+        if (labels2[i] === block.name && !taken.has(ids[i])) matchingIndices.push(i);
+      }
+      if (matchingIndices.length === 0 || matchingIndices.length !== waitingCount) continue;
+      taken.add(ids[matchingIndices[0]]);
+      remainingByName.set(block.name, waitingCount - 1);
+      links.push({ blockId: block.id, attachmentId: ids[matchingIndices[0]] });
+    }
   }
   return links;
 }
@@ -79983,6 +80069,46 @@ function putBackText({ block, inputActions, draft = "" }) {
   if (typeof inputActions.insertText === "function" && inputActions.insertText(text, inputActions.captureInsertion())) return true;
   inputActions.setDraft?.(`${draft}${text}`);
   return true;
+}
+function planPasteInline({ text = "", attachmentIds = [], pasteBlocks = [], attachmentFiles = null, inlineMax = PASTE_INLINE_MAX } = {}) {
+  if (!Array.isArray(attachmentIds) || attachmentIds.length === 0 || !Array.isArray(pasteBlocks) || pasteBlocks.length === 0) {
+    return null;
+  }
+  const takenBlocks = /* @__PURE__ */ new Set();
+  const matched = [];
+  for (const id of attachmentIds) {
+    let block = pasteBlocks.find((item) => item && !takenBlocks.has(item.id) && item.attachmentId === id);
+    if (block === void 0 && typeof attachmentFiles?.get === "function") {
+      const file = attachmentFiles.get(id);
+      if (file != null) {
+        block = pasteBlocks.find((item) => item && !takenBlocks.has(item.id) && item.attachmentId === null && item.file != null && item.file === file);
+      }
+    }
+    if (block !== void 0) {
+      takenBlocks.add(block.id);
+      matched.push({ id, block });
+    }
+  }
+  const inlinedTexts = [];
+  const inlinedAttachmentIds = [];
+  const inlinedBlockIds = [];
+  const tail = typeof text === "string" && text !== "" ? [text] : [];
+  for (const { id, block } of matched) {
+    if (typeof block?.text !== "string" || block.text === "") continue;
+    const candidateText = [...inlinedTexts, block.text, ...tail].join("\n\n");
+    if (candidateText.length > inlineMax) continue;
+    inlinedTexts.push(block.text);
+    inlinedAttachmentIds.push(id);
+    inlinedBlockIds.push(block.id);
+  }
+  if (inlinedAttachmentIds.length === 0) return null;
+  const inlinedSet = new Set(inlinedAttachmentIds);
+  return {
+    text: [...inlinedTexts, ...tail].join("\n\n"),
+    remainingAttachmentIds: attachmentIds.filter((id) => !inlinedSet.has(id)),
+    inlinedAttachmentIds,
+    inlinedBlockIds
+  };
 }
 function PasteCard({ text, onPutBack, onRemove }) {
   return (0, import_react82.createElement)(
@@ -93929,7 +94055,7 @@ function handOffPaste({ event, card, sessionId, actions }) {
   transfer.items.add(file);
   input.files = transfer.files;
   input.dispatchEvent(new Event("change", { bubbles: true }));
-  actions.addPaste(sessionId, kept, file.name);
+  actions.addPaste(sessionId, kept, file.name, file);
   return file.name;
 }
 var isEditableOnly = (records) => records.length > 0 && records.every((record) => {
@@ -93983,7 +94109,8 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
       if (Array.isArray(records) && isEditableOnly(records)) return;
       const { blocks: now3, ids: nowIds } = latest.current;
       if (!now3.some((block) => block.attachmentId === null)) return;
-      const links = pasteLinks(now3, nowIds, composerLabels(card));
+      const draftFiles = typeof actions?.draftFiles === "function" ? actions.draftFiles(nowIds) : void 0;
+      const links = pasteLinks(now3, nowIds, composerLabels(card), draftFiles);
       if (links.length > 0) actions.linkPastes(sessionId, links);
     };
     sync2();
@@ -94080,6 +94207,91 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     (0, import_react108.createElement)("span", { ref: anchor, className: "bt-paste-guard", "aria-hidden": true }),
     list
   );
+}
+function installPasteSendInline({
+  ctx,
+  isTargetSession,
+  getPasteBlocks,
+  getRawDraftText,
+  onWireText,
+  onInlinedAccept,
+  onInlinedFail,
+  inlineMax = PASTE_INLINE_MAX
+} = {}) {
+  const conversation = ctx?.get?.("conversation");
+  const raw = conversation?.[/* @__PURE__ */ Symbol.for("cordis.original")] ?? conversation;
+  if (!raw || typeof raw.sendSession !== "function") return () => {
+  };
+  const origSendSession = raw.sendSession;
+  async function sendSessionWithInlinePastes(session, text, attachmentIds, mode, signal, accept) {
+    const sessionId = session?.sessionId;
+    if (typeof sessionId !== "string" || sessionId === "" || isTargetSession?.(sessionId) !== true) {
+      return origSendSession.call(this, session, text, attachmentIds, mode, signal, accept);
+    }
+    const pasteBlocks = getPasteBlocks?.(sessionId) ?? [];
+    if (!Array.isArray(pasteBlocks) || pasteBlocks.length === 0 || !Array.isArray(attachmentIds) || attachmentIds.length === 0) {
+      return origSendSession.call(this, session, text, attachmentIds, mode, signal, accept);
+    }
+    const attachmentFiles = /* @__PURE__ */ new Map();
+    if (typeof this.resolveDraftAttachments === "function") {
+      try {
+        for (const item of this.resolveDraftAttachments(attachmentIds) ?? []) {
+          if (item?.kind === "file" && item?.file != null) {
+            attachmentFiles.set(item.id, item.file);
+          }
+        }
+      } catch {
+      }
+    }
+    const serializedText = typeof text === "string" ? text : "";
+    let liveRawDraft;
+    try {
+      liveRawDraft = getRawDraftText?.(sessionId);
+    } catch {
+      liveRawDraft = void 0;
+    }
+    const draftText = typeof liveRawDraft === "string" ? liveRawDraft : serializedText;
+    const plan = planPasteInline({
+      text: serializedText,
+      attachmentIds,
+      pasteBlocks,
+      attachmentFiles,
+      inlineMax
+    });
+    if (plan === null) {
+      return origSendSession.call(this, session, text, attachmentIds, mode, signal, accept);
+    }
+    onWireText?.(sessionId, draftText, plan.text);
+    let settled = false;
+    const settleAccepted = () => {
+      if (settled) return;
+      settled = true;
+      for (const id of plan.inlinedAttachmentIds) {
+        try {
+          this.releaseDraftAttachment?.(id);
+        } catch {
+        }
+      }
+      onInlinedAccept?.(sessionId, plan.inlinedBlockIds, draftText);
+    };
+    let outcome;
+    try {
+      outcome = await origSendSession.call(this, session, plan.text, plan.remainingAttachmentIds, mode, signal, () => {
+        settleAccepted();
+        accept?.();
+      });
+    } catch (error) {
+      if (!settled) onInlinedFail?.(sessionId, draftText);
+      throw error;
+    }
+    if (outcome?.kind === "success") settleAccepted();
+    else if (!settled) onInlinedFail?.(sessionId, draftText);
+    return outcome;
+  }
+  raw.sendSession = sendSessionWithInlinePastes;
+  return () => {
+    if (raw.sendSession === sendSessionWithInlinePastes) raw.sendSession = origSendSession;
+  };
 }
 var DSH_PASTE_CSS = `[data-composer-card] [data-bt-paste]{display:none!important}`;
 
@@ -95290,7 +95502,7 @@ ${rules.join("\n")}` : rules.join("\n");
         draftFiles: (ids) => {
           const conversation = ctx.get("conversation");
           if (ids.length === 0 || typeof conversation?.resolveDraftAttachments !== "function") return [];
-          return conversation.resolveDraftAttachments(ids).map((item) => ({ kind: item.kind, file: item.file }));
+          return conversation.resolveDraftAttachments(ids).map((item) => ({ id: item.id, kind: item.kind, file: item.file }));
         },
         restoreDraftFiles: (sessionId, files) => {
           const conversation = ctx.get("conversation");
@@ -95617,6 +95829,39 @@ ${rules.join("\n")}` : rules.join("\n");
     () => installMentions(),
     () => installAtMenu(),
     () => installInputInbox({ ctx, roster, actions, isAgentSession: isAgentSessionId }),
+    () => installPasteSendInline({
+      ctx,
+      isTargetSession: (sessionId) => isBotOrGroupComposerSession(roster.getSnapshot(), sessionId, isAgentSessionId),
+      getPasteBlocks: (sessionId) => ui.getSnapshot()?.paste?.[sessionId] ?? [],
+      getRawDraftText: (sessionId) => {
+        try {
+          const binding = ctx.sessions?.binding?.(sessionId);
+          if (binding === void 0) return void 0;
+          const conv = ctx.get?.("conversation");
+          const rawConv = conv?.[/* @__PURE__ */ Symbol.for("cordis.original")] ?? conv;
+          return rawConv?.input?.for?.(binding.ctx)?.state?.getSnapshot?.()?.draft;
+        } catch {
+          return void 0;
+        }
+      },
+      onWireText: (sessionId, draftText, wireText) => {
+        if (!draftText) return;
+        const chatId = chatOfSession(roster.getSnapshot(), sessionId)?.id;
+        if (chatId) noteSentWireText({ chatId, sessionId, draftText, wireText });
+      },
+      onInlinedAccept: (sessionId, blockIds, draftText) => {
+        if (draftText) {
+          const chatId = chatOfSession(roster.getSnapshot(), sessionId)?.id;
+          if (chatId) markSentAdmitted({ chatId, sessionId, draftText });
+        }
+        actions.removePaste(sessionId, blockIds);
+      },
+      onInlinedFail: (sessionId, draftText) => {
+        if (!draftText) return;
+        const chatId = chatOfSession(roster.getSnapshot(), sessionId)?.id;
+        if (chatId) clearPendingSentWire({ chatId, sessionId, draftText });
+      }
+    }),
     () => ctx.uiConversation.views?.register(historyView),
     installHeader,
     () => shadow("conversation.chat.text-interaction", { key: "quote", priority: BOT_PRIORITY, locale: "messageQuotes", inject: face }, TextSelectionAction),
