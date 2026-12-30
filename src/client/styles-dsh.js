@@ -11,7 +11,7 @@ const SHELL_CENTER = ':is([class*="_centerCol"],.dshDesktopConversationSurface)'
 const COLLAPSED_SHELL = `${SHELL_FRAME}[data-sidebar-collapsed][data-rightbar-collapsed]`
 const COLLAPSED_BOT_SHELL = `${COLLAPSED_SHELL}:has(>${SHELL_CENTER} .bt-head)`
 // DSH may wrap the slot in a display:contents container. Only its outer rail is a flex item.
-const ATTACHMENT_RAIL = '[data-slot="conversation.input.attachments"] > [class*="_rail"]'
+const ATTACHMENT_RAIL = '[data-slot="conversation.input.attachments"] > [class*="_rail"]:not([data-bt-paste])'
 
 // Maps DSH's private `--dsh-*` tokens onto DS Bot's `--bt-*` contract at the exact
 // DOM element level where DSH declares each token (CSS custom properties resolve var()
@@ -100,6 +100,8 @@ export const DSH_CONVERSATION_CSS = `
 [data-step-process]:has(.bt-secret)>[data-step-process-body]{display:block!important;content-visibility:visible!important;max-height:none!important;overflow:visible!important;mask-image:none!important;scrollbar-gutter:auto!important}
 :is([data-step-process],[data-turn-process-hidden])[hidden]{content-visibility:visible!important}
 [class*="_flowItem"]:has(> [data-slot="conversation.chat.node"]:empty, > [data-slot="conversation.chat.node"][data-bt-emptied]){display:none!important}
+/* A suppressed process header should not leave its 16px offset on the next event. */
+[data-chat-flow-kind="turn-process"]:has(>[data-bt-emptied])+:is([data-chat-flow-kind="system-prompt"],[data-chat-flow-kind="turn-trigger"]){margin-top:4px!important}
 [data-step-process]:has(> [data-step-process-body] [data-slot="conversation.chat.node"][data-bt-emptied]):not(:has(> [data-step-process-body] [data-slot="conversation.chat.node"]:not([data-bt-emptied]))){display:none!important}
 [class*="_header"]:has(.bt-head){border-bottom-color:transparent!important;box-shadow:none!important}
 header[class*="_header"]:has(.bt-head){position:absolute!important;top:0;left:0;right:0;z-index:8;display:flex!important;padding:10px 0 0!important;background:transparent!important;pointer-events:none;justify-content:center}
@@ -120,6 +122,9 @@ html[data-platform=darwin] [data-bt-center][data-bt-sliding] header[class*="_hea
 @property --dsh-chat-user-width{syntax:"*";inherits:false}
 [data-turn-tail]>:not([data-slot="conversation.chat.turnTail"]):not(:has([data-slot="conversation.chat.assistant-actions"]:not(:empty))),[data-turn-tail]>[data-clock="end"]:has([data-slot="conversation.chat.assistant-actions"]:not(:empty))>:not([data-slot="conversation.chat.assistant-actions"]){display:none!important}
 [class*="_flowItem"][data-chat-flow-kind="turn-tail"]:not(:has([data-slot="conversation.chat.turnTail"]:not(:empty))):not(:has([data-slot="conversation.chat.assistant-actions"]:not(:empty))){display:none!important}
+/* List slots retain empty item wrappers even when every contribution returns null. */
+[data-turn-tail]>[data-clock="end"]:has([data-slot="conversation.chat.assistant-actions"]>[data-slot-item]):not(:has([data-slot="conversation.chat.assistant-actions"]>:not([data-slot-item]:empty))){display:none!important}
+[data-turn-tail]:has(.bt-new-sep,.bt-time-sep){row-gap:4px}
 [data-slot="conversation.chat.assistant-actions"]{display:inline-flex;align-items:center;gap:2px;margin-top:2px;opacity:0;visibility:hidden;transition:opacity .12s ease,visibility .12s}
 [data-turn-tail]:hover [data-slot="conversation.chat.assistant-actions"],[data-turn-tail]:focus-within [data-slot="conversation.chat.assistant-actions"],[data-chat-group-key]:hover [data-slot="conversation.chat.assistant-actions"],[data-chat-group-key]:focus-within [data-slot="conversation.chat.assistant-actions"],[data-turn-tail]>[data-clock="end"][data-action-ongoing] [data-slot="conversation.chat.assistant-actions"],[data-slot="conversation.chat.assistant-actions"][data-action-ongoing],[data-slot="conversation.chat.assistant-actions"]:has([data-action-ongoing]){opacity:1;visibility:visible}
 @media (hover:none){[data-slot="conversation.chat.assistant-actions"]{opacity:1;visibility:visible}}

@@ -1686,8 +1686,8 @@ export function ChatRows({ items, sessionId, roster, actions, useUi = NOOP_UI, c
     const showNew = clock && !newShown && unseenSince(visit, row.time)
     if (showNew) newShown = true
     const out = []
-    if (showNew) out.push(h(NewDivider, { key: `${key}:new` }))
-    if (pause) out.push(h('div', { key: `${key}:clock`, className: 'bt-time-sep', role: 'separator' }, clockLabel(row.time)))
+    if (showNew) out.push(h(NewDivider, { key: `${key}:new`, label: pause ? clockLabel(row.time) : '' }))
+    else if (pause) out.push(h('div', { key: `${key}:clock`, className: 'bt-time-sep', role: 'separator' }, clockLabel(row.time)))
     out.push(shown)
     return out
   })
@@ -1728,7 +1728,7 @@ export function TriggerCell({ node, sessionId, openFile, useRoster, useSessions,
     return Object.keys(turns).filter(key => turns[key].peer !== undefined).map(key => `${key}:${turns[key].peer}`).join(',')
   })
   // A conversation opened for the first time since it began starts under the
-  // unread divider, with its opening time below it.
+  // unread divider, with its opening time on the same line.
   const visit = useUi(state => state.visits?.[sessionId])
   const hiddenTurns = roster.exchangeTurns[sessionId]
   const unreadOpening = useTurnClock((state) => {
@@ -1741,7 +1741,7 @@ export function TriggerCell({ node, sessionId, openFile, useRoster, useSessions,
   )
   const body = triggerBody()
   return unreadOpening
-    ? h(Fragment, null, h('div', { className: 'bt-open-new' }, h(NewDivider), h('div', { className: 'bt-time-sep', role: 'separator' }, unreadOpening)), body)
+    ? h(Fragment, null, h(NewDivider, { label: unreadOpening }), body)
     : (body ?? h(CellEmpty))
 
   function triggerBody() {
@@ -1850,14 +1850,16 @@ export function newDividerIn(scroller) {
   return first
 }
 
-export function NewDivider() {
+export function NewDivider({ label = '' } = {}) {
   const ref = useRef(null)
   useLayoutEffect(() => {
     const node = ref.current
     newDividers.add(node)
     return () => { newDividers.delete(node) }
   }, [])
-  return h('div', { ref, className: 'bt-new-sep', role: 'separator', 'aria-label': t('New messages') }, h('span', null, t('New')))
+  const unread = t('New messages')
+  return h('div', { ref, className: 'bt-new-sep', role: 'separator', 'aria-label': label ? `${unread} · ${label}` : unread },
+    h('span', null, t('New')), label ? h('span', { className: 'bt-new-time' }, label) : null)
 }
 
 export function TurnProcessCell({ node, sessionId, turnProcess, useRoster, useUi, useTurnClock, actions }) {
@@ -1959,10 +1961,8 @@ export function TurnTailCell({ turn: location, sessionId, useTurnClock, useUi, a
     const start = nextTurnStart(state[sessionId] ?? {}, turn)
     return start !== undefined && start > visit.seen && start <= visit.entered
   })
-  if (!label && !fresh) return null
-  return h(Fragment, null,
-    label ? h('div', { className: 'bt-time-sep', role: 'separator' }, label) : null,
-    fresh ? h(NewDivider) : null)
+  if (fresh) return h(NewDivider, { label })
+  return label ? h('div', { className: 'bt-time-sep', role: 'separator' }, label) : null
 }
 
 export function Shimmer({ children }) {

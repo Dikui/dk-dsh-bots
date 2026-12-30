@@ -1905,7 +1905,7 @@ body[data-bt-layout=flat] .bt-think{max-width:calc(var(--bt-flat-w) * 100%)}
 /* Keep message tools outside paint containment; keep newest tail rows laid out at true height. */
 .bt-bubble,.bt-ububble{content-visibility:auto;contain-intrinsic-size:auto 160px}
 [data-bt-flow]>:nth-last-child(-n+12):not(.bt-earlier) :is(.bt-bubble,.bt-ububble){content-visibility:visible}
-.bt-time-sep{display:flex;justify-content:center;align-items:center;height:28px;margin:14px 0 8px;font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
+.bt-time-sep{display:flex;justify-content:center;align-items:center;min-height:20px;margin:6px 0;font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
 .bt-activity{display:flex;align-items:center;gap:10px;margin:8px 0 4px 2px;font-size:14px;color:var(--bt-ink-2)}
 .bt-group-replies{display:contents}
 [data-bt-running]{display:block!important;width:100%;min-height:0!important;margin:0!important;padding:0!important}
@@ -2087,11 +2087,9 @@ body[data-bt-layout=flat] .bt-think{max-width:calc(var(--bt-flat-w) * 100%)}
 .bt-reading-menu>button[data-depth="2"]{padding-left:32px}
 .bt-reading-menu>button[aria-current=true]{color:var(--bt-accent);font-weight:500}
 @media (prefers-reduced-motion:reduce){.bt-reading{animation:none}}
-.bt-new-sep{display:flex;align-items:center;gap:8px;margin:14px 0 8px;padding:2px 0;font-size:11px;line-height:14px;font-weight:500;letter-spacing:.02em;text-transform:uppercase;color:var(--bt-accent);font-family:var(--bt-font)}
+.bt-new-sep{display:flex;align-items:center;gap:8px;margin:6px 0;padding:2px 0;font-size:11px;line-height:16px;font-weight:500;letter-spacing:.02em;text-transform:uppercase;color:var(--bt-accent);font-family:var(--bt-font)}
 .bt-new-sep::before,.bt-new-sep::after{content:"";flex:1;height:1px;background:color-mix(in srgb,var(--bt-accent) 20%,transparent)}
-.bt-open-new{display:flex;flex-direction:column}
-.bt-open-new .bt-new-sep{margin:18px 0 0}
-.bt-open-new .bt-time-sep{height:16px;margin:32px 0 2px}
+.bt-new-time{font-size:12px;font-weight:400;letter-spacing:normal;text-transform:none;color:var(--bt-ink-2)}
 .bt-earlier{display:flex;flex-direction:column;gap:6px}
 .bt-earlier-top{display:flex;justify-content:center;align-items:center;min-height:34px;margin-bottom:8px;flex:none}
 .bt-earlier-top:empty{display:none}

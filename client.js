@@ -32881,7 +32881,7 @@ body[data-bt-layout=flat] .bt-think{max-width:calc(var(--bt-flat-w) * 100%)}
 /* Keep message tools outside paint containment; keep newest tail rows laid out at true height. */
 .bt-bubble,.bt-ububble{content-visibility:auto;contain-intrinsic-size:auto 160px}
 [data-bt-flow]>:nth-last-child(-n+12):not(.bt-earlier) :is(.bt-bubble,.bt-ububble){content-visibility:visible}
-.bt-time-sep{display:flex;justify-content:center;align-items:center;height:28px;margin:14px 0 8px;font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
+.bt-time-sep{display:flex;justify-content:center;align-items:center;min-height:20px;margin:6px 0;font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
 .bt-activity{display:flex;align-items:center;gap:10px;margin:8px 0 4px 2px;font-size:14px;color:var(--bt-ink-2)}
 .bt-group-replies{display:contents}
 [data-bt-running]{display:block!important;width:100%;min-height:0!important;margin:0!important;padding:0!important}
@@ -33063,11 +33063,9 @@ body[data-bt-layout=flat] .bt-think{max-width:calc(var(--bt-flat-w) * 100%)}
 .bt-reading-menu>button[data-depth="2"]{padding-left:32px}
 .bt-reading-menu>button[aria-current=true]{color:var(--bt-accent);font-weight:500}
 @media (prefers-reduced-motion:reduce){.bt-reading{animation:none}}
-.bt-new-sep{display:flex;align-items:center;gap:8px;margin:14px 0 8px;padding:2px 0;font-size:11px;line-height:14px;font-weight:500;letter-spacing:.02em;text-transform:uppercase;color:var(--bt-accent);font-family:var(--bt-font)}
+.bt-new-sep{display:flex;align-items:center;gap:8px;margin:6px 0;padding:2px 0;font-size:11px;line-height:16px;font-weight:500;letter-spacing:.02em;text-transform:uppercase;color:var(--bt-accent);font-family:var(--bt-font)}
 .bt-new-sep::before,.bt-new-sep::after{content:"";flex:1;height:1px;background:color-mix(in srgb,var(--bt-accent) 20%,transparent)}
-.bt-open-new{display:flex;flex-direction:column}
-.bt-open-new .bt-new-sep{margin:18px 0 0}
-.bt-open-new .bt-time-sep{height:16px;margin:32px 0 2px}
+.bt-new-time{font-size:12px;font-weight:400;letter-spacing:normal;text-transform:none;color:var(--bt-ink-2)}
 .bt-earlier{display:flex;flex-direction:column;gap:6px}
 .bt-earlier-top{display:flex;justify-content:center;align-items:center;min-height:34px;margin-bottom:8px;flex:none}
 .bt-earlier-top:empty{display:none}
@@ -37232,7 +37230,7 @@ var SHELL_SIDEBAR = `:has(>[class*="_sidebarCol"],>.dshDesktopSidebarSurface ${D
 var SHELL_CENTER = ':is([class*="_centerCol"],.dshDesktopConversationSurface)';
 var COLLAPSED_SHELL = `${SHELL_FRAME}[data-sidebar-collapsed][data-rightbar-collapsed]`;
 var COLLAPSED_BOT_SHELL = `${COLLAPSED_SHELL}:has(>${SHELL_CENTER} .bt-head)`;
-var ATTACHMENT_RAIL = '[data-slot="conversation.input.attachments"] > [class*="_rail"]';
+var ATTACHMENT_RAIL = '[data-slot="conversation.input.attachments"] > [class*="_rail"]:not([data-bt-paste])';
 var DSH_SHELL_CSS = `
 :root{--bt-left-inset:0px;--bt-chrome-top:var(--dsh-frame-chrome-top,0px);--bt-top-clearance:var(--dsh-frame-top-clearance,var(--dsh-windows-titlebar-height,0px));--bt-overlay-top:var(--dsh-frame-overlay-top,32px);--bt-titlebar-h:var(--dsh-windows-titlebar-height,0px);--bt-reply-font-default:var(--dsh-font-family-text-default,sans-serif)}
 html body{--bt-content-fs:var(--dsh-content-font-size,14px);--bt-reply-font:var(--dsh-font-family-text);--bt-mono:var(--dsh-font-family-code,var(--dsh-font-mono,ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace))}
@@ -37314,6 +37312,8 @@ var DSH_CONVERSATION_CSS = `
 [data-step-process]:has(.bt-secret)>[data-step-process-body]{display:block!important;content-visibility:visible!important;max-height:none!important;overflow:visible!important;mask-image:none!important;scrollbar-gutter:auto!important}
 :is([data-step-process],[data-turn-process-hidden])[hidden]{content-visibility:visible!important}
 [class*="_flowItem"]:has(> [data-slot="conversation.chat.node"]:empty, > [data-slot="conversation.chat.node"][data-bt-emptied]){display:none!important}
+/* A suppressed process header should not leave its 16px offset on the next event. */
+[data-chat-flow-kind="turn-process"]:has(>[data-bt-emptied])+:is([data-chat-flow-kind="system-prompt"],[data-chat-flow-kind="turn-trigger"]){margin-top:4px!important}
 [data-step-process]:has(> [data-step-process-body] [data-slot="conversation.chat.node"][data-bt-emptied]):not(:has(> [data-step-process-body] [data-slot="conversation.chat.node"]:not([data-bt-emptied]))){display:none!important}
 [class*="_header"]:has(.bt-head){border-bottom-color:transparent!important;box-shadow:none!important}
 header[class*="_header"]:has(.bt-head){position:absolute!important;top:0;left:0;right:0;z-index:8;display:flex!important;padding:10px 0 0!important;background:transparent!important;pointer-events:none;justify-content:center}
@@ -37334,6 +37334,9 @@ html[data-platform=darwin] [data-bt-center][data-bt-sliding] header[class*="_hea
 @property --dsh-chat-user-width{syntax:"*";inherits:false}
 [data-turn-tail]>:not([data-slot="conversation.chat.turnTail"]):not(:has([data-slot="conversation.chat.assistant-actions"]:not(:empty))),[data-turn-tail]>[data-clock="end"]:has([data-slot="conversation.chat.assistant-actions"]:not(:empty))>:not([data-slot="conversation.chat.assistant-actions"]){display:none!important}
 [class*="_flowItem"][data-chat-flow-kind="turn-tail"]:not(:has([data-slot="conversation.chat.turnTail"]:not(:empty))):not(:has([data-slot="conversation.chat.assistant-actions"]:not(:empty))){display:none!important}
+/* List slots retain empty item wrappers even when every contribution returns null. */
+[data-turn-tail]>[data-clock="end"]:has([data-slot="conversation.chat.assistant-actions"]>[data-slot-item]):not(:has([data-slot="conversation.chat.assistant-actions"]>:not([data-slot-item]:empty))){display:none!important}
+[data-turn-tail]:has(.bt-new-sep,.bt-time-sep){row-gap:4px}
 [data-slot="conversation.chat.assistant-actions"]{display:inline-flex;align-items:center;gap:2px;margin-top:2px;opacity:0;visibility:hidden;transition:opacity .12s ease,visibility .12s}
 [data-turn-tail]:hover [data-slot="conversation.chat.assistant-actions"],[data-turn-tail]:focus-within [data-slot="conversation.chat.assistant-actions"],[data-chat-group-key]:hover [data-slot="conversation.chat.assistant-actions"],[data-chat-group-key]:focus-within [data-slot="conversation.chat.assistant-actions"],[data-turn-tail]>[data-clock="end"][data-action-ongoing] [data-slot="conversation.chat.assistant-actions"],[data-slot="conversation.chat.assistant-actions"][data-action-ongoing],[data-slot="conversation.chat.assistant-actions"]:has([data-action-ongoing]){opacity:1;visibility:visible}
 @media (hover:none){[data-slot="conversation.chat.assistant-actions"]{opacity:1;visibility:visible}}
@@ -60006,8 +60009,8 @@ function ChatRows({ items, sessionId, roster, actions, useUi = NOOP_UI, clock: c
     const showNew = clock5 && !newShown && unseenSince(visit, row.time);
     if (showNew) newShown = true;
     const out = [];
-    if (showNew) out.push((0, import_react45.createElement)(NewDivider, { key: `${key}:new` }));
-    if (pause) out.push((0, import_react45.createElement)("div", { key: `${key}:clock`, className: "bt-time-sep", role: "separator" }, clockLabel(row.time)));
+    if (showNew) out.push((0, import_react45.createElement)(NewDivider, { key: `${key}:new`, label: pause ? clockLabel(row.time) : "" }));
+    else if (pause) out.push((0, import_react45.createElement)("div", { key: `${key}:clock`, className: "bt-time-sep", role: "separator" }, clockLabel(row.time)));
     out.push(shown);
     return out;
   });
@@ -60048,7 +60051,7 @@ function TriggerCell({ node, sessionId, openFile, useRoster, useSessions, useTur
     [sessionId]
   );
   const body = triggerBody();
-  return unreadOpening ? (0, import_react45.createElement)(import_react45.Fragment, null, (0, import_react45.createElement)("div", { className: "bt-open-new" }, (0, import_react45.createElement)(NewDivider), (0, import_react45.createElement)("div", { className: "bt-time-sep", role: "separator" }, unreadOpening)), body) : body ?? (0, import_react45.createElement)(CellEmpty);
+  return unreadOpening ? (0, import_react45.createElement)(import_react45.Fragment, null, (0, import_react45.createElement)(NewDivider, { label: unreadOpening }), body) : body ?? (0, import_react45.createElement)(CellEmpty);
   function triggerBody() {
     if (source.kind === "bot") {
       if (source.handoff === true) return (0, import_react45.createElement)(EarlierParts, { sessionId, roster, actions, openFile, useUi, renderUserAttachments: renderEarlierAttachments });
@@ -60143,7 +60146,7 @@ function newDividerIn(scroller) {
   }
   return first;
 }
-function NewDivider() {
+function NewDivider({ label = "" } = {}) {
   const ref = (0, import_react45.useRef)(null);
   (0, import_react45.useLayoutEffect)(() => {
     const node = ref.current;
@@ -60152,7 +60155,13 @@ function NewDivider() {
       newDividers.delete(node);
     };
   }, []);
-  return (0, import_react45.createElement)("div", { ref, className: "bt-new-sep", role: "separator", "aria-label": t("New messages") }, (0, import_react45.createElement)("span", null, t("New")));
+  const unread = t("New messages");
+  return (0, import_react45.createElement)(
+    "div",
+    { ref, className: "bt-new-sep", role: "separator", "aria-label": label ? `${unread} · ${label}` : unread },
+    (0, import_react45.createElement)("span", null, t("New")),
+    label ? (0, import_react45.createElement)("span", { className: "bt-new-time" }, label) : null
+  );
 }
 function TurnProcessCell({ node, sessionId, turnProcess, useRoster, useUi, useTurnClock, actions }) {
   const open = turnProcess === void 0 || !turnProcess.foldable || turnProcess.open;
@@ -60236,13 +60245,8 @@ function TurnTailCell({ turn: location2, sessionId, useTurnClock, useUi, actions
     const start = nextTurnStart(state[sessionId] ?? {}, turn);
     return start !== void 0 && start > visit.seen && start <= visit.entered;
   });
-  if (!label && !fresh) return null;
-  return (0, import_react45.createElement)(
-    import_react45.Fragment,
-    null,
-    label ? (0, import_react45.createElement)("div", { className: "bt-time-sep", role: "separator" }, label) : null,
-    fresh ? (0, import_react45.createElement)(NewDivider) : null
-  );
+  if (fresh) return (0, import_react45.createElement)(NewDivider, { label });
+  return label ? (0, import_react45.createElement)("div", { className: "bt-time-sep", role: "separator" }, label) : null;
 }
 function Shimmer({ children }) {
   return (0, import_react45.createElement)("span", { className: "bt-shimmer" }, children);
@@ -94013,27 +94017,39 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     return () => clearTimeout(timer3);
   }, [blocks2]);
   (0, import_react108.useEffect)(() => {
-    const names = /* @__PURE__ */ new Set();
+    const names = /* @__PURE__ */ new Map();
     for (const block of blocks2) {
-      if (block.attachmentId !== null && block.name) names.add(block.name);
+      if (block.attachmentId !== null && block.name) names.set(block.attachmentId, block.name);
     }
     if (names.size === 0) return void 0;
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;
+    const marked2 = /* @__PURE__ */ new Set();
+    const clear = () => {
+      for (const node of marked2) node.removeAttribute("data-bt-paste");
+      marked2.clear();
+    };
     const mark = (records) => {
       if (Array.isArray(records) && isEditableOnly(records)) return;
-      const scope = card.querySelector('[data-slot="conversation.input.attachments"]') ?? card;
-      for (const node of scope.querySelectorAll("[title]")) {
-        if (names.has(node.getAttribute("title")) && !node.hasAttribute("data-bt-paste")) {
-          node.setAttribute("data-bt-paste", "");
-        }
+      clear();
+      const group = card.querySelector('[data-slot="conversation.input.attachments"] [role="group"]');
+      if (!group || !ids.length || group.children.length !== ids.length) return;
+      for (const [i, item] of Array.from(group.children).entries()) {
+        const name = names.get(ids[i]);
+        if (name && item.querySelector("[title]")?.getAttribute("title") === name) marked2.add(item);
       }
+      const rail = group.closest('[data-slot="conversation.input.attachments"] > *');
+      if (rail && marked2.size === ids.length) marked2.add(rail);
+      for (const node of marked2) node.setAttribute("data-bt-paste", "");
     };
     mark();
     const observer2 = new MutationObserver(mark);
     observer2.observe(card, { childList: true, subtree: true });
-    return () => observer2.disconnect();
-  }, [blocks2, idsKey]);
+    return () => {
+      observer2.disconnect();
+      clear();
+    };
+  }, [blocks2, idsKey, sessionId]);
   (0, import_react108.useEffect)(() => {
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;

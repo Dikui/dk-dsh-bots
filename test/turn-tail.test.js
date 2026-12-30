@@ -103,6 +103,23 @@ test('the turn tail entry notes when the turn ended and shows the pause before t
   assert.equal(find(out, node => node.props?.className === 'bt-time-sep').length, 1)
 })
 
+test('an unread turn after a pause has one separator announcing both the time and unread status', () => {
+  const first = 3_602_000
+  const props = {
+    turn: finished, sessionId: 'b',
+    useTurnClock: select => select({ b: { 4: { first } } }),
+    actions: { noteTurnTime() {} },
+  }
+  const clock = TurnTailCell({ ...props, useUi: () => undefined })
+  const label = find(clock, node => node.props?.role === 'separator')[0].children[0]
+  const unread = TurnTailCell({ ...props, useUi: () => ({ seen: 3_000, entered: first }) })
+  const rows = find(expand(unread, ['NewDivider']), node => node.props?.role === 'separator')
+  assert.equal(rows.length, 1)
+  assert.ok(rows[0].props['aria-label'].includes('New messages'))
+  assert.ok(rows[0].props['aria-label'].includes(label))
+  assert.ok(find(rows[0], node => node.children.includes(label)).length)
+})
+
 // #206: the user reads a Bot's reply in its own chat, so it folds only where rendering
 // all of it would slow the chat down.
 test('a Bot reply in its own chat stays whole up to 20,000 characters', () => {

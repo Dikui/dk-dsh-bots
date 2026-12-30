@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
+import { DSH_CONVERSATION_CSS } from '../src/client/styles-dsh.js'
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, '..', 'deepseek-harness'), 'package.json'))('jsdom')
@@ -106,6 +107,34 @@ function loadAdapterEnv(html = '<!doctype html><body></body>') {
 }
 
 const flushMicrotasks = () => new Promise(resolve => setTimeout(resolve, 0))
+
+test('a hidden process heading leaves only the normal event gap, not a heading gap', () => {
+  const { window } = new JSDOM(`<!doctype html><style>
+    [data-chat-flow-kind="turn-process"] + * {margin-top:16px}
+    ${DSH_CONVERSATION_CSS}</style>
+    <div data-chat-flow-kind="turn-process"><div data-bt-emptied></div></div>
+    <div data-chat-flow-kind="turn-trigger">Message from Chief</div>`)
+  const event = window.document.body.lastElementChild
+  assert.equal(window.getComputedStyle(event).marginTop, '4px')
+  event.dataset.chatFlowKind = 'system-prompt'
+  assert.equal(window.getComputedStyle(event).marginTop, '4px')
+  event.previousElementSibling.firstElementChild.removeAttribute('data-bt-emptied')
+  assert.equal(window.getComputedStyle(event).marginTop, '16px')
+  window.close()
+})
+
+test('empty action entries reserve no row after a divider, but a contributed button still has a row', () => {
+  const { window } = new JSDOM(`<!doctype html><style>${DSH_CONVERSATION_CSS}</style>
+    <div data-turn-tail="1">
+      <div data-slot="conversation.chat.turnTail"><div data-slot-item><div class="bt-new-sep">New</div></div></div>
+      <div data-clock="end"><div data-slot="conversation.chat.assistant-actions"><div data-slot-item></div><div data-slot-item></div></div></div>
+    </div>`)
+  const actions = window.document.querySelector('[data-clock]')
+  assert.equal(window.getComputedStyle(actions).display, 'none')
+  actions.querySelector('[data-slot-item]').append(window.document.createElement('button'))
+  assert.notEqual(window.getComputedStyle(actions).display, 'none')
+  window.close()
+})
 
 test('synchronous bridge stamps newly mounted DSH ancestors in useLayoutEffect before MutationObserver fires (CellEmpty & GroupMessage)', async () => {
   const env = loadAdapterEnv()

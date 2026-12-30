@@ -131,27 +131,38 @@ export function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }
     return () => clearTimeout(timer)
   }, [blocks])
   useEffect(() => {
-    const names = new Set()
+    const names = new Map()
     for (const block of blocks) {
-      if (block.attachmentId !== null && block.name) names.add(block.name)
+      if (block.attachmentId !== null && block.name) names.set(block.attachmentId, block.name)
     }
     if (names.size === 0) return undefined
     const card = anchor.current?.closest('[data-composer-card]')
     if (card === null || card === undefined) return undefined
+    // DSH sizes the tile, not its titled file card. Collapse the padded rail
+    // only when every tile belongs to a paste. A user file can share its name.
+    const marked = new Set()
+    const clear = () => {
+      for (const node of marked) node.removeAttribute('data-bt-paste')
+      marked.clear()
+    }
     const mark = (records) => {
       if (Array.isArray(records) && isEditableOnly(records)) return
-      const scope = card.querySelector('[data-slot="conversation.input.attachments"]') ?? card
-      for (const node of scope.querySelectorAll('[title]')) {
-        if (names.has(node.getAttribute('title')) && !node.hasAttribute('data-bt-paste')) {
-          node.setAttribute('data-bt-paste', '')
-        }
+      clear()
+      const group = card.querySelector('[data-slot="conversation.input.attachments"] [role="group"]')
+      if (!group || !ids.length || group.children.length !== ids.length) return
+      for (const [i, item] of Array.from(group.children).entries()) {
+        const name = names.get(ids[i])
+        if (name && item.querySelector('[title]')?.getAttribute('title') === name) marked.add(item)
       }
+      const rail = group.closest('[data-slot="conversation.input.attachments"] > *')
+      if (rail && marked.size === ids.length) marked.add(rail)
+      for (const node of marked) node.setAttribute('data-bt-paste', '')
     }
     mark()
     const observer = new MutationObserver(mark)
     observer.observe(card, { childList: true, subtree: true })
-    return () => observer.disconnect()
-  }, [blocks, idsKey])
+    return () => { observer.disconnect(); clear() }
+  }, [blocks, idsKey, sessionId])
   useEffect(() => {
     const card = anchor.current?.closest('[data-composer-card]')
     if (card === null || card === undefined) return undefined

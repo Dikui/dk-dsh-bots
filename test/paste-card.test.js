@@ -231,7 +231,11 @@ function composerRail(names) {
       item.append(file)
       group.append(item)
     }
-    slot.append(group)
+    // DSH gives each item a fixed height and the outer rail its own padding.
+    const rail = document.createElement('div')
+    rail.className = 'composer_rail'
+    rail.append(group)
+    slot.append(rail)
     card.append(slot)
   }
   document.body.append(card)
@@ -282,6 +286,40 @@ function guardMount() {
     },
   }
 }
+
+test('folded pastes leave no empty rail or tile, including beside a same-name file', () => {
+  const name = pastedName('x'.repeat(5420))
+  const guard = guardMount()
+  const style = document.createElement('style')
+  style.textContent = module.exports.DSH_PASTE_CSS
+  document.head.append(style)
+  const display = node => dom.window.getComputedStyle(node).display
+  const paint = ids => {
+    const anchor = composerRail(ids.map(() => name))
+    const tree = guard.render({
+      sessionId: 'bot-1', actions: {},
+      useUi: select => select({ paste: { 'bot-1': [{ id: 'p', text: 'x'.repeat(5420), name, attachmentId: 'paste' }] } }),
+      useInput: select => select({ attachmentIds: ids, draft: '' }),
+    })
+    walk(tree).find(node => node.props?.className === 'bt-paste-guard').props.ref.current = anchor
+    guard.flush()
+    return document.querySelector('.composer_rail')
+  }
+  try {
+    assert.equal(display(paint(['paste'])), 'none', 'no native row for a paste alone')
+    const mixed = paint(['file', 'paste'])
+    const [file, paste] = mixed.querySelector('[role=group]').children
+    assert.notEqual(display(mixed), 'none')
+    assert.notEqual(display(file), 'none')
+    assert.notEqual(display(file.firstElementChild), 'none')
+    assert.equal(display(paste), 'none', 'the fixed-height tile must collapse too')
+    guard.stop()
+    assert.notEqual(display(paste), 'none', 'unmount restores the native rail')
+  } finally {
+    guard.stop()
+    style.remove()
+  }
+})
 
 function dismissPaste(ui, actions, recorder) {
   const tree = expand(PasteGuard({
