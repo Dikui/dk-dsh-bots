@@ -755,6 +755,9 @@ export function install(rt) {
     defaultModel: rt.cachedDefault() ?? null,
     profileDefaultModel: rt.defaultRef() ?? null,
     permissions: rt.permissionCatalog?.() ?? null,
+    chiefPermissions: rt.state?.mainBotIds?.[0]
+      ? (rt.permissionCatalog?.(rt.state.mainBotIds[0]) ?? null)
+      : (rt.permissionCatalog?.() ?? null),
     modelsKey: modelsKey(),
     prefs: state.prefs,
     imageLimits: (() => {

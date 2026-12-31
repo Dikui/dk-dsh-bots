@@ -9,7 +9,7 @@ import { BOT_AGENT_PRESET, ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOT
 import { currentColor, isColor, normalize, unquote } from './text.js'
 import { comparePinOrder, reorderIdList } from '../shared/conversation-order.js'
 import { nameProblem } from '../shared/mentions.js'
-import { bumpBotSessionEpochs, defaultNewBotDshAccess, hasMcpServerShorthand, normalizeDshAccess, readBotToolDefs, validateDshAccessInput } from './bot-access-policy.js'
+import { CHIEF_PROVISION_BYPASS, bumpBotSessionEpochs, defaultNewBotDshAccess, hasMcpServerShorthand, normalizeDshAccess, readBotToolDefs, validateDshAccessInput } from './bot-access-policy.js'
 import { liveGrantIdentity, parseGrantId, prepareGrantUpdate } from './grant-records.js'
 import { expandCapabilityNames, mergeCapabilityLibrary } from './capabilities.js'
 import { SKIP_PROPOSAL_RECONCILE, reconcileBotProposals } from './grant-approvals.js'
@@ -408,12 +408,17 @@ export function install(rt) {
   // `pickModel` leaves the model to the user: the chat opens on a model card, and the
   // greeting waits until a model is chosen. So does a Bot made when no model it can
   // run on is served.
-  async function createBot(options) {
-    const cleanName = String(options.name ?? '').trim().slice(0, 40)
-    const problem = nameProblem(cleanName)
+  async function createBotInternal(options, { allowMainBootstrap = false } = {}) {
+    const rawName = String(options.name ?? '').trim().slice(0, 40)
+    const problem = nameProblem(rawName)
     if (problem !== undefined) throw new Error(problem)
+    const cleanName = allowMainBootstrap && botNameTaken(rawName) ? freshName(rawName) : rawName
     if (botNameTaken(cleanName)) throw new Error(`A Bot named ${cleanName} already exists`)
-    return holdName('bot', cleanName, () => buildBot(cleanName, options))
+    return holdName('bot', cleanName, () => buildBot(cleanName, options, { allowMainBootstrap }))
+  }
+
+  async function createBot(options) {
+    return createBotInternal(options)
   }
 
   function cleanCapabilitySelections(capabilities) {
@@ -440,12 +445,15 @@ export function install(rt) {
     return cleanCaps
   }
 
-  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main, isMain, externalAccess, avatar, model, effort, workDir, extraDirs, copyOf, pickModel = false, section, sectionId, fallbackModels, permission, capabilities, dshAccess }) {
+  async function buildBot(cleanName, options = {}, { allowMainBootstrap = false } = {}) {
+    let { role = '', instructions = '', color, brief = '', createdBy, main, isMain, externalAccess, avatar, model, effort, workDir, extraDirs, copyOf, pickModel = false, section, sectionId, fallbackModels, permission, capabilities, dshAccess } = options
+    const chiefProvision = options[CHIEF_PROVISION_BYPASS] === true && typeof createdBy === 'string' && rt.isMain(createdBy) && !(main ?? isMain ?? false)
     if (main !== undefined && typeof main !== 'boolean') throw new Error('main must be a boolean')
     if (isMain !== undefined && typeof isMain !== 'boolean') throw new Error('isMain must be a boolean')
     if (main !== undefined && isMain !== undefined && main !== isMain) throw new Error('main and isMain must match when both are provided')
     if (externalAccess !== undefined && typeof externalAccess !== 'boolean') throw new Error('externalAccess must be a boolean')
     const asMain = main ?? isMain ?? false
+    if (asMain && !allowMainBootstrap) throw new Error('Only the built-in Chief can be a Main Bot')
     const asExternal = externalAccess === true
     if (asMain && asExternal) throw new Error('A Main Bot cannot enable externalAccess')
     const dshToolDefs = dshAccess !== undefined && dshAccess !== null && hasMcpServerShorthand(dshAccess)
@@ -463,7 +471,7 @@ export function install(rt) {
       if (rt.cleanBotPermission === undefined) throw new Error('Permissions are not available in this DeepSeek Harness')
       validatedPermission = rt.cleanBotPermission(permission) ?? undefined
     } else if (permission === undefined) {
-      if (copyOf !== undefined) {
+      if (copyOf !== undefined && !rt.isMain(copyOf)) {
         const sourcePerm = rt.botOf(copyOf)?.permission
         if (typeof sourcePerm === 'string' && sourcePerm !== '' && sourcePerm !== 'danger-full-access' && rt.cleanBotPermission !== undefined) {
           try { validatedPermission = rt.cleanBotPermission(sourcePerm) ?? undefined } catch { validatedPermission = undefined }
@@ -567,7 +575,7 @@ export function install(rt) {
           await rt.applyPermission(bot, id)
         }
         await scopeTools()
-        if (initialCapabilities.length > 0 && createdBy === undefined && typeof rt.autoApproveInitialCapabilities === 'function') {
+        if (initialCapabilities.length > 0 && (createdBy === undefined || chiefProvision) && typeof rt.autoApproveInitialCapabilities === 'function') {
           await rt.autoApproveInitialCapabilities(bot)
         }
         if (initialCapabilities.length > 0 && rt.ensureCapabilities !== undefined) {
@@ -729,6 +737,7 @@ export function install(rt) {
       workDir,
       extraDirs,
       sectionId: bot.sectionId,
+      main: false,
       externalAccess: false,
       copyOf: bot.id,
     })
@@ -745,7 +754,12 @@ export function install(rt) {
       if (typeof patch.externalAccess !== 'boolean') throw new Error('externalAccess must be a boolean')
       if (patch.externalAccess === true && rt.isMain(id)) throw new Error('A Main Bot cannot enable externalAccess')
     }
-    if (patch.dshAccess !== undefined && actorId !== undefined) {
+    const chiefProvisionDsh = patch[CHIEF_PROVISION_BYPASS] === true
+      && typeof actorId === 'string'
+      && rt.isMain(actorId)
+      && !rt.isMain(id)
+      && !(typeof fromSessionId === 'string' && (rt.externalOwners?.has?.(fromSessionId) === true || rt.externalPastOwners?.has?.(fromSessionId) === true))
+    if (patch.dshAccess !== undefined && actorId !== undefined && !chiefProvisionDsh) {
       throw new Error('Only the user can change DSH tool and plugin access settings')
     }
     if (patch.dshAccess !== undefined && patch.dshAccess !== null && (typeof patch.dshAccess !== 'object' || Array.isArray(patch.dshAccess))) {
@@ -1098,6 +1112,9 @@ export function install(rt) {
             rt.chatOf?.(id),
             ...Object.values(state.rooms ?? {}).map(room => room?.sessions?.[id]),
             ...(rt.liveExternalSessionIds?.(id) ?? []),
+            ...(rt.taskOwners && typeof rt.taskOwners.entries === 'function'
+              ? [...rt.taskOwners.entries()].filter(([, owner]) => owner?.botId === id).map(([sid]) => sid)
+              : []),
           ].filter(Boolean))]
           await Promise.all(liveIds.map(async (sessionId) => {
             const liveAgent = await rt.resolveLiveAgent(sessionId).catch(() => undefined)
@@ -1508,7 +1525,7 @@ export function install(rt) {
   // member when it has one.
   const defaultAdmin = (members, createdBy) => (members.includes(createdBy) ? createdBy : members.find(rt.isMain) ?? null)
 
-  async function createRoom({ members: memberIds = [], name: roomName, avatar, notice, mode, admin, createdBy, section, sectionId } = {}) {
+  async function createRoom({ members: memberIds = [], name: roomName, avatar, notice, mode, admin, createdBy, section, sectionId, workDir: rawWorkDir, extraDirs: rawExtraDirs } = {}) {
     const members = [...new Set(memberIds)].filter(id => liveBot(id))
     checkMembers(members)
     const custom = cleanRoomName(roomName ?? '')
@@ -1517,14 +1534,16 @@ export function install(rt) {
     if (mode !== undefined && !ROOM_MODES.includes(mode)) throw new Error(`Reply mode must be one of ${ROOM_MODES.join(', ')}`)
     if (section !== undefined || sectionId !== undefined) resolveSectionInput({ section, sectionId }, { allowCreate: false })
     const photo = cleanRoomAvatar(avatar)
-    return holdName('room', custom, () => buildRoom({ members, custom, avatar: photo, notice, mode, adminId, createdBy, section, sectionId }))
+    const workDir = rawWorkDir === undefined || rawWorkDir === null ? undefined : await rt.cleanWorkDir(rawWorkDir)
+    const extraDirs = rawExtraDirs === undefined ? [] : await rt.cleanExtraDirs(rawExtraDirs)
+    return holdName('room', custom, () => buildRoom({ members, custom, avatar: photo, notice, mode, adminId, createdBy, section, sectionId, workDir, extraDirs }))
   }
 
-  async function buildRoom({ members, custom, avatar, notice, mode, adminId, createdBy, section, sectionId }) {
+  async function buildRoom({ members, custom, avatar, notice, mode, adminId, createdBy, section, sectionId, workDir, extraDirs }) {
     const title = custom || autoRoomName(members)
     // The group's own Session only relays; like a member's it moves to a fresh part
     // in the group's folder once the group has one (parts.js).
-    const id = await createSession(title)
+    const id = await createSession(title, { dir: workDir })
     try {
       // A member deleted while the Session was made stays out, and the group is checked
       // again as it is written.
@@ -1539,6 +1558,8 @@ export function install(rt) {
         ...(custom ? { named: true } : {}),
         ...(avatar ? { avatar } : {}),
         ...(resolvedSecId ? { sectionId: resolvedSecId } : {}),
+        ...(workDir ? { workDir } : {}),
+        ...(Array.isArray(extraDirs) && extraDirs.length > 0 ? { extraDirs } : {}),
         members: live,
         admin: lead,
         mode: mode ?? 'admin',
@@ -2057,87 +2078,17 @@ export function install(rt) {
     return removed
   }
 
-  // The first Main Bot is the sidebar tile. `replace` gives a Main Bot's place to
-  // another Bot in one step, so the team never has none; `primary` moves a Bot to the
-  // front and keeps the others.
-  async function setMain(id, main, { primary = false, replace } = {}) {
-    return withBotLock(id, async () => {
-      const bot = liveBot(id)
-      if (bot === undefined) throw new Error('Unknown Bot')
-      const others = state.mainBotIds.filter(other => other !== id)
-      let next
-      if (!main) {
-        if (!rt.isMain(id)) return
-        if (others.length === 0) throw new Error('The team needs at least one Main Bot')
-        next = others
-      } else if (replace !== undefined && replace !== id) {
-        const at = others.indexOf(replace)
-        if (at === -1) throw new Error('Only a Main Bot can be replaced')
-        next = others.with(at, id)
-      } else if (primary) {
-        next = [id, ...others]
-      } else {
-        next = rt.isMain(id) ? state.mainBotIds : [...others, id]
-      }
-      const prevMainBotIds = [...state.mainBotIds]
-      const prevHidden = Object.hasOwn(bot, 'hidden') ? { present: true, value: bot.hidden } : { present: false }
-      const prevExternalAccess = Object.hasOwn(bot, 'externalAccess') ? { present: true, value: bot.externalAccess } : { present: false }
-      const prevSectionId = Object.hasOwn(bot, 'sectionId') ? { present: true, value: bot.sectionId } : { present: false }
-      const prevPinOrder = Object.hasOwn(bot, 'pinOrder') ? { present: true, value: bot.pinOrder } : { present: false }
-      const demotedKickoffs = []
-      // The sidebar shows every Main Bot, so a hidden Bot would vanish again once demoted.
-      if (main) {
-        delete bot.hidden
-        // Close external participation gate FIRST inside the Bot lock before enumerating trees.
-        bot.externalAccess = false
-      }
-      // A held setup greeting says "you are the Main Bot"; it must not go out after demotion.
-      for (const other of state.mainBotIds.filter(other => !next.includes(other))) {
-        const otherBot = rt.botOf(other)
-        if (otherBot?.kickoff?.main) {
-          demotedKickoffs.push([otherBot, otherBot.kickoff])
-          delete otherBot.kickoff
-        }
-      }
-      state.mainBotIds = next
-      if (next[0] && state.bots[next[0]]) {
-        delete state.bots[next[0]].sectionId
-        delete state.bots[next[0]].pinOrder
-      }
-      try {
-        await rt.save()
-      } catch (error) {
-        if (JSON.stringify(state.mainBotIds) === JSON.stringify(next)) state.mainBotIds = prevMainBotIds
-        if (liveBot(id) === bot) {
-          if (main && bot.externalAccess === false) {
-            if (prevExternalAccess.present) bot.externalAccess = prevExternalAccess.value
-            else delete bot.externalAccess
-          }
-          if (main && !Object.hasOwn(bot, 'hidden') && prevHidden.present) bot.hidden = prevHidden.value
-          if (next[0] === id) {
-            if (!Object.hasOwn(bot, 'sectionId') && prevSectionId.present) bot.sectionId = prevSectionId.value
-            if (!Object.hasOwn(bot, 'pinOrder') && prevPinOrder.present) bot.pinOrder = prevPinOrder.value
-          }
-        }
-        for (const [otherBot, kickoff] of demotedKickoffs) {
-          if (otherBot.kickoff === undefined) otherBot.kickoff = kickoff
-        }
-        throw error
-      }
-      if (main) {
-        await cancelExternalWorksForBot(id, {
-          rootsOnly: false,
-          reason: `${bot.name} was promoted to Main Bot and cannot participate in external runs.`,
-        })
-      }
-    })
+  // The team has a single locked Chief; promotion, demotion, primary reordering, and
+  // replacement are all refused without mutating state.
+  async function setMain() {
+    throw new Error('The team has a single locked Chief; the Main Bot role cannot be changed')
   }
 
   async function deleteBot(id) {
     return withBotLock(id, async () => {
     const bot = liveBot(id)
     if (bot === undefined) throw new Error('Unknown Bot')
-    if (rt.isMain(id)) throw new Error('A Main Bot cannot be deleted; remove its Main Bot role first')
+    if (rt.isMain(id)) throw new Error('The built-in Chief cannot be deleted')
     deleting.add(id)
     bot.externalAccess = false
     try {
@@ -2282,8 +2233,10 @@ export function install(rt) {
     if (state.mainBotIds.some(id => rt.botOf(id))) return
     // Only the team's first Main Bot is stored as DK Pebble; other Bots get a
     // look from their id, and a Bot made Main Bot later keeps its own.
-    bootstrapping ??= createBot({ name: defaults.mainName, role: defaults.mainRole, main: true, color: 'deepseek', avatar: { shape: 'dk-pebble' }, pickModel: true })
-      .finally(() => { bootstrapping = null })
+    bootstrapping ??= createBotInternal(
+      { name: defaults.mainName, role: defaults.mainRole, main: true, color: 'deepseek', avatar: { shape: 'dk-pebble' }, pickModel: true },
+      { allowMainBootstrap: true },
+    ).finally(() => { bootstrapping = null })
     await bootstrapping
   }
 

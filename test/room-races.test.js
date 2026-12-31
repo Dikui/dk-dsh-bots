@@ -211,7 +211,7 @@ test('failed Bot cleanup clears the deletion marker and allows a retry', async (
     cleaned.push(id)
     if (fail) throw new Error('cleanup failed')
   })
-  await assert.rejects(rt.deleteBot('a'), /A Main Bot cannot be deleted/)
+  await assert.rejects(rt.deleteBot('a'), /The built-in Chief cannot be deleted/)
   await assert.rejects(rt.deleteBot('gone'), /Unknown Bot/)
   assert.deepEqual(cleaned, [])
   await assert.rejects(rt.deleteBot('c'), /cleanup failed/)

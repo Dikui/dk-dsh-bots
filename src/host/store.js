@@ -1081,14 +1081,37 @@ export function install(rt) {
     if (migrateRemovedLocalAgents(state)) migrated = true
     if (migrateRemovedAppearanceAndProviders(state)) migrated = true
     if (migrateLegacyDeadFields(state)) migrated = true
-    // A team from before several Main Bots were allowed names a single one.
-    if (!Array.isArray(state.mainBotIds)) state.mainBotIds = []
+    // The team has a single locked Chief: fold legacy `mainBotId`, drop missing/duplicate
+    // ids, and demote any extra Main Bots to ordinary Bots while preserving their history,
+    // folders, granted capabilities, and group-admin roles.
+    if (!Array.isArray(state.mainBotIds)) {
+      state.mainBotIds = []
+      migrated = true
+    }
     if ('mainBotId' in state) {
       if (state.mainBotId && !state.mainBotIds.includes(state.mainBotId)) state.mainBotIds.unshift(state.mainBotId)
       delete state.mainBotId
       migrated = true
     }
-    state.mainBotIds = state.mainBotIds.filter(id => state.bots[id])
+    const prevMainIds = state.mainBotIds
+    const validMainIds = prevMainIds.filter((id, index) => typeof id === 'string' && state.bots[id] && prevMainIds.indexOf(id) === index)
+    if (validMainIds.length !== prevMainIds.length) migrated = true
+    if (validMainIds.length > 1) {
+      const [primaryMainId, ...demotedIds] = validMainIds
+      for (const demotedId of demotedIds) {
+        if (state.bots[demotedId]?.kickoff?.main === true) delete state.bots[demotedId].kickoff
+      }
+      state.mainBotIds = [primaryMainId]
+      migrated = true
+    } else {
+      state.mainBotIds = validMainIds
+    }
+    // Migrate legacy singleton Chief with no saved permission preset to 'review'.
+    const chiefId = state.mainBotIds[0]
+    if (chiefId && state.bots[chiefId] && (state.bots[chiefId].permission === undefined || state.bots[chiefId].permission === null || state.bots[chiefId].permission === '')) {
+      state.bots[chiefId].permission = 'review'
+      migrated = true
+    }
     // LEGACY: Bot-to-Bot privacy isolation was removed; silently strip legacy flags and archives on read.
     if (Object.hasOwn(state, 'privateArchives')) {
       delete state.privateArchives

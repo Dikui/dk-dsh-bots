@@ -76,8 +76,11 @@ test('team availability RPC applies a persistent overlay, leaves selections inta
 test('team-capability-allowlist enforces confirmation, identity CAS, enable/disable, rollback and epoch bump', async t => {
   const home = mkdtempSync(join(tmpdir(), 'bots-team-allow-'))
   const file = join(home, 'state.json')
-  writeFileSync(file, JSON.stringify({ version: 1, globalToolGrantsSeeded: true, mainBotIds: ['a'], revision: 1,
-    bots: { a: { id: 'a', sessionId: 'a-s', name: 'A', createdAt: 1, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } } },
+  writeFileSync(file, JSON.stringify({ version: 1, globalToolGrantsSeeded: true, mainBotIds: ['chief'], revision: 1,
+    bots: {
+      chief: { id: 'chief', sessionId: 'chief-s', name: 'Chief', createdAt: 0 },
+      a: { id: 'a', sessionId: 'a-s', name: 'A', createdAt: 1, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } },
+    },
     capabilities: { items: {}, globalToolGrants: {} },
   }))
   const ctx = fakeContext()
@@ -125,9 +128,14 @@ test('team-capability-allowlist enforces confirmation, identity CAS, enable/disa
   const assetOn = await rpc('team-capability-allowlist', { id: 'dsh:tool:asset_catalog', enabled: true, identity: 'dsh:tool:asset_catalog', confirmed: true })
   assert.equal(assetOn.ok, true, JSON.stringify(assetOn.error))
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).capabilities.globalToolGrants['dsh:tool:asset_catalog'], 'dsh:tool:asset_catalog')
+  assert.equal(evaluateTool(rt, 'chief-s', 'todo_write').allow, true)
   // Disable removes the entry even without identity and immediately revokes Bot access.
   const off = await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: false })
   assert.equal(off.ok, true, JSON.stringify(off.error))
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).capabilities.globalToolGrants['dsh:tool:todo_write'], undefined)
   assert.equal(evaluateTool(rt, 'a-s', 'todo_write').allow, false)
+  // Team availability pause disables todo_write for Chief as well.
+  const pause = await rpc('team-capability-availability', { kind: 'tool', name: 'todo_write', enabled: false })
+  assert.equal(pause.ok, true, JSON.stringify(pause.error))
+  assert.equal(evaluateTool(rt, 'chief-s', 'todo_write').allow, false)
 })

@@ -27,10 +27,11 @@ import { grantIdentity } from '../src/host/grant-records.js'
 // promoted job and cuts a running model call, so the steer is claimed at once.
 const TEAM = {
   version: 1,
-  mainBotIds: ['a'],
+  mainBotIds: ['chief'],
   workspaceId: 'w1',
   bots: {
-    a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'dm-a', createdAt: 1, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:pwsh', 'dsh:tool:bash'] } },
+    chief: { id: 'chief', name: 'Chief', role: 'Boss', sessionId: 'dm-chief', createdAt: 0 },
+    a: { id: 'a', name: 'Alpha', role: 'Helper', sessionId: 'dm-a', createdAt: 1, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:pwsh', 'dsh:tool:bash'] } },
     'bot-b': { id: 'bot-b', name: 'Writer', role: 'Writer', sessionId: 'bot-b', createdAt: 2, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:pwsh', 'dsh:tool:bash'] } },
     'bot-c': { id: 'bot-c', name: 'Ops', role: 'Ops', sessionId: 'bot-c', createdAt: 3, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:pwsh', 'dsh:tool:bash'] } },
   },

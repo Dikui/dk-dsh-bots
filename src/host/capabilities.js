@@ -2661,6 +2661,253 @@ export function install(rt) {
     }
   }
 
+  // Team Enabled Capability Pool admission check for a shared library item (including builtin packs).
+  const isSharedCapabilityPoolAdmitted = (name, seen = new Set()) => {
+    const clean = typeof name === 'string' ? name.trim() : ''
+    if (clean === '') return { admitted: false, code: 'missing', reason: 'Capability name is required.' }
+    if (seen.has(clean)) return { admitted: false, code: 'cycle', reason: `Capability pack "${clean}" contains a cycle.` }
+    const item = own(library(), clean)
+    if (!item || (item.kind !== 'mcp' && item.kind !== 'skill' && item.kind !== 'pack')) {
+      return { admitted: false, code: 'missing', reason: `No capability named ${clean}.` }
+    }
+    if (teamDisabledNames().has(clean) || item.disabled === true) {
+      return {
+        admitted: false,
+        code: 'disabled',
+        item,
+        reason: `${clean} is globally disabled by the team and cannot be provisioned directly.`,
+      }
+    }
+    if (item.kind === 'pack') {
+      const rawMembers = Array.isArray(item.capabilities)
+        ? item.capabilities
+        : (Array.isArray(item.items) ? item.items : [])
+      const members = rawMembers
+        .filter(entry => typeof entry === 'string' && entry.trim() !== '')
+        .map(entry => entry.trim())
+      if (members.length === 0) {
+        return { admitted: false, code: 'empty-pack', item, reason: `Capability pack "${clean}" has no member capabilities.` }
+      }
+      const nextSeen = new Set(seen)
+      nextSeen.add(clean)
+      const expandedNames = []
+      const seenExpanded = new Set()
+      for (const member of members) {
+        const sub = isSharedCapabilityPoolAdmitted(member, nextSeen)
+        if (!sub.admitted) return sub
+        const subExpanded = Array.isArray(sub.expandedNames) ? sub.expandedNames : [member]
+        for (const leaf of subExpanded) {
+          if (!seenExpanded.has(leaf)) { seenExpanded.add(leaf); expandedNames.push(leaf) }
+        }
+      }
+      if (expandedNames.length === 0) {
+        return { admitted: false, code: 'empty-pack', item, reason: `Capability pack "${clean}" has no member capabilities.` }
+      }
+      return { admitted: true, item, expandedNames }
+    }
+    if (item.kind === 'mcp' && item.transport !== 'streamable-http' && item.approved !== true) {
+      return {
+        admitted: false,
+        code: 'unapproved',
+        item,
+        reason: `Local stdio MCP "${clean}" is not approved yet and requires manual user confirmation.`,
+      }
+    }
+    return { admitted: true, item, expandedNames: [clean] }
+  }
+
+  const expandProvisionNames = (rawNames, seen = new Set(), out = []) => {
+    for (const raw of Array.isArray(rawNames) ? rawNames : []) {
+      const name = typeof raw === 'string' ? raw.trim() : ''
+      if (!name || seen.has(name)) continue
+      const item = own(library(), name)
+      const members = item?.kind === 'pack'
+        ? (Array.isArray(item.capabilities) ? item.capabilities : (Array.isArray(item.items) ? item.items : undefined))
+        : undefined
+      if (members !== undefined) {
+        seen.add(name)
+        expandProvisionNames(members, seen, out)
+      } else {
+        seen.add(name)
+        out.push(name)
+      }
+    }
+    return out
+  }
+
+  // Direct, card-free provisioning of admitted shared library capabilities by
+  // the singleton Chief onto an ordinary Bot. Validates every item before
+  // mutating, records source hashes & extensionGrants, mounts on live sessions
+  // (including active background task sessions), and refreshes masks/skills.
+  const directProvisionCapabilities = async (targetBotId, rawNames, { actorId, sessionId, dryRun = false } = {}) => {
+    if (!actorId || !rt.isMain?.(actorId)) {
+      throw new Error('Only the Chief coordinator can directly provision capabilities.')
+    }
+    if (typeof sessionId === 'string' && (rt.externalOwners?.has?.(sessionId) === true || rt.externalPastOwners?.has?.(sessionId) === true)) {
+      throw new Error('External sessions cannot directly provision capabilities.')
+    }
+    if (!targetBotId || rt.isMain?.(targetBotId)) {
+      throw new Error('Chief cannot directly provision shared capabilities onto itself.')
+    }
+    const cleanNames = expandProvisionNames(rawNames)
+    if (cleanNames.length === 0) {
+      return {
+        ...(dryRun ? { ok: true, cleanNames: [] } : {}),
+        attached: [],
+        alreadyAttached: [],
+        bot: rt.botOf?.(targetBotId)?.name ?? targetBotId,
+        grantedTools: [],
+        grantedSkills: [],
+      }
+    }
+    let targetBot
+    const attached = []
+    const alreadyAttached = []
+    const snaps = []
+    const itemsByName = new Map()
+    let reconciled = null
+    await serializeMutation(async () => withBotLockIfAvailable(targetBotId, async () => {
+      await rt.load()
+      writeCheck()
+      targetBot = rt.botOf?.(targetBotId) ?? state.bots?.[targetBotId]
+      if (!targetBot) throw new Error(`Unknown Bot: ${targetBotId}`)
+      const blocked = teamDisabledNames()
+      for (const name of (Array.isArray(rawNames) ? rawNames : [])) {
+        const clean = typeof name === 'string' ? name.trim() : ''
+        if (!clean) continue
+        const check = isSharedCapabilityPoolAdmitted(clean)
+        if (!check.admitted) throw new Error(check.reason)
+      }
+      for (const name of cleanNames) {
+        const check = isSharedCapabilityPoolAdmitted(name)
+        if (!check.admitted) throw new Error(check.reason)
+        const item = check.item
+        if (blocked.has(name)) throw new Error(`${name} is globally disabled by the team and cannot be provisioned directly.`)
+        if (item.kind === 'mcp' && targetBot.approvedCapabilitySources && Object.hasOwn(targetBot.approvedCapabilitySources, name)) {
+          const liveHash = mcpSourceHash(item, targetBot)
+          if (!liveHash || targetBot.approvedCapabilitySources[name] !== liveHash) {
+            throw new Error(`MCP "${name}" source changed since prior approval and requires manual user confirmation.`)
+          }
+        }
+        itemsByName.set(name, item)
+      }
+      if (dryRun) return
+      const hadCaps = Object.hasOwn(targetBot, 'capabilities')
+      const prevCaps = Array.isArray(targetBot.capabilities) ? [...targetBot.capabilities] : targetBot.capabilities
+      const nextCaps = Array.isArray(targetBot.capabilities) ? [...targetBot.capabilities] : []
+      for (const name of cleanNames) {
+        if (nextCaps.includes(name)) alreadyAttached.push(name)
+        else { nextCaps.push(name); attached.push(name) }
+      }
+      const grantSnap = snapshotBotGrantState(targetBot)
+      snaps.push(grantSnap)
+      await commitMutation({
+        apply: () => {
+          targetBot.capabilities = nextCaps
+          for (const name of cleanNames) {
+            const computed = computeAutoApproveForBot(targetBot, itemsByName.get(name))
+            if (computed) applyAutoApproveSnapshot({ bot: targetBot, computed })
+          }
+          reconciled?.rollback?.()
+          reconciled = reconcileBotProposals(rt, targetBot.id)
+        },
+        rollback: () => {
+          if (hadCaps) targetBot.capabilities = prevCaps
+          else delete targetBot.capabilities
+          restoreAutoApproveSnapshot(grantSnap)
+          reconciled?.rollback?.()
+          reconciled = null
+        },
+      })
+    }))
+
+    if (dryRun) {
+      return { ok: true, cleanNames, bot: targetBot?.name ?? targetBotId }
+    }
+
+    // Mount on live sessions of the target Bot (DM, groups, active task sessions).
+    const liveIds = new Set()
+    const fgId = typeof rt.chatOf === 'function' ? rt.chatOf(targetBot.id) : undefined
+    if (fgId) liveIds.add(fgId)
+    for (const room of Object.values(state.rooms ?? {})) {
+      const sid = room?.sessions?.[targetBot.id]
+      if (sid) liveIds.add(sid)
+    }
+    if (rt.taskOwners && typeof rt.taskOwners.entries === 'function') {
+      for (const [sid, owner] of rt.taskOwners.entries()) {
+        if (owner?.botId === targetBot.id) liveIds.add(sid)
+      }
+    }
+    await trackBotAgents(targetBot, { liveOnly: true })
+    const liveMap = liveAgentsService()
+    const timeoutMs = rt.capabilityEnsureTimeoutMs ?? ENSURE_TIMEOUT_MS
+    for (const sid of liveIds) {
+      if (rt.pastOwners?.has?.(sid) === true || rt.externalPastOwners?.has?.(sid) === true) continue
+      const live = liveMap?.get?.(sid)
+      if (!live) continue
+      trackAgent(live)
+      let timer
+      await Promise.race([
+        reconcileOne(live).catch(() => {}),
+        new Promise(resolve => { timer = setTimeout(resolve, timeoutMs) }),
+      ]).finally(() => clearTimeout(timer))
+    }
+
+    // Refresh grants for any MCP tools discovered synchronously during mount.
+    const grantedTools = []
+    const grantedSkills = []
+    await serializeMutation(async () => withBotLockIfAvailable(targetBotId, async () => {
+      await rt.load()
+      writeCheck()
+      const liveBot = rt.botOf?.(targetBotId) ?? state.bots?.[targetBotId]
+      if (!liveBot) return
+      const blocked = teamDisabledNames()
+      const snap = snapshotBotGrantState(liveBot)
+      let changed = false
+      await commitMutation({
+        apply: () => {
+          for (const name of cleanNames) {
+            if (blocked.has(name)) continue
+            const item = own(library(), name)
+            if (!item || (item.kind === 'mcp' && item.transport !== 'streamable-http' && item.approved !== true)) continue
+            const computed = computeAutoApproveForBot(liveBot, item)
+            if (!computed) continue
+            applyAutoApproveSnapshot({ bot: liveBot, computed })
+            changed = true
+          }
+        },
+        rollback: () => restoreAutoApproveSnapshot(snap),
+      })
+      if (changed) {
+        for (const member of extensionMembersForGrants(liveBot.id)) {
+          if (!cleanNames.includes(member.capability)) continue
+          if (member.kind === 'mcp-tool') grantedTools.push(extensionMemberKey(member))
+          else if (member.kind === 'skill') grantedSkills.push(extensionMemberKey(member))
+        }
+      }
+    }))
+
+    for (const sid of liveIds) {
+      rt.syncScopedSession?.(sid)
+      rt.onBotSkillsChanged?.(sid)
+      const live = liveMap?.get?.(sid)
+      if (live && typeof rt.syncBotSkillsScope === 'function') {
+        await rt.syncBotSkillsScope(live, { awaitReady: true }).catch(() => {})
+      }
+    }
+    rt.reapplyToolMasks?.()
+    notifyExtensionGrantChange(targetBot)
+    reconciled?.notify?.()
+    void scheduleReconcile()
+    return {
+      attached,
+      alreadyAttached,
+      bot: targetBot.name,
+      grantedTools: [...new Set(grantedTools)].sort(),
+      grantedSkills: [...new Set(grantedSkills)].sort(),
+    }
+  }
+
   Object.assign(rt, {
     commitTeamAvailability: fn => serializeMutation(async () => {
       await rt.load()
@@ -2683,5 +2930,7 @@ export function install(rt) {
     validateSharedCapabilitySave,
     applyApprovedSharedDelta,
     autoApproveInitialCapabilities,
+    isSharedCapabilityPoolAdmitted,
+    directProvisionCapabilities,
   })
 }

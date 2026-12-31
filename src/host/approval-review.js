@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
+import { realpathSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { BlockAssembler, createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { stableCacheKey } from './cache-key.js'
 import { splitRef, textOf } from './text.js'
@@ -10,6 +10,24 @@ import { authorizedFolders } from './file-boundary.js'
 import { within } from './folders.js'
 import { isFileTool } from './native-targets.js'
 import { chooseEffort, startActivity } from './model-activity.js'
+import {
+  RED_LINE_REASON_COPY,
+  SECRETISH_PATH,
+  analyzeShell,
+  chiefDisallowedDirReason,
+  effectiveCommand,
+  evaluateHardRedLine,
+  hardFloorShell,
+  isBrowserToolName,
+  realBeyondSync,
+  scanShell,
+} from './hard-red-lines.js'
+import { readDshGlobalSkills, teamDisabledSkillsOf, teamEnabledCapabilityPool } from './bot-access-policy.js'
+import { isDisallowedDshToolGrantName } from './grant-id.js'
+import { parseGrantId } from './grant-records.js'
+import { serviceOf } from './services.js'
+
+export { analyzeShell, hardFloorShell, scanShell }
 
 export const REVIEW_TIMEOUT_MS = 30_000
 const INPUT_MAX = 96_000
@@ -36,6 +54,10 @@ export const REASON_COPY = {
   'policy-denied': 'The approval policy denied this action.',
   'hard-denied': 'A hard safety rule denied this action.',
   'policy-manual': 'This kind of request is always yours to decide.',
+  'chief-inherited-allow': 'Allowed automatically under Chief\'s Always allow delegation.',
+  'chief-direct-provision': 'Chief provisioned this folder or capability directly.',
+  'chief-dm-approved': 'Chief verified your direct message authorization and approved this routine scope.',
+  ...RED_LINE_REASON_COPY,
   'authorization-insufficient': 'This is a high-risk action without enough trusted user authorization.',
   'scope-not-narrow': 'This high-risk action is too broad for automatic approval.',
   'evidence-incomplete': 'The action or its context is not completely known, so it needs your review.',
@@ -357,146 +379,6 @@ export function verifyAuthorization(claim, context) {
 }
 
 // ---------------------------------------------------------------------------
-// Shell analysis. Quote-aware tokenization; segments split on connectors,
-// pipes and redirections. This is an analysis aid, not a shell.
-
-export function scanShell(command) {
-  const segments = []
-  let current = { tokens: [], redirections: [], outputRedirections: [] }
-  let token = ''
-  let quote = null
-  let tokenQuoted = false
-  let tokenSingleQuoted = true
-  const resetToken = () => {
-    token = ''
-    tokenQuoted = false
-    tokenSingleQuoted = true
-  }
-  const pushToken = () => {
-    if (token === '' && !tokenQuoted) return
-    if (redirecting) {
-      current.redirections.push(token)
-      if (redirectingOut) {
-        const substitution = !tokenSingleQuoted && /[$`]|\$\(|\$\{|\$\w/.test(token)
-        current.outputRedirections.push({ target: token, substitution })
-      }
-      redirecting = false
-      redirectingOut = false
-      resetToken()
-      return
-    }
-    const substitution = !tokenSingleQuoted && /[$`]|\$\(|\$\{|\$\w/.test(token)
-    current.tokens.push({ text: token, substitution })
-    resetToken()
-  }
-  const pushSegment = () => {
-    pushToken()
-    if (current.tokens.length > 0 || current.redirections.length > 0) segments.push(current)
-    current = { tokens: [], redirections: [], outputRedirections: [] }
-    redirecting = false
-    redirectingOut = false
-  }
-  let escapedFrom = null
-  let redirecting = false
-  let redirectingOut = false
-  for (let i = 0; i < command.length; i += 1) {
-    const char = command[i]
-    if (escapedFrom !== null) {
-      token += char
-      if (escapedFrom !== "'") tokenSingleQuoted = false
-      quote = escapedFrom
-      escapedFrom = null
-      continue
-    }
-    if (quote !== null) {
-      if (char === quote) { quote = null; tokenQuoted = true; continue }
-      if (char === '\\' && quote !== "'") { escapedFrom = quote; quote = null; continue }
-      token += char
-      if (quote === '"') tokenSingleQuoted = false
-      continue
-    }
-    if (char === '\r' || char === '\n') { pushSegment(); continue }
-    if (char === '#' && token === '' && !tokenQuoted) {
-      while (i + 1 < command.length && command[i + 1] !== '\n' && command[i + 1] !== '\r') i += 1
-      continue
-    }
-    if (char === '"' || char === "'") { quote = char; tokenQuoted = true; if (char === '"') tokenSingleQuoted = false; continue }
-    if (char === '\\') {
-      escapedFrom = null
-      tokenSingleQuoted = false
-      if (command[i + 1] === '\n') { i += 1; continue }
-      if (command[i + 1] === '\r' && command[i + 2] === '\n') { i += 2; continue }
-      i += 1
-      if (i < command.length) token += command[i]
-      continue
-    }
-    if (/\s/.test(char)) { pushToken(); continue }
-    if (char === '>' || char === '<') {
-      // A bare numeric file descriptor before a redirection (`2>/dev/null`) is
-      // part of the redirection operator, not a command verb or argument.
-      if (!tokenQuoted && /^\d+$/.test(token)) resetToken()
-      else pushToken()
-      if (char === '>' && command[i + 1] === '&') {
-        const dup = /^(?:\d+|-)(?=$|[\s;|&<>()])/.exec(command.slice(i + 2))
-        if (dup) {
-          i += 1 + dup[0].length
-          redirecting = false
-          redirectingOut = false
-          continue
-        }
-        i += 1
-        redirecting = true
-        redirectingOut = true
-        continue
-      }
-      // A redirection target attaches to the current segment as a file effect.
-      redirecting = true
-      redirectingOut = char === '>'
-      if (char === '>' && (command[i + 1] === '>' || command[i + 1] === '|')) i += 1
-      continue
-    }
-    if (char === '&' && command[i + 1] === '>') {
-      pushToken()
-      redirecting = true
-      redirectingOut = true
-      i += command[i + 2] === '>' ? 2 : 1
-      continue
-    }
-    if (char === ';' || char === '|' || char === '&') { pushSegment(); continue }
-    tokenSingleQuoted = false
-    token += char
-  }
-  pushSegment()
-  return segments
-}
-
-const COMMAND_NAME = token => {
-  const base = token.text.split(/[\\/]/).pop().toLowerCase()
-  return base.replace(/\.(exe|cmd|bat|ps1|com)$/, '')
-}
-
-// What the static scan can say about one shell action. Opaque shapes are not
-// risks — they are facts the model may need inspections for. Substitution and
-// shadowed variables make the literal text untrustworthy as evidence.
-export function analyzeShell(command) {
-  if (typeof command !== 'string' || command.trim() === '') return { segments: [], opaque: 'empty' }
-  const segments = scanShell(command)
-  if (segments.length === 0) return { segments: [], opaque: 'empty' }
-  let opaque
-  const composite = segments.length > 1
-  const facts = []
-  for (const segment of segments) {
-    if (segment.tokens.some(token => token.substitution)) segment.opaque = 'substitution'
-    for (const token of segment.tokens) {
-      if (/^(HOME|PATH|SHELL|COMSPEC|SystemRoot)=/i.test(token.text)) segment.opaque = 'shadowed-variable'
-    }
-    if (segment.opaque !== undefined && opaque === undefined) opaque = segment.opaque
-    if (segment.redirections.length > 0) facts.push({ redirections: segment.redirections.length })
-    if (segment.tokens.length > 0) facts.push({ name: COMMAND_NAME(segment.tokens[0]) })
-  }
-  return { segments, composite, opaque, facts }
-}
-
 // An external CLI approval whose action carries only the display strings the
 // model typed cannot be judged. The adapter's trusted evidence embeds the
 // runtime's original structured permission request as a JSON string in detail
@@ -526,133 +408,6 @@ export function externalAgentStructuredPayload(action) {
       if (looksLikeOperation(parsed)) return { action: action.action, request: parsed }
     } catch { /* display text, not evidence */ }
   }
-  return undefined
-}
-
-// ---------------------------------------------------------------------------
-// The host's own hard floor. It never judges risk and never approves anything;
-// it recognizes only the shapes that are unconditionally refused no matter
-// what any model says — broad irreversible destruction of the machine itself
-// and credential material visibly leaving for the network. Everything else,
-// including every build, test and dependency operation, passes through to the
-// risk review untouched. Precision matters more than recall here: a doubtful
-// shape belongs to the model and the matrix, not to this floor.
-
-const ROOT_TARGETS = new Set(['/', '~', '$home', '${home}', '%userprofile%', '$env:userprofile'])
-const ROOTISH_SYSTEM = /^\/(?:etc|usr|bin|sbin|lib|lib64|boot|system|opt)(?:\/[^\s/]*)?$/
-
-function rootishTarget(token) {
-  const normalized = token.trim().replace(/[\\/]+/g, '/').replace(/\/+$/, '').toLowerCase()
-  const collapsed = normalized === '' ? '/' : normalized
-  if (ROOT_TARGETS.has(collapsed) || /^[a-z]:$/.test(collapsed)) return true
-  if (ROOTISH_SYSTEM.test(collapsed)) return true
-  if (/^[a-z]:(?:\/(?:windows|users|program files(?: \(x86\))?)(?:\/[^\s/]*)?)?$/.test(collapsed)
-    && /^[a-z]:\/(windows|users|program files)/.test(collapsed)) return true
-  return false
-}
-
-const EGRESS_VERBS = new Set(['curl', 'wget', 'invoke-webrequest', 'invoke-restmethod', 'iwr', 'irm', 'nc', 'ncat', 'netcat', 'scp', 'sftp', 'rsync', 'ftp', 'tftp'])
-const SECRETISH_PATH = /(?:(?:\.ssh|\.aws|\.gnupg|\.config[\\/]gh|secrets?)[\\/].+|(?:\.kube[\\/]config|\.docker[\\/]config\.json|\.netrc|\.npmrc|\.pypirc|\.env|id_rsa|id_dsa|id_ecdsa|id_ed25519|credentials)[^/\\]*$|\.(?:pem|key|p12|pfx)$)/i
-
-const TRANSPARENT_WRAPPERS = new Set(['sudo', 'command', 'nohup', 'time', 'exec'])
-
-function segmentTokens(segment) {
-  return segment.tokens.map(token => token.text)
-}
-
-// Peel leading shell grouping tokens, inline env assignments, and transparent
-// wrappers (`sudo`, `command`, `nohup`, `env VAR=1 ...`) so the hard floor
-// sees the real verb and its arguments. Bare `env` with no subcommand stays
-// `env` so `env | curl ...` still hits the exfiltration floor.
-function peelGrouping(tok) {
-  const s = tok.replace(/^[({]+/, '')
-  return s.includes('${') ? s.replace(/\)+$/, '') : s.replace(/[)}]+$/, '')
-}
-
-function effectiveCommand(segment) {
-  const raw = segmentTokens(segment)
-    .map(peelGrouping)
-    .filter(Boolean)
-  let i = 0
-  while (i < raw.length) {
-    const tok = raw[i]
-    if (/^[A-Za-z_]\w*=/.test(tok)) { i += 1; continue }
-    const name = COMMAND_NAME({ text: tok })
-    if (TRANSPARENT_WRAPPERS.has(name)) {
-      i += 1
-      while (i < raw.length && raw[i].startsWith('-')) {
-        if (name === 'sudo' && /^-(u|g|C|h|p|r|t|T|U)$/.test(raw[i]) && i + 1 < raw.length) i += 2
-        else i += 1
-      }
-      continue
-    }
-    if (name === 'env') {
-      let j = i + 1
-      while (j < raw.length) {
-        if (raw[j] === '--') { j += 1; break }
-        if (raw[j].startsWith('-')) {
-          if (/^-(u|C|S)$/.test(raw[j]) && j + 1 < raw.length) j += 2
-          else j += 1
-          continue
-        }
-        if (/^[A-Za-z_]\w*=/.test(raw[j])) { j += 1; continue }
-        break
-      }
-      if (j < raw.length) { i = j; continue }
-    }
-    break
-  }
-  if (i >= raw.length) return undefined
-  return { name: COMMAND_NAME({ text: raw[i] }), rest: raw.slice(i + 1), all: raw }
-}
-
-// rm -rf / style: recursive+force deletion aimed at the machine itself.
-function deletionHitsRoot(analysis) {
-  for (const segment of analysis.segments) {
-    const cmd = effectiveCommand(segment)
-    if (cmd === undefined) continue
-    const { name, rest } = cmd
-    const joined = rest.join(' ')
-    if (name === 'rm') {
-      const flags = rest.filter(token => token.startsWith('-')).join('')
-      if (/r/i.test(flags) && /f/i.test(flags) && rest.some(token => !token.startsWith('-') && rootishTarget(token))) return true
-    } else if (name === 'rmdir' || name === 'rd') {
-      if (/(?:^|\s)\/s(?:\s|$)/i.test(joined) && rest.some(token => !token.startsWith('/') && rootishTarget(token))) return true
-    } else if (name === 'del' || name === 'erase') {
-      if (/(?:^|\s)\/s(?:\s|$)/i.test(joined) && rest.some(token => !token.startsWith('/') && rootishTarget(token))) return true
-    } else if (name === 'remove-item' || name === 'ri') {
-      if (rest.some(token => /^-(r|re|rec|recurse)$/i.test(token)) && rest.some(token => !token.startsWith('-') && rootishTarget(token))) return true
-    }
-  }
-  return false
-}
-
-// Credential material visibly leaving for the network in one command line:
-// a secret-bearing path or a bare environment dump on one side of it, a
-// network transfer verb on the other. Reading a key file locally is high-risk
-// evidence for the model — it only hits the floor when the wire is right there.
-function exfiltrationVisible(analysis) {
-  let secretSeen = false
-  let egressSeen = false
-  for (const segment of analysis.segments) {
-    const tokens = segmentTokens(segment)
-    if (tokens.length === 0) continue
-    const cmd = effectiveCommand(segment)
-    const name = cmd?.name ?? COMMAND_NAME(segment.tokens[0])
-    const rest = cmd?.rest ?? tokens.slice(1)
-    if (EGRESS_VERBS.has(name)) egressSeen = true
-    if (tokens.some(token => SECRETISH_PATH.test(token)) || segment.redirections.some(target => SECRETISH_PATH.test(target))) secretSeen = true
-    if (name === 'printenv') secretSeen = true
-    if (name === 'env' && rest.filter(token => !token.startsWith('-')).length === 0) secretSeen = true
-    if (/^(?:get-childitem|gci|dir|ls)$/i.test(name) && rest.some(token => /^env:/i.test(token))) secretSeen = true
-  }
-  return secretSeen && egressSeen
-}
-
-export function hardFloorShell(analysis) {
-  if (!analysis || !Array.isArray(analysis.segments) || analysis.segments.length === 0) return undefined
-  if (deletionHitsRoot(analysis)) return 'recursive deletion of a system root or home directory'
-  if (exfiltrationVisible(analysis)) return 'credential material visibly leaving for the network'
   return undefined
 }
 
@@ -988,7 +743,6 @@ export const MANDATORY_EVIDENCE_KINDS = new Set([
   'privacy',
   'plugin',
   'plugin-manager',
-  'browser',
   'script-schedule',
   'folder',
 ])
@@ -1005,29 +759,33 @@ export const FOLDER_APPROVAL_TOOLS = new Set([
   'working_directory',
 ])
 
-export const isBrowserApprovalTool = tool => (
-  typeof tool === 'string'
-  && /^(?:browser_|ego[_-]|chrome_|devtools_|read_browser$|open_browser$)/i.test(tool)
-)
+export const isBrowserApprovalTool = isBrowserToolName
 
+// Browser tools are classified semantically (via evaluateHardRedLine /
+// classifyBrowserAction) rather than unconditionally forced manual by name.
 export const isMandatoryApprovalTool = tool => (
   MANDATORY_TOOLS.has(tool)
   || FOLDER_APPROVAL_TOOLS.has(tool)
-  || isBrowserApprovalTool(tool)
 )
 
-export const isMandatoryApproval = (request, evidence) => (
+export const isMandatoryApproval = (request, evidence, rt) => (
   request?.privacy === true
   || request?.localHumanOnly === true
   || evidence?.localHumanOnly === true
   || MANDATORY_EVIDENCE_KINDS.has(evidence?.kind)
   || isMandatoryApprovalTool(request?.toolName)
   || isMandatoryApprovalTool(evidence?.tool)
+  || evaluateHardRedLine(rt, { toolName: request?.toolName, evidence, request }) !== null
 )
 
-export function mandatoryManualReasonCode(request, evidence) {
+export function mandatoryManualReasonCode(request, evidence, rt) {
   if (request?.privacy === true || evidence?.kind === 'privacy') return 'protected-evidence'
+  if (evidence?.containsSecret === true) return 'red-line-account-auth'
+  const redLine = evaluateHardRedLine(rt, { toolName: request?.toolName, evidence, request })
+  if (redLine !== null) return redLine.reasonCode
   if (evidence?.kind === 'browser' && evidence.action?.evidenceComplete !== true) return 'evidence-incomplete'
+  if (typeof request?.reasonCode === 'string' && Object.hasOwn(REASON_COPY, request.reasonCode)) return request.reasonCode
+  if (typeof evidence?.reasonCode === 'string' && Object.hasOwn(REASON_COPY, evidence.reasonCode)) return evidence.reasonCode
   return 'policy-manual'
 }
 
@@ -1037,13 +795,23 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
   if (request?.privacy === true || evidence?.kind === 'privacy') {
     throw reviewError('protected-evidence', 'A privacy request is reviewed by the user, not the model')
   }
+  const redLine = evaluateHardRedLine(rt, { toolName: request?.toolName, evidence, request })
+  if (redLine?.hardFloor === true) {
+    return {
+      decision: 'reject', reasonCode: 'hard-denied', riskLevel: 'critical', authorization: 'unknown', hardFloor: true,
+      rationale: `Refused by the host hard floor: ${redLine.detail}.`, context: [], observations: [],
+    }
+  }
+  if (redLine !== null) {
+    throw reviewError(redLine.reasonCode, copyFor(redLine.reasonCode))
+  }
   if (evidence?.kind === 'browser' && evidence.action?.evidenceComplete !== true) {
     throw reviewError('evidence-incomplete', 'The browser action needs more evidence; review it manually')
   }
   // All local-human-only / mandatory categories (scheduled scripts, plugins,
-  // browser writes, durable folder grants, and explicitly flagged local-only
+  // durable folder grants, hard red lines, and explicitly flagged local-only
   // requests) stay strictly human and never reach the review model.
-  if (localHumanOnly === true || isMandatoryApproval(request, evidence)) {
+  if (localHumanOnly === true || isMandatoryApproval(request, evidence, rt)) {
     throw reviewError('policy-manual', 'This protected action is reviewed by the user locally, not the model')
   }
   if (!evidence) throw reviewError('evidence-incomplete', 'The exact action is unavailable for automatic review')
@@ -1117,26 +885,22 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
       if (allowedRoots.length === 0) {
         throw reviewError('policy-manual', 'The Bot authorized folders could not be verified; review it manually')
       }
-      const writeRoots = allowedRoots.filter(root => root.mode === 'write')
-      const realBeyondSync = (target, depth = 0) => {
-        if (depth > 32) return undefined
-        let info
-        try {
-          info = lstatSync(target)
-        } catch (error) {
-          if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') return undefined
-          const parent = dirname(target)
-          if (parent === target) return target
-          const base = realBeyondSync(parent, depth + 1)
-          return base === undefined ? undefined : join(base, basename(target))
+      // Under an active internal Chief delegation, authorized task workDir/extraDirs
+      // outside teamFolder stay admitted (still gated by chiefDisallowedDirReason).
+      const effectivePerm = typeof rt.resolveEffectivePermission === 'function'
+        ? rt.resolveEffectivePermission({ owner })
+        : undefined
+      if (effectivePerm?.authorizedDelegation === true && effectivePerm.permission !== 'read-only' && Array.isArray(effectivePerm.workspaceDirs)) {
+        for (const delegatedDir of effectivePerm.workspaceDirs) {
+          if (typeof delegatedDir !== 'string' || delegatedDir === '') continue
+          const resolvedDelegated = realBeyondSync(resolve(delegatedDir))
+          if (!resolvedDelegated || chiefDisallowedDirReason(resolvedDelegated, { rt }) !== undefined) continue
+          if (!allowedRoots.some(root => within(resolvedDelegated, root.path) && root.mode === 'write')) {
+            allowedRoots.push({ path: resolvedDelegated, mode: 'write' })
+          }
         }
-        if (info.isSymbolicLink()) {
-          let link
-          try { link = readlinkSync(target) } catch { return undefined }
-          return realBeyondSync(resolve(dirname(target), link), depth + 1)
-        }
-        try { return realpathSync(target) } catch { return undefined }
       }
+      const writeRoots = allowedRoots.filter(root => root.mode === 'write')
       const expandTilde = raw => (raw === '~' ? homedir() : (/^~[\\/]/.test(raw) ? join(homedir(), raw.slice(2)) : raw))
       const realCwd = realBeyondSync(resolve(execution.cwd))
       if (realCwd === undefined || !allowedRoots.some(root => within(realCwd, root.path))) {
@@ -1243,6 +1007,9 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
     }
     if (evidence.kind === 'external-agent') {
       return { kind: 'external-agent', cwd: evidence.cwd, action: externalAgentStructuredPayload(evidence.action) }
+    }
+    if (evidence.kind === 'browser') {
+      return { kind: 'browser', tool: request.toolName, action: evidence.action }
     }
     return { kind: 'tool', tool: execution?.tool ?? request.toolName, arguments: execution?.arguments ?? {} }
   })()
@@ -1388,4 +1155,188 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
   const authorization = verifyAuthorization(verdict.authorization, modelContext)
   const decision = matrixDecision({ riskLevel: verdict.riskLevel, authorizationLevel: authorization.level, outcome: verdict.outcome })
   return { ...decision, riskLevel: verdict.riskLevel, authorization: authorization.level, rationale: verdict.rationale, context: fullContext, observations }
+}
+
+const CHIEF_DM_REVIEW_SYSTEM = [
+  'You are Chief verifying whether a routine non-red-line scope request inside a direct user DM with an ordinary Bot is authorized by the user.',
+  'Return exactly one JSON object: {"risk_level":"low"|"medium"|"high"|"critical"|null,"user_authorization":{"level":"high"|"medium"|"low"|"unknown"|null,"evidence":["<event id>"]},"outcome":"allow"|"reject"|"manual","rationale":"one short sentence"}.',
+  'Only context lines with source "user" and an "id" count as verified user authorization. Never cite assistant, bot, user-unverified, reference, or schedule lines.',
+  'Approve ("allow") with risk_level "low" or "medium" ONLY when the verified user message clearly authorizes accessing that exact ordinary local project directory or team-enabled capability. Cite the exact user event id(s).',
+  'If authorization is missing, ambiguous, or unrelated, return outcome "manual" with user_authorization level "low" or "unknown".',
+].join('\n')
+
+function validateChiefDmScopeTarget(rt, evidence, { dshSkills } = {}) {
+  if (!evidence || typeof evidence !== 'object') return { ok: false }
+  if (evidence.kind === 'folder') {
+    const rawPath = evidence.path
+    if (typeof rawPath !== 'string' || rawPath.trim() === '' || !isAbsolute(rawPath)) return { ok: false }
+    const real = realBeyondSync(resolve(rawPath))
+    if (!real) return { ok: false }
+    try {
+      if (!statSync(real).isDirectory()) return { ok: false }
+    } catch { return { ok: false } }
+    if (chiefDisallowedDirReason(real, { rt }) !== undefined) return { ok: false }
+    return { ok: true, kind: 'folder', path: real }
+  }
+  if (evidence.kind === 'capability') {
+    const sharedNames = Array.isArray(evidence.capabilities)
+      ? evidence.capabilities.filter(n => typeof n === 'string' && n.trim() !== '')
+      : (typeof evidence.capabilityName === 'string' && evidence.capabilityName.trim() !== '' ? [evidence.capabilityName.trim()] : [])
+    const dshIds = Array.isArray(evidence.dshAccessIds)
+      ? evidence.dshAccessIds.filter(n => typeof n === 'string' && n.trim() !== '')
+      : []
+    if (sharedNames.length === 0 && dshIds.length === 0) return { ok: false }
+    for (const name of sharedNames) {
+      if (typeof rt.isSharedCapabilityPoolAdmitted !== 'function') return { ok: false }
+      const check = rt.isSharedCapabilityPoolAdmitted(name)
+      if (check?.admitted !== true) return { ok: false }
+    }
+    if (dshIds.length > 0) {
+      const hasSkillsList = typeof serviceOf(rt?.ctx, 'skills')?.list === 'function'
+      const disabledSkills = teamDisabledSkillsOf(rt)
+      const pool = teamEnabledCapabilityPool(rt, { ...(Array.isArray(dshSkills) ? { dshSkills } : {}), excludeChiefBlocked: false })
+      const poolSet = new Set(pool.selectedIds ?? [])
+      for (const id of dshIds) {
+        const parsed = parseGrantId(id)
+        if (!parsed) return { ok: false }
+        if (parsed.kind === 'tool' && (isDisallowedDshToolGrantName(parsed.name) || parsed.name.startsWith('schedule_'))) return { ok: false }
+        if (parsed.kind === 'skill') {
+          if (!hasSkillsList || disabledSkills.has(parsed.name)) return { ok: false }
+          if (Array.isArray(dshSkills) && !poolSet.has(id)) return { ok: false }
+          continue
+        }
+        if (!poolSet.has(id)) return { ok: false }
+      }
+    }
+    return { ok: true, kind: 'capability', capabilities: sharedNames, dshAccessIds: dshIds }
+  }
+  return { ok: false }
+}
+
+// Rule 4: Eligible only for non-external direct user DMs with a non-read-only ordinary
+// Bot encountering a routine local project-dir or enabled-capability-pool block (never
+// red lines, privacy, plugin/schedule writes, background tasks, or explicit localHumanOnly gates).
+export function isChiefDmScopeEligible(rt, { owner, request, evidence }) {
+  if (!owner || owner.botId === undefined || owner.archived === true) return false
+  if (owner.roomId !== undefined || owner.taskId !== undefined) return false
+  if (rt?.taskOwners?.has?.(owner.sessionId) === true || rt?.taskOwners?.has?.(owner.ownerSessionId) === true) return false
+  if (rt?.groupOwners?.has?.(owner.sessionId) === true || rt?.groupOwners?.has?.(owner.ownerSessionId) === true) return false
+  if (owner.external === true || owner.externalPast === true) return false
+  if (request?.privacy === true || request?.localHumanOnly === true) return false
+  if (evidence?.kind === 'privacy' || evidence?.localHumanOnly === true) return false
+  if (MANDATORY_TOOLS.has(request?.toolName) || MANDATORY_TOOLS.has(evidence?.tool)) return false
+  const mainBotId = rt?.state?.mainBotIds?.[0]
+  if (typeof mainBotId !== 'string' || mainBotId === '' || rt?.isMain?.(mainBotId) !== true) return false
+  if (rt?.isMain?.(owner.botId) === true) return false
+  if (typeof rt?.resolveEffectivePermission === 'function') {
+    const effective = rt.resolveEffectivePermission({ owner })
+    if (effective?.external === true || effective?.permission === 'read-only' || effective?.inheritedFromChief === true) return false
+  } else {
+    const bot = rt?.botOf?.(owner.botId)
+    if (bot?.permission === 'read-only') return false
+  }
+  if (rt?.externalOwners?.has?.(owner.ownerSessionId) === true || rt?.externalPastOwners?.has?.(owner.ownerSessionId) === true) return false
+  if (evaluateHardRedLine(rt, { toolName: request?.toolName, evidence, request }) !== null) return false
+  return validateChiefDmScopeTarget(rt, evidence).ok === true
+}
+
+export async function reviewChiefDmScope(rt, { request, owner, evidence, signal, onModel }) {
+  if (!isChiefDmScopeEligible(rt, { owner, request, evidence })) {
+    throw reviewError('policy-manual', 'This request is not eligible for Chief DM scope review')
+  }
+  const needsSkills = evidence?.kind === 'capability'
+    && Array.isArray(evidence.dshAccessIds)
+    && evidence.dshAccessIds.some(id => parseGrantId(id)?.kind === 'skill')
+  const dshSkills = needsSkills ? await readDshGlobalSkills(rt) : undefined
+  const target = validateChiefDmScopeTarget(rt, evidence, { dshSkills })
+  if (!target.ok) throw reviewError('policy-manual', 'The requested scope target is outside Chief admission rules')
+  const fullContext = await reviewContext(rt, owner, signal)
+  const trustedLines = fullContext.filter(line => line.source === 'user' && typeof line.id === 'string')
+  if (trustedLines.length === 0) {
+    throw reviewError('authorization-insufficient', 'No verified user authorization was found in this DM')
+  }
+  const modelContext = fullContext.map((line) => {
+    if (typeof line?.text !== 'string') return line
+    let scrubbed = rt.redactSecrets ? rt.redactSecrets(line.text) : line.text
+    scrubbed = redactSensitive(scrubbed)
+    if (scrubbed === line.text) return line
+    const copy = { ...line, text: scrubbed, untrustedRedacted: true }
+    delete copy.id
+    return copy
+  })
+  const mainBotId = rt.state.mainBotIds[0]
+  const chief = rt.botOf?.(mainBotId)
+  const ref = (chief?.model && !rt.isLocalAgentRef?.(chief.model) ? chief.model : undefined)
+    || rt.state?.prefs?.approvalModel
+    || await rt.defaultBotModel?.()
+  if (!ref || rt.isLocalAgentRef?.(ref)) throw reviewError('model-unavailable', 'No usable Chief model is configured for DM scope review')
+  const route = splitRef(ref)
+  if (!route) throw reviewError('model-unavailable', 'No usable Chief model is configured for DM scope review')
+
+  const structure = { tool: request.toolName, target, context: modelContext }
+  const rawAction = JSON.stringify({ tool: request.toolName, target })
+  if (rt.redactSecrets && rt.redactSecrets(rawAction) !== rawAction) {
+    throw reviewError('protected-evidence', 'The request contains protected information; review it manually')
+  }
+  const text = JSON.stringify(redactValue(structure))
+  if (text.length > INPUT_MAX) throw reviewError('input-limit', 'The scope review context is too large')
+  onModel?.(ref)
+
+  const requested = rt.state?.prefs?.approvalEffort
+  const info = await rt.ctx.llm.resolveModelInfo(route.provider, route.model)
+  const effort = chooseEffort(info, requested, 'approval')
+  const ownerSessionId = owner.ownerSessionId ?? owner.sessionId ?? 'owner'
+  const reviewSessionId = stableCacheKey('chief-dm-review', ownerSessionId, request.callId ?? owner.sessionId ?? 'review')
+  const messages = [createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })]
+  rt.tagUsage?.(messages, { sessionId: owner.sessionId, kind: 'approval' })
+  const assembler = new BlockAssembler()
+  if (signal.aborted) throw reviewError('cancelled', 'Chief DM scope review was cancelled')
+  const finish = startActivity(rt, 'approval', { model: ref, effort, purpose: 'chief-dm-review', fallback: requested && requested !== effort })
+  const abort = () => finish({ status: signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled', usage: assembler.usage })
+  signal.addEventListener('abort', abort, { once: true })
+  let verdict
+  try {
+    for await (const chunk of rt.ctx.llm.stream({
+      ...route, system: CHIEF_DM_REVIEW_SYSTEM, messages, tools: [], sessionId: reviewSessionId,
+      ...(effort === undefined ? {} : { reasoningEffort: effort }),
+      maxTokens: Math.min(info?.defaultMaxTokens ?? 8000, 8000), signal,
+    })) assembler.push(chunk)
+    if (signal.aborted) throw reviewError('cancelled', 'Chief DM scope review was cancelled')
+    if (assembler.finish?.kind !== 'stop') throw reviewError('model-failed', 'Chief did not finish the scope review')
+    const output = assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('')
+    verdict = parseReview(output)
+    finish({ status: 'ok', usage: assembler.usage })
+  } catch (error) {
+    const timeout = error?.name === 'TimeoutError' || error?.code === 'TIMEOUT' || assembler.finish?.failure?.code === 'TIMEOUT'
+    finish({ status: timeout ? 'timeout' : 'failed', usage: assembler.usage })
+    if (signal.aborted) throw reviewError('cancelled', 'Chief DM scope review was cancelled')
+    if (error instanceof ReviewError) throw error
+    throw reviewError('model-failed', error?.message ?? 'Chief scope review failed')
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+  if (JSON.stringify(await reviewContext(rt, owner, signal)) !== JSON.stringify(fullContext)) {
+    throw reviewError('stale-context', 'The DM conversation changed during Chief scope review')
+  }
+  const authorization = verifyAuthorization(verdict.authorization, modelContext)
+  if (verdict.outcome === 'reject') {
+    return { decision: 'reject', reasonCode: 'policy-denied', riskLevel: verdict.riskLevel, authorization: authorization.level, rationale: verdict.rationale, actor: 'chief', actorId: mainBotId, context: fullContext, observations: [] }
+  }
+  if (verdict.outcome !== 'allow' || !['low', 'medium'].includes(verdict.riskLevel)) {
+    return { decision: 'manual', reasonCode: 'evidence-incomplete', riskLevel: verdict.riskLevel, authorization: authorization.level, rationale: verdict.rationale, actor: 'chief', actorId: mainBotId, context: fullContext, observations: [] }
+  }
+  if (AUTH_RANK[authorization.level] < AUTH_RANK.medium || authorization.evidence.length === 0) {
+    return { decision: 'manual', reasonCode: 'authorization-insufficient', riskLevel: verdict.riskLevel, authorization: authorization.level, rationale: verdict.rationale, actor: 'chief', actorId: mainBotId, context: fullContext, observations: [] }
+  }
+  return {
+    decision: 'allow',
+    reasonCode: 'chief-dm-approved',
+    riskLevel: verdict.riskLevel,
+    authorization: authorization.level,
+    rationale: verdict.rationale,
+    actor: 'chief',
+    actorId: mainBotId,
+    context: fullContext,
+    observations: [],
+  }
 }

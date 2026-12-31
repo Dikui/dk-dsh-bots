@@ -622,21 +622,6 @@ body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
 .bt-part-head{display:flex;align-items:center;gap:8px;margin:0 0 6px;padding:0 4px;font-size:16px;line-height:22px;font-weight:650;letter-spacing:-.015em;color:var(--bt-ink)}
 .bt-set-part+.bt-set-part[data-own-head]>.bt-set-section:first-child>h3,.bt-set-part+.bt-set-part[data-own-head]>.bt-set-section:first-child>.bt-la-sec-head>h3,.bt-set-part+.bt-set-part[data-own-head]>.bt-la-sec-head:first-child>h3{font-size:16px;line-height:22px;font-weight:650;letter-spacing:-.015em;color:var(--bt-ink)}
 .bt-set-error-pin{position:sticky;top:0;z-index:2;margin:-20px 0 -16px;padding:10px 4px;background:var(--bt-main);box-shadow:0 .5px 0 var(--bt-line)}
-.bt-main-bots{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px}
-.bt-main-pill{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:4px 11px 4px 6px;border-radius:999px;border:.5px solid var(--bt-line-2);background:var(--bt-main);color:var(--bt-ink-2);font:inherit;font-size:13px;line-height:18px;cursor:pointer;box-sizing:border-box;transition:background-color .18s cubic-bezier(.22,1,.36,1),border-color .18s cubic-bezier(.22,1,.36,1),color .18s cubic-bezier(.22,1,.36,1),box-shadow .18s cubic-bezier(.22,1,.36,1),transform .14s cubic-bezier(.22,1,.36,1)}
-.bt-main-pill:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
-.bt-main-pill:active:not(:disabled){transform:scale(.96)}
-.bt-main-pill[aria-pressed=true]{border-color:color-mix(in srgb,var(--bt-accent) 65%,var(--bt-line-2));background:color-mix(in srgb,var(--bt-accent) 12%,var(--bt-card));box-shadow:0 1px 2px color-mix(in srgb,var(--bt-accent) 14%,transparent);color:var(--bt-ink);font-weight:600}
-body[data-ds-dark-theme] .bt-main-pill[aria-pressed=true]{background:color-mix(in srgb,var(--bt-accent) 20%,var(--bt-card));border-color:color-mix(in srgb,var(--bt-accent) 55%,var(--bt-line-2))}
-.bt-main-pill[data-confirm]{animation:bt-main-confirm .34s cubic-bezier(.22,1,.36,1)}
-@keyframes bt-main-confirm{0%{transform:scale(.95);box-shadow:0 0 0 0 color-mix(in srgb,var(--bt-accent) 42%,transparent)}50%{transform:scale(1.025);box-shadow:0 0 0 4px color-mix(in srgb,var(--bt-accent) 18%,transparent)}100%{transform:scale(1);box-shadow:0 1px 2px color-mix(in srgb,var(--bt-accent) 14%,transparent)}}
-.bt-main-pill:disabled{cursor:default}
-.bt-main-pill:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
-.bt-main-pill-name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-main-pill-mark{flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--bt-ink-3)}
-.bt-main-pill-mark svg{width:13px;height:13px}
-.bt-main-pill[aria-pressed=true] .bt-main-pill-mark{color:var(--bt-accent);animation:bt-main-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
-@keyframes bt-main-check-pop{0%{opacity:0;transform:scale(.45) rotate(-18deg)}60%{opacity:1;transform:scale(1.18) rotate(3deg)}100%{transform:scale(1) rotate(0)}}
 /* Overview. */
 .bt-settings-page[data-page=overview]{gap:28px;padding-top:12px}
 .bt-ov-search,.bt-ov-list{display:none}
@@ -835,6 +820,7 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-set-bot{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
 .bt-set-bot-model{flex:0 1 auto;min-width:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-set-bot .bt-tag{flex:0 1 auto;min-width:0}
+.bt-set-bot .bt-tag-main{flex:none;max-width:none}
 .bt-browser-note{margin:0;padding:12px 16px;color:var(--bt-ink-2);font-size:12px;line-height:18px}
 .bt-browser-grant{display:flex;align-items:center;gap:12px;padding:12px 16px}
 .bt-browser-grant+.bt-browser-grant{border-top:.5px solid var(--bt-line)}
@@ -1698,7 +1684,7 @@ body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:no
 :is(.bt-soft,.bt-send,.bt-icon-btn,.bt-settings-close,.bt-mini,.bt-tab,.bt-nc-send,.bt-avedit-tab,.bt-shape,.bt-swatch,.bt-palette-clear){transition:background-color .12s ease,color .12s ease,border-color .12s ease,opacity .12s ease,${spring(SPRING_TAP, 'scale')}}
 :is(.bt-icon-btn,.bt-settings-close,.bt-nc-send,.bt-shape,.bt-swatch,.bt-color,.bt-x,.bt-q-x,.bt-palette-clear):active:not(:disabled){scale:.9}
 :is(.bt-soft,.bt-send,.bt-mini,.bt-tab,.bt-avedit-tab,.bt-q-submit,.bt-q-btn):active:not(:disabled){scale:.96}
-@media (prefers-reduced-motion:reduce){.bt-thumb,.bt-tour-spot,.bt-tour-card{transition:none}.bt-panel-view>[data-move],.bt-drawer-name-input,.bt-veil,.bt-pop-in,.bt-token,.bt-drop,.bt-newchat,.bt-option-hint,.bt-connector-form,.bt-settings-head>*,.bt-tour-spot,.bt-tour-card,.bt-main-pill[data-confirm],.bt-main-pill[aria-pressed=true] .bt-main-pill-mark{animation:none}}
+@media (prefers-reduced-motion:reduce){.bt-thumb,.bt-tour-spot,.bt-tour-card{transition:none}.bt-panel-view>[data-move],.bt-drawer-name-input,.bt-veil,.bt-pop-in,.bt-token,.bt-drop,.bt-newchat,.bt-option-hint,.bt-connector-form,.bt-settings-head>*,.bt-tour-spot,.bt-tour-card{animation:none}}
 /* Safe-area padding where full-screen layers and bottom regions meet the device's own bars. */
 .bt-ui-dialog-mask{padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}
 .bt-ui-dialog-mask[data-variant="console"]{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}

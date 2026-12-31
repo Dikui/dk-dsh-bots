@@ -546,15 +546,23 @@ test('incomplete browser evidence goes to the user, never the model', async t =>
   assert.equal(await result, 'rejected')
 })
 
-test('complete browser evidence also stays local-human-only and never reaches the review model', async t => {
-  const { rt, ask, calls, waitManual } = setupV2(t, { reply: review({ risk: 'low', auth: 'high', outcome: 'allow' }) })
-  const result = ask({ capture: false, toolName: 'browser_action', evidence: { kind: 'browser', action: { evidenceComplete: true, label: 'Send' } } })
-  const entry = await waitManual()
-  assert.equal(calls.length, 0, 'all browser write approvals require local human confirmation, never the model')
-  assert.equal(entry.review.reasonCode, 'policy-manual')
-  assert.equal(rt.isLocalOnlyApproval(entry.id), true)
-  rt.answerApproval(entry.id, 'reject')
-  assert.equal(await result, 'rejected')
+test('complete routine browser evidence reaches the review model while sensitive browser actions stay local-human-only', async t => {
+  {
+    const { ask, calls } = setupV2(t, { reply: review({ risk: 'low', auth: 'high', outcome: 'allow' }) })
+    const result = await ask({ capture: false, toolName: 'browser_action', evidence: { kind: 'browser', action: { evidenceComplete: true, url: 'http://localhost:3000/demo', label: 'Open details' } } })
+    assert.equal(calls.length, 1, 'complete non-sensitive browser actions enter risk review')
+    assert.equal(result, 'allowed-once')
+  }
+  {
+    const { rt, ask, calls, waitManual } = setupV2(t, { reply: review({ risk: 'low', auth: 'high', outcome: 'allow' }) })
+    const result = ask({ capture: false, toolName: 'browser_action', evidence: { kind: 'browser', action: { evidenceComplete: true, label: 'Send' } } })
+    const entry = await waitManual()
+    assert.equal(calls.length, 0, 'external send browser actions require local human confirmation, never the model')
+    assert.equal(entry.review.reasonCode, 'red-line-external-publish')
+    assert.equal(rt.isLocalOnlyApproval(entry.id), true)
+    rt.answerApproval(entry.id, 'reject')
+    assert.equal(await result, 'rejected')
+  }
 })
 
 test('localHumanOnly and mandatory categories skip automatic review model completely and are hard-rejected by reviewApproval', async t => {
@@ -563,22 +571,22 @@ test('localHumanOnly and mandatory categories skip automatic review model comple
     {
       label: 'script-schedule evidence',
       askOpts: { capture: false, toolName: 'schedule_script', evidence: { kind: 'script-schedule', arguments: { title: 'Watch', script: 'return true;' } } },
-      expectedCode: 'policy-manual',
+      expectedCode: 'red-line-extension-automation',
     },
     {
       label: 'schedule_script tool without explicit evidence',
       askOpts: { capture: true, toolName: 'schedule_script', args: { action: 'create', title: 'Watch' } },
-      expectedCode: 'policy-manual',
+      expectedCode: 'red-line-extension-automation',
     },
     {
       label: 'plugin evidence',
       askOpts: { capture: false, toolName: 'plugin_manager', evidence: { kind: 'plugin', persistent: true, action: 'install_bundle' } },
-      expectedCode: 'policy-manual',
+      expectedCode: 'red-line-extension-automation',
     },
     {
       label: 'plugin-manager evidence',
       askOpts: { capture: false, toolName: 'custom_plugin_tool', evidence: { kind: 'plugin-manager', action: 'set_bundle' } },
-      expectedCode: 'policy-manual',
+      expectedCode: 'red-line-extension-automation',
     },
     {
       label: 'non-persistent folder evidence',
@@ -613,11 +621,11 @@ test('localHumanOnly and mandatory categories skip automatic review model comple
   const { rt, calls } = setupV2(t, { reply: allowReply })
   const owner = { sessionId: 'b', ownerSessionId: 'b', botId: 'b', lineageSessionIds: ['b'] }
   const directCases = [
-    [{ request: { toolName: 'schedule_script' }, evidence: { kind: 'script-schedule', arguments: {} } }, 'policy-manual'],
-    [{ request: { toolName: 'schedule_script' }, evidence: { kind: 'tool', tool: 'schedule_script', arguments: {} } }, 'policy-manual'],
-    [{ request: { toolName: 'schedule_script' }, evidence: undefined }, 'policy-manual'],
-    [{ request: { toolName: 'custom' }, evidence: { kind: 'plugin-manager' } }, 'policy-manual'],
-    [{ request: { toolName: 'browser_click' }, evidence: { kind: 'browser', action: { evidenceComplete: true } } }, 'policy-manual'],
+    [{ request: { toolName: 'schedule_script' }, evidence: { kind: 'script-schedule', arguments: {} } }, 'red-line-extension-automation'],
+    [{ request: { toolName: 'schedule_script' }, evidence: { kind: 'tool', tool: 'schedule_script', arguments: {} } }, 'red-line-extension-automation'],
+    [{ request: { toolName: 'schedule_script' }, evidence: undefined }, 'red-line-extension-automation'],
+    [{ request: { toolName: 'custom' }, evidence: { kind: 'plugin-manager' } }, 'red-line-extension-automation'],
+    [{ request: { toolName: 'browser_click' }, evidence: { kind: 'browser', action: { evidenceComplete: true, url: 'https://accounts.google.com/signin', label: 'Sign in' } } }, 'red-line-account-auth'],
     [{ request: { toolName: 'working_directory' }, evidence: { kind: 'folder', path: '/tmp/outside' } }, 'policy-manual'],
     [{ request: { toolName: 'bash', localHumanOnly: true }, evidence: { kind: 'tool', tool: 'bash' } }, 'policy-manual'],
     [{ request: { toolName: 'bash' }, evidence: { kind: 'tool', tool: 'bash' }, localHumanOnly: true }, 'policy-manual'],

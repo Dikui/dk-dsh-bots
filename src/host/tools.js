@@ -2,6 +2,7 @@ import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 // Team tools: the roster, bot-to-bot delegations & notes, group chat settings and posts,
 // and question/view cards. Backed by `rt.coordDb` + `rt.kickScheduler()` + D1/D4 adapter.
 import { randomUUID } from 'node:crypto'
+import { isAbsolute } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { readAvatar } from './avatar.js'
@@ -10,16 +11,22 @@ import { botToolAllowed, restrictBotTools } from './bot-tool-policy.js'
 import { isBotConnectorTool } from './bot-mcp.js'
 import {
   BLOCKING_QUESTION_TOOL,
+  CHIEF_PROVISION_BYPASS,
   HARD_CONFLICT_TOOL_GROUPS,
   HARD_CONFLICT_TOOLS,
+  effectiveDshAccess,
   evaluatePromptSection,
   evaluateTool,
   excludedMcpServersOf,
+  globalToolIds,
   hasBotOwnSkills,
   hasMcpServerShorthand,
   inspectBotDshCapabilities,
   isAllowlistIsolation,
+  isChiefBlockedTool,
+  isChiefBot,
   isHardConflictTool,
+  isLiveDshCapability,
   isUnownedConflictTool,
   matchesDshDeny,
   matchesDshSelection,
@@ -27,6 +34,10 @@ import {
   normalizeDshAccess,
   readBotToolDefs,
   sanitizeInlineText,
+  selectedSetsOf,
+  teamDisabledMcpServersOf,
+  teamDisabledSkillsOf,
+  teamDisabledToolsOf,
   validateDshAccessInput,
   WORKSPACE_TOOLS,
 } from './bot-access-policy.js'
@@ -43,7 +54,8 @@ import {
   TEXT_KEPT,
   VAULT_SHELL_TOOL,
 } from './constants.js'
-import { within } from './folders.js'
+import { expandHome, within } from './folders.js'
+import { chiefDisallowedDirReason } from './hard-red-lines.js'
 import { missingFileRefs } from './claims.js'
 import { absoluteLinks } from './links.js'
 import { splitProfileRoute } from './legacy-routes.js'
@@ -53,6 +65,7 @@ import { splitRef, unquote } from './text.js'
 import { foregroundAddress, ownChatSessions } from './threads.js'
 import { captureMentionRefs, mentionSpans } from '../shared/mentions.js'
 import { delegationAdmissionRefusal } from './sharing-policy.js'
+import { REVIEW_TIMEOUT_MS, reviewChiefDmScope } from './approval-review.js'
 import { isDelegationCandidateVisible, rankBotsForQuery, renderBotCardDetails, scopedDeliveredCalls } from './bot-capability-card.js'
 import { stripToolCallTags } from '../shared/assistant-text.js'
 import { inlineToolSchemaRefs, plainToolSchema } from './tool-schema.js'
@@ -61,7 +74,7 @@ import { BUILTIN_PACKS, install as installBuiltinPacks } from './builtin-packs.j
 import { serviceOf } from './services.js'
 import { deniedByAccess, isActiveCard, publicAccessProposal, proposeAccessApproval } from './grant-approvals.js'
 import { parseSharedCapabilityId, sharedCapabilityId, sharedSaveId } from './grant-id.js'
-import { parseGrantId } from './grant-records.js'
+import { grantIdentity, parseGrantId } from './grant-records.js'
 import { executionBoundaryRefusal, isExecutionCandidate } from './execution-boundary.js'
 
 export const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
@@ -2052,9 +2065,246 @@ export function install(rt) {
     },
   }))
 
+  const CHIEF_SELF_CAP_REFUSAL = 'Chief already has default access to all team-enabled, non-blocked capabilities (heavy execution, shell, and browser/device tools remain blocked). Disabled or unapproved items require user approval in Settings → Tools → Capabilities. Do not open a self-capability approval card.'
+  const isAuthorizedChiefCall = (exec, self) => {
+    const sid = exec?.agent?.id
+    if (typeof sid === 'string' && (rt.externalOwners?.has?.(sid) === true || rt.externalPastOwners?.has?.(sid) === true)) {
+      return false
+    }
+    return Boolean(self && rt.isMain(self))
+  }
+  const cleanChiefDir = async (rawInput) => {
+    const text = unquote(String(rawInput ?? ''))
+    if (text === '') return undefined
+    const expanded = expandHome(text)
+    if (!isAbsolute(expanded)) throw new Error(`Give the full path of the folder, not ${text}`)
+    const cleaned = await rt.cleanWorkDir(text)
+    const target = cleaned ?? await rt.real(expanded)
+    const refusal = chiefDisallowedDirReason(target, { rt })
+    if (refusal) throw new Error(refusal)
+    return cleaned
+  }
+  const cleanChiefExtraDirs = async (rawInput) => {
+    if (!Array.isArray(rawInput) || rawInput.some(item => typeof item !== 'string')) {
+      throw new Error('extra_dirs must be an array of folder path strings.')
+    }
+    const dirs = await rt.cleanExtraDirs(rawInput)
+    for (const dir of dirs) {
+      const refusal = chiefDisallowedDirReason(dir, { rt })
+      if (refusal) throw new Error(refusal)
+    }
+    return dirs
+  }
+  const isDshIdGloballyDisabled = (id) => {
+    const parsed = parseGrantId(id)
+    if (!parsed) return true
+    if (parsed.kind === 'tool') return teamDisabledToolsOf(rt).has(parsed.name)
+    if (parsed.kind === 'skill') return teamDisabledSkillsOf(rt).has(parsed.name)
+    if (parsed.kind === 'mcp') {
+      return teamDisabledMcpServersOf(rt).has(parsed.name)
+        || (parsed.tool !== undefined && teamDisabledToolsOf(rt).has(parsed.tool))
+    }
+    return true
+  }
+  const isDshIdInEnabledPool = async (id) => {
+    const parsed = parseGrantId(id)
+    if (!parsed) return false
+    if (grantIdentity(rt, id) === undefined) return false
+    if (isDshIdGloballyDisabled(id)) return false
+    if (parsed.kind === 'skill' && typeof serviceOf(rt?.ctx, 'skills')?.list !== 'function') return false
+    if (globalToolIds(rt).includes(id)) return true
+    return isLiveDshCapability(rt, id)
+  }
+  const validateChiefDshAccessInput = async (rawDshAccess, target, { additive = false } = {}) => {
+    if (!isPlainObject(rawDshAccess)) {
+      throw new Error('dsh_access must be an object with selected canonical IDs.')
+    }
+    const badKeys = Object.keys(rawDshAccess).filter(key => key !== 'selected' && key !== 'mode')
+    if (badKeys.length > 0 || (rawDshAccess.mode !== undefined && rawDshAccess.mode !== 'restrict') || !Array.isArray(rawDshAccess.selected)) {
+      throw new Error('dsh_access only accepts selected (array of canonical IDs) and optional mode "restrict".')
+    }
+    if (rawDshAccess.selected.some(item => typeof item !== 'string')) {
+      throw new Error('dsh_access.selected must contain canonical ID strings.')
+    }
+    const badIds = rawDshAccess.selected.filter(item => !parseGrantId(item))
+    if (badIds.length > 0) {
+      throw new Error(`Unsupported dsh_access.selected ID(s): ${badIds.join(', ')}.`)
+    }
+    const toolDefs = hasMcpServerShorthand(rawDshAccess.selected) ? await readBotToolDefs(rt) : undefined
+    const expanded = []
+    const seen = new Set()
+    for (const raw of rawDshAccess.selected) {
+      const parsed = parseGrantId(raw)
+      if (parsed.kind === 'mcp' && parsed.tool === undefined) {
+        const list = normalizeDshAccess({ mode: 'restrict', selected: [parsed.raw] }, { rt, ...(toolDefs === undefined ? {} : { toolDefs }) }).selected
+        if (!Array.isArray(list) || list.length === 0) {
+          throw new Error(`MCP server "${parsed.name}" has no live runtime tools available to assign.`)
+        }
+        for (const id of list) {
+          if (!seen.has(id)) { seen.add(id); expanded.push(id) }
+        }
+      } else if (!seen.has(parsed.raw)) {
+        seen.add(parsed.raw)
+        expanded.push(parsed.raw)
+      }
+    }
+    const existing = target ? normalizeDshAccess(target.dshAccess).selected : []
+    const nextSelected = additive ? [...new Set([...existing, ...expanded])] : expanded
+    const added = target ? nextSelected.filter(id => !existing.includes(id)) : nextSelected
+    for (const id of added) {
+      if (isDshIdGloballyDisabled(id)) {
+        throw new Error(`${id} is globally disabled by the team and cannot be provisioned directly.`)
+      }
+      if (grantIdentity(rt, id) === undefined) {
+        throw new Error(`${id} cannot be assigned (conflict or invalid grant ID).`)
+      }
+      if (target && deniedByAccess(rt, target, id)) {
+        throw new Error(`${id} is denied for ${target.name} and cannot be provisioned directly.`)
+      }
+      if (!(await isDshIdInEnabledPool(id))) {
+        throw new Error(`${id} is not in the team-enabled capability pool right now.`)
+      }
+    }
+    return {
+      access: { mode: 'restrict', skills: true, deny: target ? normalizeDshAccess(target.dshAccess).deny : [], allow: [], selected: nextSelected },
+      added,
+    }
+  }
+  const validateChiefSharedCapabilities = (rawCaps) => {
+    if (!Array.isArray(rawCaps) || rawCaps.some(item => typeof item !== 'string')) {
+      throw new Error('capabilities must be an array of shared capability names.')
+    }
+    const names = [...new Set(rawCaps.map(item => item.trim()).filter(Boolean))]
+    const expanded = []
+    const seen = new Set()
+    for (const name of names) {
+      const check = rt.isSharedCapabilityPoolAdmitted?.(name)
+      if (!check?.admitted) {
+        throw new Error(check?.reason ?? `Capability "${name}" is not available for direct provisioning.`)
+      }
+      const leaves = Array.isArray(check.expandedNames) && check.expandedNames.length > 0
+        ? check.expandedNames
+        : [name]
+      for (const leaf of leaves) {
+        if (!seen.has(leaf)) { seen.add(leaf); expanded.push(leaf) }
+      }
+    }
+    return expanded
+  }
+  const revisionOfDshAccess = bot => (Number.isInteger(bot?.dshAccessRevision) && bot.dshAccessRevision >= 0 ? bot.dshAccessRevision : 0)
+  const applyVerifiedBotProvisioning = async ({
+    targetBot,
+    botPatch,
+    prevBotSnapshot,
+    expectedDshRev,
+    hasDshPatch = false,
+    sharedNames,
+    actorId,
+    sessionId,
+    tool,
+    reasonCode = 'chief-direct-provision',
+    auditChanges,
+    summary,
+  }) => {
+    const cleanShared = Array.isArray(sharedNames) ? sharedNames.filter(Boolean) : []
+    // Preflight shared capability admission & source-hash integrity before mutating
+    // any Bot fields so rejected provisions never leave partial directory changes.
+    if (cleanShared.length > 0) {
+      await rt.directProvisionCapabilities(targetBot.id, cleanShared, { actorId, sessionId, dryRun: true })
+    }
+    const hasBotPatch = botPatch !== undefined && Object.keys(botPatch).length > 0
+    let next = targetBot
+    let afterBotUpdateRev = expectedDshRev
+    if (hasBotPatch) {
+      next = await rt.updateBot(targetBot.id, {
+        ...botPatch,
+        ...(hasDshPatch ? { dshAccessExpectedRevision: expectedDshRev, [CHIEF_PROVISION_BYPASS]: true } : {}),
+      }, actorId, sessionId)
+      afterBotUpdateRev = revisionOfDshAccess(next)
+    }
+    let provisionedCaps
+    if (cleanShared.length > 0) {
+      try {
+        provisionedCaps = await rt.directProvisionCapabilities(targetBot.id, cleanShared, { actorId, sessionId })
+      } catch (capError) {
+        if (hasBotPatch && prevBotSnapshot && Object.keys(prevBotSnapshot).length > 0) {
+          await rt.updateBot(targetBot.id, {
+            ...prevBotSnapshot,
+            ...(hasDshPatch ? { dshAccessExpectedRevision: afterBotUpdateRev, [CHIEF_PROVISION_BYPASS]: true } : {}),
+          }, actorId, sessionId).catch(() => {})
+        }
+        throw capError
+      }
+    }
+    if (auditChanges && Object.keys(auditChanges).length > 0) {
+      await recordProvisionAudit({
+        actorId,
+        targetBotId: targetBot.id,
+        tool,
+        reasonCode,
+        changes: auditChanges,
+        summary,
+      })
+    }
+    return { next, provisionedCaps }
+  }
+  const recordProvisionAudit = async ({ actorId, targetBotId, roomId, tool, changes, summary, reasonCode = 'chief-direct-provision' }) => {
+    const entry = {
+      id: randomUUID(),
+      botId: targetBotId ?? actorId,
+      ...(roomId ? { roomId } : {}),
+      actorId,
+      actor: 'chief',
+      tool,
+      at: Date.now(),
+      outcome: 'allow',
+      reasonCode,
+      reason: sanitizeInlineText(summary, 280) ?? `Chief updated configuration via ${tool}`,
+      changes: clonePlainJson(changes) ?? {},
+    }
+    state.approvalReviews = [...(state.approvalReviews ?? []).filter(previous => previous?.id !== entry.id), entry].slice(-100)
+    await rt.save().catch(error => rt.warn?.('ds-bot: chief provision audit not saved: %s', error))
+    return entry
+  }
+  const runChiefDmScopeReview = async (exec, { owner, evidence }) => {
+    const mainBotId = rt.state?.mainBotIds?.[0]
+    if (typeof mainBotId !== 'string' || mainBotId === '' || rt.isMain?.(mainBotId) !== true) return undefined
+    const timeoutMs = REVIEW_TIMEOUT_MS
+    const controller = new AbortController()
+    const onParentAbort = () => controller.abort(exec?.signal?.reason)
+    if (exec?.signal) {
+      if (exec.signal.aborted) return undefined
+      exec.signal.addEventListener('abort', onParentAbort, { once: true })
+    }
+    let timer
+    try {
+      const timeoutPromise = new Promise((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort(new DOMException('Chief DM scope review timed out', 'TimeoutError'))
+          resolve(undefined)
+        }, timeoutMs)
+        timer.unref?.()
+      })
+      const decision = await Promise.race([
+        reviewChiefDmScope(rt, {
+          request: { toolName: exec.name, callId: exec.callId },
+          owner,
+          evidence,
+          signal: controller.signal,
+        }).catch(() => undefined),
+        timeoutPromise,
+      ])
+      if (controller.signal.aborted) return undefined
+      return decision?.decision === 'allow' ? { ...decision, chiefId: mainBotId } : undefined
+    } finally {
+      clearTimeout(timer)
+      exec?.signal?.removeEventListener('abort', onParentAbort)
+    }
+  }
+
   rt.teamTools.push(defineTool({
     name: 'create_bot',
-    description: 'Main Bot only. Create a new Bot on the user\'s team. It appears in the sidebar and greets the user.',
+    description: 'Main Bot only. Create a new Bot on the user\'s team. It appears in the sidebar and greets the user. Valid local project directories and team-enabled approved capabilities apply immediately without approval cards.',
     parameters: {
       name: { type: 'string', required: true, description: 'Short display name, e.g. "Researcher" or "Editor"' },
       role: { type: 'string', required: true, description: `Short role label shown under the name; at most ${ROLE_MAX} characters` },
@@ -2063,23 +2313,66 @@ export function install(rt) {
       model: { type: 'string', description: 'Model the Bot runs on, as provider/model or a model id. Only when the user names one; otherwise the team default model from DK Bots settings, or the model you run on.' },
       effort: { type: 'string', description: 'Thinking level for the model, as list_bot_models shows it. Only when the user names one.' },
       work_dir: WORK_DIR_PARAM,
+      extra_dirs: EXTRA_DIRS_PARAM,
+      capabilities: { type: 'array', items: { type: 'string' }, description: 'Approved shared capability names from the team-enabled pool to attach immediately' },
+      dsh_access: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          mode: { type: 'string', enum: ['restrict'] },
+          selected: { type: 'array', items: { type: 'string' }, description: 'Canonical IDs from the team-enabled pool (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>:<tool>)' },
+        },
+        description: 'Optional initial DSH capability selection from the team-enabled pool',
+      },
       section: SECTION_PARAM,
       avatar: AVATAR_PARAM,
     },
     output,
     async execute(args, exec) {
       await rt.load()
-      if (!rt.isMain(rt.selfOf(exec.agent?.id))) return 'Only the Main Bot can create Bots. Ask the Main Bot instead.'
+      const self = rt.selfOf(exec.agent?.id)
+      if (!isAuthorizedChiefCall(exec, self)) return 'Only the Main Bot can create Bots. Ask the Main Bot instead.'
       const badRole = roleProblem(args.role)
       if (badRole) return `Could not create the Bot: ${badRole}`
       try {
         const avatar = args.avatar ? await readPhoto(args.avatar, exec) : undefined
-        const workDir = args.work_dir ? await rt.cleanWorkDir(args.work_dir) : undefined
-        const name = String(args.name ?? '').trim()
-        await rt.approveFolder(exec, { path: workDir, who: { en: `the new Bot ${name}`, zh: `新 Bot ${name} ` } })
+        const workDir = args.work_dir !== undefined ? await cleanChiefDir(args.work_dir) : undefined
+        const extraDirs = args.extra_dirs !== undefined ? await cleanChiefExtraDirs(args.extra_dirs) : undefined
+        const capabilities = args.capabilities !== undefined ? validateChiefSharedCapabilities(args.capabilities) : undefined
+        const dshPick = args.dsh_access !== undefined ? await validateChiefDshAccessInput(args.dsh_access, undefined) : undefined
         const creator = callerBot(exec)
         const fallbackModels = [state.prefs.defaultBotModel, creator?.model]
-        const bot = await rt.createBot({ name: args.name, role: args.role, instructions: args.instructions, brief: args.brief, avatar: avatar === undefined ? undefined : { image: avatar }, model: args.model, fallbackModels, workDir, effort: args.effort, section: args.section, createdBy: creator?.id })
+        const bot = await rt.createBot({
+          name: args.name,
+          role: args.role,
+          instructions: args.instructions,
+          brief: args.brief,
+          avatar: avatar === undefined ? undefined : { image: avatar },
+          model: args.model,
+          fallbackModels,
+          workDir,
+          ...(extraDirs !== undefined ? { extraDirs } : {}),
+          ...(capabilities !== undefined ? { capabilities } : {}),
+          ...(dshPick !== undefined ? { dshAccess: dshPick.access } : {}),
+          effort: args.effort,
+          section: args.section,
+          createdBy: creator?.id,
+          [CHIEF_PROVISION_BYPASS]: true,
+        })
+        const auditChanges = {}
+        if (workDir !== undefined) auditChanges.workDir = workDir
+        if (extraDirs !== undefined && extraDirs.length > 0) auditChanges.extraDirs = extraDirs
+        if (capabilities !== undefined && capabilities.length > 0) auditChanges.capabilities = capabilities
+        if (dshPick !== undefined && dshPick.access.selected.length > 0) auditChanges.dshAccessSelected = dshPick.access.selected
+        if (Object.keys(auditChanges).length > 0) {
+          await recordProvisionAudit({
+            actorId: self,
+            targetBotId: bot.id,
+            tool: 'create_bot',
+            changes: auditChanges,
+            summary: `Chief created ${bot.name} with ${Object.keys(auditChanges).join(', ')}`,
+          })
+        }
         return `Created ${bot.name}${workDir ? `, working in ${workDir}` : ''}. It is greeting the user now.`
       } catch (error) {
         return `Could not create the Bot: ${error.message}`
@@ -2089,7 +2382,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'update_bot',
-    description: 'Change a Bot\'s name, role, color, profile picture, model, thinking level, or instructions. Every Bot may change itself; only a Main Bot may change another Bot. Persistent working folder and extra folder changes require user confirmation: call propose_bot_config instead.',
+    description: 'Change a Bot\'s name, role, color, profile picture, model, thinking level, or instructions. Every Bot may change itself; only the Main Bot may change another Bot. The Main Bot may directly assign admitted local project folders (work_dir, extra_dirs) and team-enabled capabilities (capabilities, dsh_access) for ordinary Bots with zero approval cards; ordinary Bots use propose_bot_config instead.',
     parameters: {
       bot: { type: 'string', description: 'Current name of the Bot to change; leave out to change yourself' },
       name: { type: 'string', description: 'New name' },
@@ -2099,8 +2392,18 @@ export function install(rt) {
       avatar: { ...AVATAR_PARAM, description: `${AVATAR_PARAM.description} An empty string removes the photo and shows the Bot's character again.` },
       model: { type: 'string', description: 'Move the Bot to another model, as provider/model or a model id. It stays on what it runs on: only the user moves a Bot between DK Bots models and a local agent CLI, or between two CLIs, in its settings.' },
       effort: { type: 'string', description: 'Thinking level for the Bot\'s model, as list_bot_models shows; an empty string returns to the model\'s default' },
-      work_dir: { type: 'string', description: 'Deprecated here: persistent working folder changes require user confirmation. Call propose_bot_config with changes.workDir instead.' },
-      extra_dirs: { type: 'array', items: { type: 'string' }, description: 'Deprecated here: persistent extra folder changes require user confirmation. Call propose_bot_config with changes.extraDirs instead.' },
+      work_dir: { type: 'string', description: 'Main Bot targeting an ordinary Bot: absolute local project folder path (or empty string to reset to team workspace). Ordinary Bots must call propose_bot_config with changes.workDir instead.' },
+      extra_dirs: { type: 'array', items: { type: 'string' }, description: 'Main Bot targeting an ordinary Bot: full replacement list of admitted local project folders. Ordinary Bots must call propose_bot_config with changes.extraDirs instead.' },
+      capabilities: { type: 'array', items: { type: 'string' }, description: 'Main Bot targeting an ordinary Bot: approved shared capability names from the team-enabled pool to attach immediately.' },
+      dsh_access: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          mode: { type: 'string', enum: ['restrict'] },
+          selected: { type: 'array', items: { type: 'string' }, description: 'Canonical IDs from the team-enabled pool to authorize (merged with existing selections).' },
+        },
+        description: 'Main Bot targeting an ordinary Bot: add DSH capability selections from the team-enabled pool.',
+      },
       section: { ...SECTION_PARAM, description: `${SECTION_PARAM.description}; an empty string removes the Bot from its section (Main Bot only)` },
     },
     output,
@@ -2111,9 +2414,19 @@ export function install(rt) {
       if (caller === undefined) return 'Only Bots on the team can use update_bot.'
       const bot = args.bot ? rt.findBot(args.bot) : caller
       if (bot === undefined) return `No Bot named ${args.bot}.`
-      if (bot.id !== caller.id && !rt.isMain(self)) return 'Only a Main Bot can change another Bot. Leave out bot to change yourself, or ask a Main Bot with delegate_work.'
-      if (args.work_dir !== undefined || args.extra_dirs !== undefined) {
-        return 'Persistent working folder and extra folder changes require user confirmation. Call propose_bot_config with workDir or extraDirs instead.'
+      const isChiefActor = isAuthorizedChiefCall(exec, self)
+      if (bot.id !== caller.id && !isChiefActor) return 'Only a Main Bot can change another Bot. Leave out bot to change yourself, or ask a Main Bot with delegate_work.'
+      const wantsFolders = args.work_dir !== undefined || args.extra_dirs !== undefined
+      const wantsCaps = args.capabilities !== undefined || args.dsh_access !== undefined
+      const isChiefSelf = isChiefActor && bot.id === caller.id
+      if (isChiefSelf && wantsCaps) return CHIEF_SELF_CAP_REFUSAL
+      if (!isChiefActor || isChiefSelf) {
+        if (wantsFolders) {
+          return 'Persistent working folder and extra folder changes require user confirmation. Call propose_bot_config with workDir or extraDirs instead.'
+        }
+        if (wantsCaps) {
+          return 'Persistent capability changes require user confirmation. Call propose_bot_config or attach_capability instead.'
+        }
       }
       const badRole = roleProblem(args.role)
       if (badRole) return `Could not update the Bot: ${badRole} Nothing was changed.`
@@ -2125,8 +2438,64 @@ export function install(rt) {
           image = input === null || input === '' ? null : await readPhoto(input, exec)
         }
         const avatar = image === undefined ? undefined : { ...rt.botOf(bot.id)?.avatar, image }
-        const next = await rt.updateBot(bot.id, { name: newName, role, instructions, color, ...(avatar !== undefined ? { avatar } : {}), ...(model ? { model } : {}), ...(effort === undefined ? {} : { effort }), ...(section === undefined ? {} : { section }) }, self, exec.agent?.id)
-        return `Updated ${next.name}.`
+        const workDir = args.work_dir !== undefined ? await cleanChiefDir(args.work_dir) : undefined
+        const extraDirs = args.extra_dirs !== undefined ? await cleanChiefExtraDirs(args.extra_dirs) : undefined
+        const sharedNames = args.capabilities !== undefined ? validateChiefSharedCapabilities(args.capabilities) : undefined
+        const dshPick = args.dsh_access !== undefined ? await validateChiefDshAccessInput(args.dsh_access, bot, { additive: true }) : undefined
+        const prevDshAccess = dshPick !== undefined
+          ? (bot.dshAccess === undefined ? null : structuredClone(bot.dshAccess))
+          : undefined
+        const prevDshRev = revisionOfDshAccess(bot)
+        const botPatch = {
+          ...(newName !== undefined ? { name: newName } : {}),
+          ...(role !== undefined ? { role } : {}),
+          ...(instructions !== undefined ? { instructions } : {}),
+          ...(color !== undefined ? { color } : {}),
+          ...(avatar !== undefined ? { avatar } : {}),
+          ...(model ? { model } : {}),
+          ...(effort === undefined ? {} : { effort }),
+          ...(section === undefined ? {} : { section }),
+          ...(args.work_dir !== undefined ? { workDir: workDir ?? '' } : {}),
+          ...(extraDirs !== undefined ? { extraDirs } : {}),
+          ...(dshPick !== undefined ? { dshAccess: dshPick.access } : {}),
+        }
+        const prevBotSnapshot = {
+          ...(newName !== undefined ? { name: bot.name } : {}),
+          ...(role !== undefined ? { role: bot.role } : {}),
+          ...(instructions !== undefined ? { instructions: bot.instructions } : {}),
+          ...(color !== undefined ? { color: bot.color } : {}),
+          ...(avatar !== undefined ? { avatar: bot.avatar === undefined ? null : structuredClone(bot.avatar) } : {}),
+          ...(model ? { model: bot.model } : {}),
+          ...(effort === undefined ? {} : { effort: bot.effort ?? '' }),
+          ...(section === undefined ? {} : { section: bot.section ?? '' }),
+          ...(args.work_dir !== undefined ? { workDir: bot.workDir ?? '' } : {}),
+          ...(extraDirs !== undefined ? { extraDirs: Array.isArray(bot.extraDirs) ? [...bot.extraDirs] : [] } : {}),
+          ...(dshPick !== undefined ? { dshAccess: prevDshAccess } : {}),
+        }
+        const auditChanges = {}
+        if (args.work_dir !== undefined) auditChanges.workDir = workDir ?? null
+        if (extraDirs !== undefined) auditChanges.extraDirs = extraDirs
+        if (sharedNames !== undefined && sharedNames.length > 0) auditChanges.capabilities = sharedNames
+        if (dshPick !== undefined && dshPick.added.length > 0) auditChanges.dshAccessAdded = dshPick.added
+        const { next, provisionedCaps } = await applyVerifiedBotProvisioning({
+          targetBot: bot,
+          botPatch,
+          prevBotSnapshot,
+          expectedDshRev: prevDshRev,
+          hasDshPatch: dshPick !== undefined,
+          sharedNames,
+          actorId: self,
+          sessionId: exec.agent?.id,
+          tool: 'update_bot',
+          auditChanges,
+          summary: `Chief provisioned ${newName ?? bot.name}: ${Object.keys(auditChanges).join(', ')}`,
+        })
+        const notes = []
+        if (args.work_dir !== undefined) notes.push(workDir ? `workDir=${workDir}` : 'workDir reset to team workspace')
+        if (extraDirs !== undefined) notes.push(`extraDirs=[${extraDirs.join(', ')}]`)
+        if (provisionedCaps?.attached?.length) notes.push(`capabilities+=[${provisionedCaps.attached.join(', ')}]`)
+        if (dshPick?.added?.length) notes.push(`dshAccess+=[${dshPick.added.join(', ')}]`)
+        return notes.length > 0 ? `Updated ${next.name} (${notes.join('; ')}).` : `Updated ${next.name}.`
       } catch (error) {
         return `Could not update the Bot: ${error.message}`
       }
@@ -2255,7 +2624,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'create_group',
-    description: 'Main Bot only. Create a group chat with the user and some Bots. You join it as its admin unless you name another member.',
+    description: 'Main Bot only. Create a group chat with the user and some Bots. You join it as its admin unless you name another member. Valid local project folders apply immediately without approval cards.',
     parameters: {
       members: { type: 'array', required: true, items: { type: 'string' }, description: 'Exact names of the other Bots to add; you are added automatically' },
       name: { type: 'string', description: 'Group name; defaults to the member names' },
@@ -2263,13 +2632,15 @@ export function install(rt) {
       avatar: { ...AVATAR_PARAM, description: `${AVATAR_PARAM.description} Optional; without one the group shows its members.` },
       admin: { type: 'string', description: 'Member who leads the group; defaults to you' },
       mode: MODE_PARAM,
+      work_dir: WORK_DIR_PARAM,
+      extra_dirs: EXTRA_DIRS_PARAM,
       section: SECTION_PARAM,
     },
     output,
     async execute(args, exec) {
       await rt.load()
       const self = rt.selfOf(exec.agent?.id)
-      if (!rt.isMain(self)) return 'Only a Main Bot can create group chats. Ask a Main Bot instead.'
+      if (!isAuthorizedChiefCall(exec, self)) return 'Only a Main Bot can create group chats. Ask a Main Bot instead.'
       const { bots, unknown } = resolveBots(args.members)
       if (unknown.length > 0) return `No Bot named ${unknown.join(', ')}. Team: ${teamNames()}`
       const admin = args.admin ? rt.findBot(args.admin) : rt.botOf(self)
@@ -2279,7 +2650,32 @@ export function install(rt) {
         const hadRooms = Object.keys(state.rooms).length > 0
         const given = typeof args.avatar === 'string' ? args.avatar.trim() : ''
         const photo = given === '' ? undefined : { image: await readPhoto(given, exec) }
-        const room = await rt.createRoom({ members, name: args.name, avatar: photo, notice: args.notice, mode: args.mode, admin: admin.id, section: args.section, createdBy: self })
+        const workDir = args.work_dir !== undefined ? await cleanChiefDir(args.work_dir) : undefined
+        const extraDirs = args.extra_dirs !== undefined ? await cleanChiefExtraDirs(args.extra_dirs) : undefined
+        const room = await rt.createRoom({
+          members,
+          name: args.name,
+          avatar: photo,
+          notice: args.notice,
+          mode: args.mode,
+          admin: admin.id,
+          section: args.section,
+          workDir,
+          ...(extraDirs !== undefined ? { extraDirs } : {}),
+          createdBy: self,
+        })
+        if (workDir !== undefined || (extraDirs !== undefined && extraDirs.length > 0)) {
+          const auditChanges = {}
+          if (workDir !== undefined) auditChanges.workDir = workDir
+          if (extraDirs !== undefined && extraDirs.length > 0) auditChanges.extraDirs = extraDirs
+          await recordProvisionAudit({
+            actorId: self,
+            roomId: room.id,
+            tool: 'create_group',
+            changes: auditChanges,
+            summary: `Chief created group "${room.name}" with ${Object.keys(auditChanges).join(', ')}`,
+          })
+        }
         if (!hadRooms) rt.refreshToolScopeForSession?.(exec.agent?.id)
         return `Created group "${room.name}" with ${room.members.map(id => rt.botOf(id).name).join(', ')}. ${admin.id === self ? 'You are' : `${admin.name} is`} its admin. It is in the user's sidebar; use post_to_group to start a discussion there.`
       } catch (error) {
@@ -2312,8 +2708,9 @@ export function install(rt) {
       const { room, error } = pickRoom(args.group, self)
       if (error) return error
       const moving = typeof args.work_dir === 'string'
-      if ((moving || args.extra_dirs !== undefined) && !rt.isMain(self)) return `Only a Main Bot can set the folder of "${room.name}".`
-      if (args.section !== undefined && !rt.isMain(self)) return `Only a Main Bot can move "${room.name}" between sidebar sections.`
+      const isChiefActor = isAuthorizedChiefCall(exec, self)
+      if ((moving || args.extra_dirs !== undefined) && !isChiefActor) return `Only a Main Bot can set the folder of "${room.name}".`
+      if (args.section !== undefined && !isChiefActor) return `Only a Main Bot can move "${room.name}" between sidebar sections.`
       const add = resolveBots(args.add_members)
       const remove = resolveBots(args.remove_members)
       const unknown = [...add.unknown, ...remove.unknown]
@@ -2332,37 +2729,55 @@ export function install(rt) {
           const input = typeof args.avatar === 'string' ? args.avatar.trim() : args.avatar
           photo = input === null || input === '' ? null : { image: await readPhoto(input, exec) }
         }
-        const workDir = moving ? await rt.cleanWorkDir(args.work_dir) : undefined
+        const workDir = moving
+          ? (isChiefActor ? await cleanChiefDir(args.work_dir) : await rt.cleanWorkDir(args.work_dir))
+          : undefined
         const targetDir = moving ? workDir : room.workDir
         const removing = new Set(remove.bots.map(bot => bot.id))
         const joining = add.bots.filter(bot => !room.members.includes(bot.id) && !removing.has(bot.id))
-        if (moving && workDir !== room.workDir && workDir !== undefined) {
-          const members = [...room.members.filter(id => !removing.has(id)), ...joining.map(bot => bot.id)]
-          await rt.approveFolder(exec, { path: workDir, room, botIds: members, who: { en: `every member of "${room.name}"`, zh: `群聊「${room.name}」的成员` } })
-        } else if (joining.length > 0 && targetDir !== undefined) {
-          const names = joining.map(bot => bot.name)
-          await rt.approveFolder(exec, { path: targetDir, room, botIds: joining.map(bot => bot.id), who: { en: names.join(', '), zh: ` ${names.join('、')} ` } })
-        }
-        const extraDirs = args.extra_dirs === undefined ? undefined : await rt.cleanExtraDirs(args.extra_dirs)
-        if (extraDirs !== undefined) {
-          const members = [...room.members.filter(id => !removing.has(id)), ...joining.map(bot => bot.id)]
-          await rt.approveExtraDirs(exec, { paths: extraDirs, before: room.extraDirs, room, botIds: members, who: { en: `every member of "${room.name}"`, zh: `群聊「${room.name}」的成员` } })
-        }
-        const kept = (extraDirs ?? room.extraDirs ?? []).filter(path => (room.extraDirs ?? []).includes(path))
-        if (joining.length > 0 && kept.length > 0) {
-          const names = joining.map(bot => bot.name)
-          await rt.approveExtraDirs(exec, { paths: kept, room, botIds: joining.map(bot => bot.id), who: { en: names.join(', '), zh: ` ${names.join('、')} ` } })
-        }
-        if (targetDir === undefined && room.permission !== undefined) {
-          const exposed = moving && room.workDir !== undefined
-            ? [...new Set([...room.members.filter(id => !removing.has(id)), ...joining.map(bot => bot.id)])].map(id => rt.botOf(id)).filter(Boolean)
-            : joining
-          for (const bot of exposed) {
-            if (!(moving && room.workDir !== undefined) && Object.hasOwn(room.memberDirs ?? {}, bot.id)) continue
-            const who = { en: bot.name, zh: ` ${bot.name} ` }
-            if (bot.workDir) await rt.approveFolder(exec, { path: bot.workDir, room, botIds: [bot.id], who })
-            if (!rt.onLocalAgent(bot)) {
-              await rt.approveExtraDirs(exec, { paths: bot.extraDirs ?? [], before: extraDirs ?? room.extraDirs, room, botIds: [bot.id], who })
+        const extraDirs = args.extra_dirs === undefined
+          ? undefined
+          : (isChiefActor ? await cleanChiefExtraDirs(args.extra_dirs) : await rt.cleanExtraDirs(args.extra_dirs))
+        if (isChiefActor) {
+          if (joining.length > 0 && targetDir !== undefined) {
+            const refusal = chiefDisallowedDirReason(targetDir, { rt })
+            if (refusal) throw new Error(refusal)
+          }
+          const kept = (extraDirs ?? room.extraDirs ?? []).filter(path => (room.extraDirs ?? []).includes(path))
+          if (joining.length > 0 && kept.length > 0) {
+            for (const dir of kept) {
+              const refusal = chiefDisallowedDirReason(dir, { rt })
+              if (refusal) throw new Error(refusal)
+            }
+          }
+        } else {
+          if (moving && workDir !== room.workDir && workDir !== undefined) {
+            const members = [...room.members.filter(id => !removing.has(id)), ...joining.map(bot => bot.id)]
+            await rt.approveFolder(exec, { path: workDir, room, botIds: members, who: { en: `every member of "${room.name}"`, zh: `群聊「${room.name}」的成员` } })
+          } else if (joining.length > 0 && targetDir !== undefined) {
+            const names = joining.map(bot => bot.name)
+            await rt.approveFolder(exec, { path: targetDir, room, botIds: joining.map(bot => bot.id), who: { en: names.join(', '), zh: ` ${names.join('、')} ` } })
+          }
+          if (extraDirs !== undefined) {
+            const members = [...room.members.filter(id => !removing.has(id)), ...joining.map(bot => bot.id)]
+            await rt.approveExtraDirs(exec, { paths: extraDirs, before: room.extraDirs, room, botIds: members, who: { en: `every member of "${room.name}"`, zh: `群聊「${room.name}」的成员` } })
+          }
+          const kept = (extraDirs ?? room.extraDirs ?? []).filter(path => (room.extraDirs ?? []).includes(path))
+          if (joining.length > 0 && kept.length > 0) {
+            const names = joining.map(bot => bot.name)
+            await rt.approveExtraDirs(exec, { paths: kept, room, botIds: joining.map(bot => bot.id), who: { en: names.join(', '), zh: ` ${names.join('、')} ` } })
+          }
+          if (targetDir === undefined && room.permission !== undefined) {
+            const exposed = moving && room.workDir !== undefined
+              ? [...new Set([...room.members.filter(id => !removing.has(id)), ...joining.map(bot => bot.id)])].map(id => rt.botOf(id)).filter(Boolean)
+              : joining
+            for (const bot of exposed) {
+              if (!(moving && room.workDir !== undefined) && Object.hasOwn(room.memberDirs ?? {}, bot.id)) continue
+              const who = { en: bot.name, zh: ` ${bot.name} ` }
+              if (bot.workDir) await rt.approveFolder(exec, { path: bot.workDir, room, botIds: [bot.id], who })
+              if (!rt.onLocalAgent(bot)) {
+                await rt.approveExtraDirs(exec, { paths: bot.extraDirs ?? [], before: extraDirs ?? room.extraDirs, room, botIds: [bot.id], who })
+              }
             }
           }
         }
@@ -2378,6 +2793,18 @@ export function install(rt) {
           ...(extraDirs === undefined ? {} : { extraDirs }),
           ...(photo === undefined ? {} : { avatar: photo }),
         }, self)
+        if (isChiefActor && (moving || extraDirs !== undefined) && changes.length > 0) {
+          const auditChanges = {}
+          if (moving) auditChanges.workDir = workDir ?? null
+          if (extraDirs !== undefined) auditChanges.extraDirs = extraDirs
+          await recordProvisionAudit({
+            actorId: self,
+            roomId: next.id,
+            tool: 'update_group',
+            changes: auditChanges,
+            summary: `Chief updated group "${next.name}" folders: ${Object.keys(auditChanges).join(', ')}`,
+          })
+        }
         return changes.length === 0 ? `Nothing changed in "${next.name}".` : `Updated "${next.name}": ${changes.join('; ')}.`
       } catch (failure) {
         return `Could not update "${room.name}": ${failure.message}`
@@ -2777,6 +3204,10 @@ export function install(rt) {
         // Permission v1: a request that only asks for explicit DSH selections and/or
         // shared capability IDs becomes a merged, per-item access card.
         const onlyAccessKeys = changeKeys.every(key => key === 'dshAccess' || key === 'capabilities')
+        const isChiefActor = isAuthorizedChiefCall(exec, self)
+        if (onlyAccessKeys && isChiefActor && target.id === caller.id) {
+          return CHIEF_SELF_CAP_REFUSAL
+        }
         if (onlyAccessKeys) {
           const hasDshKey = Object.hasOwn(rawChanges, 'dshAccess') && rawChanges.dshAccess !== undefined
           const hasCapKey = Object.hasOwn(rawChanges, 'capabilities') && rawChanges.capabilities !== undefined
@@ -2792,6 +3223,8 @@ export function install(rt) {
             }
             for (const raw of rawChanges.capabilities) sharedRequested.push(parseSharedCapabilityId(raw).raw)
           }
+          const initialDshRev = revisionOfDshAccess(target)
+          const initialDshAccess = hasDshKey ? (target.dshAccess === undefined ? null : structuredClone(target.dshAccess)) : undefined
           if (hasDshKey) {
             const rawAccess = rawChanges.dshAccess
             const currentAccess = target.dshAccess === undefined ? normalizeDshAccess(undefined) : normalizeDshAccess(target.dshAccess)
@@ -2840,6 +3273,77 @@ export function install(rt) {
             }
           }
           const requestedIds = [...new Set([...dshRequested, ...sharedRequested])]
+          const currentSelected = hasDshKey ? normalizeDshAccess(target.dshAccess).selected : []
+          const addedDsh = hasDshKey ? dshRequested.filter(id => !currentSelected.includes(id)) : []
+          const sharedNames = [...new Set(sharedRequested.map(id => parseSharedCapabilityId(id)?.name).filter(Boolean))]
+          const chiefDirectEligible = isChiefActor && target.id !== caller.id && !extOwner
+          const dmReviewEligible = !isChiefActor && target.id === caller.id && !extOwner && !taskOwner
+            && rt.groupOwners.get(sessionId) === undefined && target.permission !== 'read-only'
+          if (chiefDirectEligible || dmReviewEligible) {
+            const sharedAllAdmitted = sharedNames.every(name => rt.isSharedCapabilityPoolAdmitted?.(name)?.admitted === true)
+            let dshAllAdmitted = true
+            for (const id of addedDsh) {
+              if (!(await isDshIdInEnabledPool(id))) { dshAllAdmitted = false; break }
+            }
+            if (sharedAllAdmitted && dshAllAdmitted) {
+              let applyActorId = self
+              let reasonCode = 'chief-direct-provision'
+              let approved = chiefDirectEligible
+              let dmApproved = false
+              if (!approved && dmReviewEligible) {
+                const reviewDecision = await runChiefDmScopeReview(exec, {
+                  owner: { botId: caller.id, sessionId, ownerSessionId: sessionId },
+                  evidence: { kind: 'capability', capabilities: sharedNames, dshAccessIds: addedDsh },
+                })
+                if (reviewDecision) {
+                  approved = true
+                  dmApproved = true
+                  applyActorId = reviewDecision.chiefId
+                  reasonCode = 'chief-dm-approved'
+                }
+              }
+              if (approved) {
+                if (hasDshKey && revisionOfDshAccess(rt.botOf(target.id) ?? target) !== initialDshRev) {
+                  if (dmApproved) {
+                    approved = false
+                  } else {
+                    throw new Error('The Bot permissions changed concurrently; retry with updated selections.')
+                  }
+                }
+              }
+              if (approved) {
+                const botPatch = hasDshKey ? {
+                  dshAccess: {
+                    mode: 'restrict',
+                    skills: true,
+                    deny: normalizeDshAccess(initialDshAccess).deny,
+                    allow: [],
+                    selected: dshRequested,
+                  },
+                } : undefined
+                const auditChanges = {}
+                if (addedDsh.length > 0) auditChanges.dshAccessAdded = addedDsh
+                if (sharedNames.length > 0) auditChanges.capabilities = sharedNames
+                await applyVerifiedBotProvisioning({
+                  targetBot: target,
+                  botPatch,
+                  prevBotSnapshot: hasDshKey ? { dshAccess: initialDshAccess } : undefined,
+                  expectedDshRev: initialDshRev,
+                  hasDshPatch: hasDshKey,
+                  sharedNames,
+                  actorId: applyActorId,
+                  sessionId,
+                  tool: 'propose_bot_config',
+                  reasonCode,
+                  auditChanges,
+                  summary: `${dmApproved ? 'Chief verified DM authorization and provisioned' : 'Chief provisioned'} ${target.name}: ${Object.keys(auditChanges).join(', ') || 'already enabled'}`,
+                })
+                return dmApproved
+                  ? `Chief verified your authorization and provisioned ${target.name} from the team-enabled capability pool (no approval card required).`
+                  : `Provisioned ${target.name} directly from the team-enabled capability pool (no approval card required).`
+              }
+            }
+          }
           const ownerBotId = taskOwner?.botId !== undefined && rt.botOf(taskOwner.botId) !== undefined ? taskOwner.botId : caller.id
           const result = await proposeAccessApproval(rt, {
             target,
@@ -2868,6 +3372,80 @@ export function install(rt) {
         }
         if (Object.hasOwn(rawChanges, 'capabilities') && rawChanges.capabilities !== undefined) {
           return 'Could not propose config change: request shared capabilities separately or together with dshAccess.selected only (do not combine with permission, workDir, extraDirs, or secrets).'
+        }
+        if (isChiefActor && target.id !== caller.id && !extOwner && changeKeys.every(key => key === 'workDir' || key === 'extraDirs')) {
+          const patch = {}
+          const auditChanges = {}
+          if (Object.hasOwn(rawChanges, 'workDir') && rawChanges.workDir !== undefined) {
+            if (rawChanges.workDir !== null && typeof rawChanges.workDir !== 'string') {
+              throw new Error('workDir must be a folder path string or null.')
+            }
+            const cleaned = await cleanChiefDir(rawChanges.workDir ?? '')
+            patch.workDir = cleaned ?? ''
+            auditChanges.workDir = cleaned ?? null
+          }
+          if (Object.hasOwn(rawChanges, 'extraDirs') && rawChanges.extraDirs !== undefined) {
+            const cleaned = await cleanChiefExtraDirs(rawChanges.extraDirs)
+            patch.extraDirs = cleaned
+            auditChanges.extraDirs = cleaned
+          }
+          await rt.updateBot(target.id, patch, self, sessionId)
+          await recordProvisionAudit({
+            actorId: self,
+            targetBotId: target.id,
+            tool: 'propose_bot_config',
+            changes: auditChanges,
+            summary: `Chief updated ${target.name} folders: ${Object.keys(auditChanges).join(', ')}`,
+          })
+          return `Updated ${target.name}'s folders directly (no approval card required).`
+        }
+        if (!isChiefActor && target.id === caller.id && !extOwner && !taskOwner
+          && rt.groupOwners.get(sessionId) === undefined && target.permission !== 'read-only'
+          && changeKeys.every(key => key === 'workDir' || key === 'extraDirs')) {
+          try {
+            const patch = {}
+            const auditChanges = {}
+            const dirsToVerify = []
+            if (Object.hasOwn(rawChanges, 'workDir') && rawChanges.workDir !== undefined) {
+              if (rawChanges.workDir !== null && typeof rawChanges.workDir !== 'string') {
+                throw new Error('workDir must be a folder path string or null.')
+              }
+              const cleaned = await cleanChiefDir(rawChanges.workDir ?? '')
+              patch.workDir = cleaned ?? ''
+              auditChanges.workDir = cleaned ?? null
+              if (cleaned) dirsToVerify.push(cleaned)
+            }
+            if (Object.hasOwn(rawChanges, 'extraDirs') && rawChanges.extraDirs !== undefined) {
+              const cleaned = await cleanChiefExtraDirs(rawChanges.extraDirs)
+              patch.extraDirs = cleaned
+              auditChanges.extraDirs = cleaned
+              for (const dir of cleaned) if (!dirsToVerify.includes(dir)) dirsToVerify.push(dir)
+            }
+            if (dirsToVerify.length > 0) {
+              let chiefId
+              let allApproved = true
+              for (const dir of dirsToVerify) {
+                const decision = await runChiefDmScopeReview(exec, {
+                  owner: { botId: caller.id, sessionId, ownerSessionId: sessionId },
+                  evidence: { kind: 'folder', path: dir },
+                })
+                if (!decision) { allApproved = false; break }
+                chiefId = decision.chiefId
+              }
+              if (allApproved && chiefId) {
+                await rt.updateBot(target.id, { ...patch, [CHIEF_PROVISION_BYPASS]: true }, chiefId, sessionId)
+                await recordProvisionAudit({
+                  actorId: chiefId,
+                  targetBotId: target.id,
+                  tool: 'propose_bot_config',
+                  reasonCode: 'chief-dm-approved',
+                  changes: auditChanges,
+                  summary: `Chief verified DM authorization and updated ${target.name} folders: ${Object.keys(auditChanges).join(', ')}`,
+                })
+                return `Chief verified your authorization and updated ${target.name}'s folders (no approval card required).`
+              }
+            }
+          } catch { /* fall through to manual config proposal card */ }
         }
         const diff = []
         if (Object.hasOwn(rawChanges, 'permission') && rawChanges.permission !== undefined) {
@@ -3282,7 +3860,7 @@ export function install(rt) {
     hidden.add(RELAY_ONLY_TOOL)
     if (!rt.canScheduleInGroup?.(id)) hidden.add('group_schedule_create')
     if (!rt.canScriptSchedule?.(id)) hidden.add('schedule_script')
-    if (!groupVaultShell(id)) hidden.add(VAULT_SHELL_TOOL)
+    if (!groupVaultShell(id) || isChiefBot(rt, rt.selfOf(id))) hidden.add(VAULT_SHELL_TOOL)
     if (!s.main) {
       for (const name of MAIN_ONLY_TOOLS) hidden.add(name)
       if (!s.inRoom) {
@@ -3437,6 +4015,7 @@ export function install(rt) {
       if (WORKSPACE_TOOLS.has(name) || name === 'skill') return true
       const sid = held.agent?.session?.id
       const bot = rt.isBotSession(sid) ? rt.botOf(rt.selfOf(sid)) : undefined
+      if (bot && isChiefBot(rt, bot.id) && !isChiefBlockedTool(name)) return true
       if (delegatedByAccess(name, bot?.dshAccess)) return true
     }
     return teamNames.has('__never__')
@@ -3979,6 +4558,7 @@ export function install(rt) {
           isBotConnector: isBotConnectorTool(rt, name, { toolDef: def }),
           isOwnedTool: true,
         }))
+      const scopedTeamToolDef = (sessionId, def) => scopeToolDefForSession(sessionId, def)
       const hiddenScoped = relayOnly ? null : hiddenTeamToolsFor(id)
       const scopeKey = relayOnly ? 'relay' : scopeKeyOf(id)
       if (held?.tools === true) {
@@ -4005,7 +4585,7 @@ export function install(rt) {
           if (deniedByPlugin || deniedByConnector || deniedByAccess) continue
           if (held.added?.has(def.name) === true) continue
           try {
-            const dispose = runSelfToolOp(() => agent.ctx.tools.register(def))
+            const dispose = runSelfToolOp(() => agent.ctx.tools.register(scopedTeamToolDef(id, def)))
             if (typeof dispose === 'function') {
               ;(held.toolLifts ??= new Map()).set(def.name, dispose)
               held.disposers.push(dispose)
@@ -4055,7 +4635,7 @@ export function install(rt) {
         if (deniedByConnector) (held.connectorHiddenScoped ??= new Set()).add(def.name)
         if (deniedByPlugin || deniedByConnector || deniedByAccess) continue
         try {
-          const dispose = runSelfToolOp(() => agent.ctx.tools.register(def))
+          const dispose = runSelfToolOp(() => agent.ctx.tools.register(scopedTeamToolDef(id, def)))
           if (typeof dispose === 'function') {
             disposers.push(dispose)
             held.toolLifts ??= new Map()
@@ -4089,6 +4669,31 @@ export function install(rt) {
 
   // Tools joined after the first scoping (mail tools appear when the first
   // account is added) register into every held Agent and are offered once.
+  const scopeToolDefForSession = (sessionId, def) => {
+    if (def?.name === 'private_worker' && isChiefBot(rt, rt.selfOf?.(sessionId)) && def.parameters) {
+      const props = def.parameters.properties
+      if (props && typeof props === 'object') {
+        return {
+          ...def,
+          parameters: {
+            ...def.parameters,
+            properties: {
+              ...props,
+              mode: { type: 'string', enum: ['read'], description: 'Read-only mode (delegate write work to ordinary Bots).' },
+            },
+          },
+        }
+      }
+      return {
+        ...def,
+        parameters: {
+          ...def.parameters,
+          mode: { type: 'string', enum: ['read'], description: 'Read-only mode (delegate write work to ordinary Bots).' },
+        },
+      }
+    }
+    return def
+  }
   const addTeamTool = (def) => {
     const entry = typeof rt.wrapExtensionTeamTool === 'function' ? rt.wrapExtensionTeamTool(def) : def
     if (rt.teamTools.some(tool => tool.name === entry.name)) return
@@ -4116,7 +4721,7 @@ export function install(rt) {
         if (deniedByConnector) (held.connectorHiddenScoped ??= new Set()).add(entry.name)
         if (deniedByPlugin || deniedByConnector || deniedByAccess) continue
         try {
-          const dispose = runSelfToolOp(() => held.agent.ctx.tools.register(entry))
+          const dispose = runSelfToolOp(() => held.agent.ctx.tools.register(scopeToolDefForSession(id, entry)))
           if (typeof dispose === 'function') {
             held.disposers.push(dispose)
             ;(held.toolLifts ??= new Map()).set(entry.name, dispose)
@@ -4789,7 +5394,7 @@ export function install(rt) {
     if (!decision.allow) return { kind: 'deny', reason: decision.reason }
     const argRefusal = scheduleArgumentRefusal(id, exec)
     if (argRefusal !== undefined) return { kind: 'deny', reason: argRefusal }
-    if (isExecutionCandidate(exec.name) && exec.name !== 'run_code') {
+    if ((isExecutionCandidate(exec.name) || isChiefBlockedTool(exec.name)) && exec.name !== 'run_code') {
       const boundary = await executionBoundaryRefusal(rt, id, exec)
       if (boundary !== undefined) return { kind: 'deny', reason: boundary }
     }
@@ -4924,14 +5529,33 @@ export function install(rt) {
     const hidden = new Set([...HIDDEN_TOOLS, ...hiddenSessionTools(id)])
     const held = scoped.get(id)
     const isRelay = isRoomRelaySession(id)
-    const dropTool = tool => hidden.has(tool?.name) || !evaluateTool(rt, id, tool?.name, {
-      toolDef: tool,
-      held,
-      isRelay,
-      requireScoped,
-      honorTaskPrefixSchema: true,
-      hiddenSessionTools: hidden,
-    }).allow
+    let cachedAccess
+    let cachedSelection
+    let accessComputed = false
+    const ensureAccess = () => {
+      if (!accessComputed) {
+        accessComputed = true
+        const botId = rt.isBotSession(id) ? rt.selfOf(id) : undefined
+        const bot = botId ? rt.botOf(botId) : undefined
+        if (bot) {
+          cachedAccess = effectiveDshAccess(rt, bot)
+          cachedSelection = Array.isArray(cachedAccess.selected) ? selectedSetsOf(cachedAccess) : undefined
+        }
+      }
+    }
+    const dropTool = (tool) => {
+      if (hidden.has(tool?.name)) return true
+      ensureAccess()
+      return !evaluateTool(rt, id, tool?.name, {
+        toolDef: tool,
+        held,
+        isRelay,
+        requireScoped,
+        honorTaskPrefixSchema: true,
+        hiddenSessionTools: hidden,
+        ...(cachedAccess !== undefined ? { dshAccess: cachedAccess, selection: cachedSelection } : {}),
+      }).allow
+    }
     return { hidden, held, isRelay, dropTool }
   }
   const systemPrompt = ctx.get?.('systemPrompt') ?? ctx.systemPrompt
@@ -5303,8 +5927,13 @@ export function install(rt) {
           const st = itemStatus ? ` (${itemStatus.state}${itemStatus.error ? `: ${itemStatus.error}` : ''})` : ''
           const memberPending = pendingCaps.has(item.name) ? '; pending member authorization' : ''
           const status = bot.capabilities?.includes(item.name) ? `; attached to you${st}` : ''
+          const poolOk = isChiefBot(rt, bot.id)
+            && (typeof rt.isSharedCapabilityPoolAdmitted === 'function'
+              ? rt.isSharedCapabilityPoolAdmitted(item.name)?.admitted === true
+              : (!item.disabled && (item.kind !== 'mcp' || item.transport === 'streamable-http' || item.approved === true)))
+          const poolTag = poolOk ? '; in team-enabled pool' : ''
           const builtin = item.builtin ? '; built in' : ''
-          return `- ${item.name} (${item.kind})${id ? ` [${id}]` : ''}${item.description ? ` — ${item.description}` : ''}${extra}${builtin}${status}${memberPending}`
+          return `- ${item.name} (${item.kind})${id ? ` [${id}]` : ''}${item.description ? ` — ${item.description}` : ''}${extra}${builtin}${poolTag}${status}${memberPending}`
         })
         sharedSection = ['Shared capabilities:', ...lines].join('\n')
       }
@@ -5384,7 +6013,9 @@ export function install(rt) {
         ...mcpLines,
         'DSH global skills:',
         ...skillLines,
-        'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain, in a separate call from workDir, extraDirs, permission, or secrets). To request shared capabilities (including unapproved or pending shared MCPs or skills), pass their [shared:...] IDs to propose_bot_config or call attach_capability — one desktop approval card handles approval, mounting, and member authorization together. In your own chat, call propose_bot_config directly to show an inline approval card instead of only asking in text (or attach_capability / save_capability for shared capabilities).',
+        isChiefBot(rt, bot.id)
+          ? 'As Chief, you already have default access to all team-enabled, non-blocked capabilities above (heavy execution, shell, and browser/device tools remain blocked). Use update_bot or attach_capability to assign admitted capabilities directly to ordinary Bots with zero approval cards. Disabled items, unapproved local stdio MCPs, save_capability MCP definitions, delete_capability, and secrets.grant still require user approval in Settings → Tools → Capabilities or via local confirmation card.'
+          : 'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain, in a separate call from workDir, extraDirs, permission, or secrets). To request shared capabilities (including unapproved or pending shared MCPs or skills), pass their [shared:...] IDs to propose_bot_config or call attach_capability — one desktop approval card handles approval, mounting, and member authorization together. In your own chat, call propose_bot_config directly to show an inline approval card instead of only asking in text (or attach_capability / save_capability for shared capabilities).',
       ].join('\n')
       return `${sharedSection}\n\n${dshSection}`
     },
@@ -5508,11 +6139,59 @@ export function install(rt) {
       if (typeof args.name !== 'string' || !/^[a-z0-9-]{1,32}$/.test(args.name)) return 'Invalid capability name.'
       const target = args.bot ? (rt.findBot(args.bot) ?? rt.botOf(args.bot)) : caller
       if (!target) return 'Unknown target Bot.'
-      if (target.id !== caller.id && !rt.isMain(self)) return 'Only a Main Bot can change another Bot’s capabilities.'
+      const isChiefActor = isAuthorizedChiefCall(exec, self)
+      if (target.id !== caller.id && !isChiefActor) return 'Only a Main Bot can change another Bot’s capabilities.'
+      if (isChiefActor && target.id === caller.id) return CHIEF_SELF_CAP_REFUSAL
       const item = rt.capabilityLibraryView().find(entry => entry.name === args.name)
       if (!item) return `No capability named ${args.name}.`
       const capId = sharedCapabilityId(item.kind, item.name)
       if (!capId) return 'Invalid capability name.'
+      if (isChiefActor && target.id !== caller.id && !extOwner) {
+        const check = rt.isSharedCapabilityPoolAdmitted?.(item.name)
+        if (check?.admitted === true) {
+          try {
+            const provisioned = await rt.directProvisionCapabilities(target.id, [item.name], { actorId: self, sessionId })
+            await recordProvisionAudit({
+              actorId: self,
+              targetBotId: target.id,
+              tool: 'attach_capability',
+              changes: { capabilities: [item.name] },
+              summary: `Chief attached "${item.name}" to ${target.name} from team-enabled pool`,
+            })
+            return provisioned.attached.length > 0
+              ? `Attached ${item.name} to ${target.name} directly from the team-enabled pool (no approval card required).`
+              : `${item.name} is already attached to ${target.name}.`
+          } catch (error) {
+            return `Could not attach ${item.name} to ${target.name}: ${error.message}`
+          }
+        }
+      }
+      if (!isChiefActor && target.id === caller.id && !extOwner && !taskOwner
+        && rt.groupOwners.get(sessionId) === undefined && target.permission !== 'read-only') {
+        const check = rt.isSharedCapabilityPoolAdmitted?.(item.name)
+        if (check?.admitted === true) {
+          const decision = await runChiefDmScopeReview(exec, {
+            owner: { botId: caller.id, sessionId, ownerSessionId: sessionId },
+            evidence: { kind: 'capability', capabilities: [item.name] },
+          })
+          if (decision) {
+            try {
+              const provisioned = await rt.directProvisionCapabilities(target.id, [item.name], { actorId: decision.chiefId, sessionId })
+              await recordProvisionAudit({
+                actorId: decision.chiefId,
+                targetBotId: target.id,
+                tool: 'attach_capability',
+                reasonCode: 'chief-dm-approved',
+                changes: { capabilities: [item.name] },
+                summary: `Chief verified DM authorization and attached "${item.name}" to ${target.name}`,
+              })
+              return provisioned.attached.length > 0
+                ? `Chief verified your authorization and attached ${item.name} to ${target.name} (no approval card required).`
+                : `${item.name} is already attached to ${target.name}.`
+            } catch { /* fall through to manual confirmation card */ }
+          }
+        }
+      }
       const bridge = buildExternalProposalBridge(exec, caller, target, sessionId, extOwner)
       if (bridge.error) return bridge.error
       const { externalMeta, ensureExternalConfigWait } = bridge

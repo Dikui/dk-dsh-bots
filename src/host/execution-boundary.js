@@ -12,6 +12,7 @@ import { lstat, readFile, realpath } from 'node:fs/promises'
 import { isIP } from 'node:net'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { resolveSession } from './bot-identity.js'
+import { chiefBlockedReason, isChiefBlockedTool, isChiefBot } from './bot-access-policy.js'
 import { PERSISTENT_TERMINAL_TOOLS } from './grant-id.js'
 import { ownedJob, ownsRuntimeSession } from './job-owner.js'
 import { serviceOf } from './services.js'
@@ -355,8 +356,14 @@ async function jobRefusal(rt, exec, sessionId) {
  */
 export async function executionBoundaryRefusal(rt, sessionId, exec) {
   const name = exec?.name
-  if (!isExecutionCandidate(name)) return undefined
   const id = typeof sessionId === 'string' && sessionId !== '' ? sessionId : execSessionId(exec)
+  if (name !== 'run_code' && id !== undefined && isChiefBlockedTool(name)) {
+    const chiefOwnership = resolveSession(rt, id)
+    if (chiefOwnership.kind !== 'none' && isChiefBot(rt, chiefOwnership.botId)) {
+      return chiefBlockedReason(name)
+    }
+  }
+  if (!isExecutionCandidate(name)) return undefined
   if (id === undefined) return EXECUTION_REFUSAL_REASON
   const ownership = resolveSession(rt, id)
   if (ownership.kind === 'none') return undefined

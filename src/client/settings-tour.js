@@ -46,7 +46,6 @@ const SECTION_TOURS = {
     { target: 'bm-bar', title: 'Choose a model', cue: 'Click "Select all" or pick a model here to apply it in one click.' },
   ],
   bots: [
-    { target: 'main-bot', title: 'Main Bot', cue: 'Pick your primary Main Bot from this dropdown.' },
     { target: 'new-bot', title: 'New Bot', cue: 'Click "+ New Bot" to create a new team member.' },
     { target: 'bot-list', title: 'Bots', cue: 'Click any Bot row to edit its role, model, folder, and permissions.' },
   ],

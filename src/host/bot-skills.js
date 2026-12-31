@@ -3,6 +3,7 @@ import { BUNDLED_SKILL_RANK, isSkillName, renderSkillContent } from '@deepseek-a
 import {
   effectiveDshAccess as effectiveHostAccess,
   evaluateTool,
+  isChiefBot,
   selectedSkillNamesOf,
   teamDisabledSkillsOf,
 } from './bot-access-policy.js'
@@ -112,6 +113,7 @@ export function installBotSkills(rt) {
     if (teamDisabledSkillsOf(rt).has(name)) return false
     const access = dshAccessOf(id)
     if (access.skills === false) return false
+    if (isChiefBot(rt, rt.selfOf?.(id))) return true
     if (Array.isArray(access.selected)) return selectedSkillNamesOf(access).has(name)
     return true
   }

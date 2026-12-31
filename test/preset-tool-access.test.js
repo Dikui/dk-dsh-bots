@@ -20,9 +20,10 @@ async function setup(t, { beforeAcquire } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'bots-preset-'))
   const statePath = join(home, 'state.json')
   const agent = { id: 'b', session: { id: 'b', header: { agentPreset: 'standard' } } }
+  const chief = { id: 'chief', sessionId: 'chief', name: 'Chief', role: 'Lead', model: 'deepseek/v4', createdAt: 0 }
   const bot = { id: 'b', sessionId: 'b', name: 'Bot', role: 'Helper', model: 'deepseek/v4', createdAt: 1,
     dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } }
-  writeFileSync(statePath, JSON.stringify({ version: 1, mainBotIds: ['b'], bots: { b: bot }, capabilities: { items: {} } }))
+  writeFileSync(statePath, JSON.stringify({ version: 1, mainBotIds: ['chief'], bots: { chief, b: bot }, capabilities: { items: {} } }))
   const ctx = new Context()
   ctx.provide('systemPrompt', { tools: () => () => {}, section: () => () => {} })
   await ctx.plugin(Tools)

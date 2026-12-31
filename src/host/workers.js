@@ -1,4 +1,5 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { isChiefBot } from './bot-access-policy.js'
 import { output } from './tools.js'
 import { createWorkerRuntime } from './worker-runtime.js'
 import { createWorkerStore } from './worker-store.js'
@@ -7,6 +8,7 @@ import { installWorkerGuard } from './worker-guard.js'
 import { executeWorker } from './worker-executor.js'
 
 const refused = () => Object.assign(new Error('Private worker access requires the owning Home or local user.'), { code: 'bot/refused' })
+const chiefWorkerWriteRefused = () => Object.assign(new Error('Chief cannot run write-mode private Workers. Delegate file edits, shell commands, and verification to an ordinary Bot with delegate_work or post_to_group.'), { code: 'bot/refused' })
 
 function isLoopbackOrigin(origin) {
   if (origin === 'http://dsh.internal') return true
@@ -73,6 +75,13 @@ export function privateWorkerTool(rt, runtime) {
         return JSON.stringify({ items: items.slice(-50), workers: workers.slice(-50), recent: runs.slice(-20).map(({ id, workerId, status }) => ({ id, workerId, status })) })
       }
       if (!['create', 'send', 'pause', 'resume', 'stop', 'close'].includes(args.action)) throw refused()
+      if (isChiefBot(rt, id) && ['create', 'send', 'resume'].includes(args.action)) {
+        if (args.mode === 'write') throw chiefWorkerWriteRefused()
+        if ((args.action === 'send' || args.action === 'resume') && args.workerId) {
+          const existing = runtime.snapshot?.(id)?.workers?.find(w => w.id === args.workerId)
+          if (existing?.mode === 'write') throw chiefWorkerWriteRefused()
+        }
+      }
       const activeWork = ['create', 'send', 'resume'].includes(args.action)
         ? rt.resolveWorkForSession?.(sid, { ensureForeground: false })
         : undefined
@@ -95,6 +104,7 @@ export function install(rt) {
       // Worktree creation itself writes Git metadata, so check owner rights
       // before directory resolution, not just before the model's first tool.
       const home = host.chatOf(bot.id)
+      if (input.mode === 'write' && isChiefBot(host, bot.id)) throw chiefWorkerWriteRefused()
       const tool = input.mode === 'write' ? 'write' : 'read'
       if (!host.workerGuard?.ready || !host.canOwnAgents?.() || !home || host.selfOf(home) !== bot.id ||
         host.botToolAllowed?.(home, tool) !== true || host.botAccessPolicy?.evaluateTool(home, tool)?.allow !== true) throw refused()

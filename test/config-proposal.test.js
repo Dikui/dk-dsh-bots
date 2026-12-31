@@ -394,7 +394,7 @@ test('both Normal and Main Bots create pending proposals with structured diffs a
     reason: 'Enable skills on Main Bot',
     changes: { dshAccess: { mode: 'inherit', skills: true } },
   }, { sessionId: 'm1', callId: 'c-main-self' })
-  assert.match(mainSelfReply, /explicit permissions/i)
+  assert.match(mainSelfReply, /already has default access|self-capability/i)
   assert.deepEqual(rt.botOf('m1').dshAccess, { mode: 'restrict', skills: true, deny: ['bash'], allow: [], selected: [] })
 
   // Normal Bot cannot propose changes for another Bot.
@@ -742,10 +742,12 @@ test('P0: update_bot and working_directory cannot silently change or clear persi
   const expectedMsg = 'Persistent working folder and extra folder changes require user confirmation. Call propose_bot_config with workDir or extraDirs instead.'
   assert.equal(await updateTool.execute({ work_dir: '' }, { agent: { id: 'b1' }, callId: 'u1' }), expectedMsg)
   assert.equal(await updateTool.execute({ extra_dirs: [] }, { agent: { id: 'b1' }, callId: 'u2' }), expectedMsg)
-  assert.equal(await updateTool.execute({ bot: 'Worker', work_dir: '' }, { agent: { id: 'm1' }, callId: 'u3' }), expectedMsg)
-  assert.equal(await updateTool.execute({ bot: 'Worker', extra_dirs: [] }, { agent: { id: 'm1' }, callId: 'u4' }), expectedMsg)
-  assert.equal(rt.botOf('b1').workDir, altDir)
-  assert.deepEqual(rt.botOf('b1').extraDirs, [extraDir])
+  assert.equal(await updateTool.execute({ bot: 'Worker', work_dir: '' }, { agent: { id: 'm1' }, callId: 'u3' }), 'Updated Worker (workDir reset to team workspace).')
+  assert.equal(rt.botOf('b1').workDir, undefined)
+  assert.equal(await updateTool.execute({ bot: 'Worker', extra_dirs: [] }, { agent: { id: 'm1' }, callId: 'u4' }), 'Updated Worker (extraDirs=[]).')
+  assert.equal(rt.botOf('b1').extraDirs, undefined)
+  assert.ok((rt.state.approvalReviews ?? []).some(entry => entry.actor === 'chief' && entry.botId === 'b1' && entry.reasonCode === 'chief-direct-provision'))
+  await rt.updateBot('b1', { workDir: altDir, extraDirs: [extraDir] })
 
   const cdListeners = rt.ctx.listeners.get('tools/execute') ?? []
   let nextCalled = false
@@ -1654,9 +1656,17 @@ test('PTC root keeps workspace tools with empty selected list and admits approve
     version: 1,
     defaultDshToolsSeeded: true,
     globalToolGrantsSeeded: true,
-    mainBotIds: ['b1'],
+    mainBotIds: ['chief'],
     revision: 1,
     bots: {
+      chief: {
+        id: 'chief',
+        sessionId: 'chief-s',
+        name: 'Chief',
+        role: 'Chief',
+        instructions: 'Coordinate',
+        createdAt: 0,
+      },
       b1: {
         id: 'b1',
         sessionId: 'b1-s',
@@ -2101,22 +2111,23 @@ test('main Bot concurrent split proposals, failed cross-Bot save rollback, and e
     : undefined)
   await rt.save()
 
-  // 1) Main Bot issues two concurrent separate calls (extraDirs + dshAccess.selected) for b1 and approves both.
+  // 1) Ordinary Bot issues two concurrent separate calls (extraDirs + dshAccess.selected) and approves both;
+  // Chief's admitted folder/pool changes apply directly without approval cards.
   const [mDirReply, mAccessReply] = await Promise.all([
-    execTool({ bot: 'b1', reason: 'Main grants extra folder', changes: { extraDirs: [extraDir] } }, { sessionId: 'm1', callId: 'c-main-dir' }),
-    execTool({ bot: 'b1', reason: 'Main grants catalog tool', changes: { dshAccess: { mode: 'restrict', selected: ['dsh:tool:asset_catalog'] } } }, { sessionId: 'm1', callId: 'c-main-access' }),
+    execTool({ reason: 'Worker requests extra folder', changes: { extraDirs: [extraDir] } }, { sessionId: 'b1', callId: 'c-b1-dir' }),
+    execTool({ reason: 'Worker requests catalog tool', changes: { dshAccess: { mode: 'restrict', selected: ['dsh:tool:asset_catalog'] } } }, { sessionId: 'b1', callId: 'c-b1-access' }),
   ])
   assert.match(mDirReply, /awaiting user approval/i)
   assert.match(mAccessReply, /awaiting user approval/i)
-  const mainCards = publicProposalsView(rt.state, publicConfigProposal).m1 ?? []
-  assert.equal(mainCards.length, 2)
-  assert.equal(mainCards.some(card => card.kind === 'legacy'), false)
-  const mainConfigCard = mainCards.find(card => card.kind === 'config')
-  const mainAccessCard = mainCards.find(card => card.kind === 'access')
-  assert.ok(mainConfigCard)
-  assert.ok(mainAccessCard)
-  assert.equal((await callChannel('bot-config-proposal-answer', { id: mainConfigCard.id, approve: true })).ok, true)
-  assert.equal((await callChannel('bot-config-proposal-answer', { id: mainAccessCard.id, approve: true, version: mainAccessCard.version })).ok, true)
+  const b1Cards = publicProposalsView(rt.state, publicConfigProposal).b1 ?? []
+  assert.equal(b1Cards.length, 2)
+  assert.equal(b1Cards.some(card => card.kind === 'legacy'), false)
+  const b1ConfigCard = b1Cards.find(card => card.kind === 'config')
+  const b1AccessCard = b1Cards.find(card => card.kind === 'access')
+  assert.ok(b1ConfigCard)
+  assert.ok(b1AccessCard)
+  assert.equal((await callChannel('bot-config-proposal-answer', { id: b1ConfigCard.id, approve: true })).ok, true)
+  assert.equal((await callChannel('bot-config-proposal-answer', { id: b1AccessCard.id, approve: true, version: b1AccessCard.version })).ok, true)
   assert.deepEqual(rt.botOf('b1').extraDirs, [extraDir])
   assert.deepEqual(rt.botOf('b1').dshAccess.selected, ['dsh:tool:asset_catalog'])
 
@@ -2140,9 +2151,9 @@ test('main Bot concurrent split proposals, failed cross-Bot save rollback, and e
     }
     return origSave(...args)
   }
-  const b1RacePromise = execTool({ bot: 'b1', reason: 'Update b1 dir', changes: { extraDirs: [extraDir] } }, { sessionId: 'm1', callId: 'c-race-b1' })
+  const b1RacePromise = execTool({ bot: 'b1', reason: 'Update b1 permission', changes: { permission: 'workspace-write' } }, { sessionId: 'm1', callId: 'c-race-b1' })
   await b1Saving
-  const b2RaceReply = await execTool({ bot: 'b2', reason: 'Update b2 dir', changes: { extraDirs: [extraDir] } }, { sessionId: 'm1', callId: 'c-race-b2' })
+  const b2RaceReply = await execTool({ bot: 'b2', reason: 'Update b2 permission', changes: { permission: 'workspace-write' } }, { sessionId: 'm1', callId: 'c-race-b2' })
   releaseB1Save()
   const b1RaceReply = await b1RacePromise
   rt.save = origSave

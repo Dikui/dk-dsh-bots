@@ -22,9 +22,14 @@
 // verified is refused. Membership and shares are re-read on every call, so a
 // removed member or revoked share takes effect immediately.
 import { lstatSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { isChiefBot } from './bot-access-policy.js'
+import { workspaceMainDirectory } from './dsh-workspace-compat.js'
 import { within } from './folders.js'
+import { isAncestorOfProtectedRoot, isProtectedPath } from './hard-red-lines.js'
 import { fileTargetsOf } from './native-targets.js'
+import { serviceOf } from './services.js'
 
 export const FILE_BOUNDARY_ISSUE = 'File access denied: '
 export const STAGED_INBOX_COMPONENT = '.bot-inbox'
@@ -261,6 +266,83 @@ function findRoot(roots, realPath) {
   return roots.find(root => isWithin(realPath, root.path))
 }
 
+function registeredWorkspaceDirs(rt) {
+  const out = []
+  const registry = serviceOf(rt?.ctx, 'workspaceRegistry')
+  if (registry !== undefined && registry !== null) {
+    let list = []
+    try {
+      if (typeof registry.list === 'function') list = registry.list() ?? []
+    } catch { list = [] }
+    for (const ws of Array.isArray(list) ? list : []) {
+      const mainDir = workspaceMainDirectory(registry, ws)
+      if (!nonEmpty(mainDir)) continue
+      const real = realDirSync(mainDir)
+      if (real !== undefined) out.push(real)
+    }
+  }
+  if (typeof rt?.teamFolder === 'function') {
+    try {
+      const team = rt.teamFolder()
+      const real = realDirSync(team)
+      if (real !== undefined) out.push(real)
+    } catch { /* ignore */ }
+  }
+  return out
+}
+
+function isChiefReadSession(rt, sessionId, authScope) {
+  if (authScope?.error === undefined && authScope?.botId !== undefined) {
+    return isChiefBot(rt, authScope.botId)
+  }
+  const sessionScope = sessionScopeOf(rt, sessionId)
+  if (sessionScope.error !== undefined) return false
+  return isChiefBot(rt, sessionScope.botId)
+}
+
+function chiefReadScope(rt, sessionId, authScope) {
+  const sessionScope = authScope?.error === undefined ? authScope : sessionScopeOf(rt, sessionId)
+  if (sessionScope.error !== undefined) return { error: sessionScope.error }
+  const roots = []
+  const addReadRoot = (candidate) => {
+    const real = realDirSync(candidate)
+    if (real === undefined) return
+    if (!roots.some(root => samePath(root.path, real))) roots.push({ path: real, mode: 'read' })
+  }
+  const addSecretRoot = (candidate) => {
+    const real = realDirSync(candidate)
+    if (real === undefined) return
+    if (!roots.some(root => root.secret === true && samePath(root.path, real))) {
+      roots.unshift({ path: real, mode: 'read', secret: true })
+    }
+  }
+  if (authScope?.error === undefined && Array.isArray(authScope.roots)) {
+    for (const root of authScope.roots) {
+      if (root?.secret === true) {
+        addSecretRoot(root.path)
+        continue
+      }
+      addReadRoot(root.path)
+    }
+  }
+  if (nonEmpty(rt?.home) && sessionScope.botId !== undefined) {
+    addSecretRoot(join(rt.home, 'secret-files', sessionScope.botId))
+  }
+  for (const wsDir of registeredWorkspaceDirs(rt)) addReadRoot(wsDir)
+  addReadRoot(homedir())
+  if (roots.length === 0) return { error: 'no readable folder can be verified' }
+  return {
+    roots,
+    botId: sessionScope.botId,
+    owner: sessionScope.owner,
+    bot: sessionScope.bot,
+    configured: authScope?.configured === true,
+    configuredBroken: authScope?.error !== undefined,
+    configuredError: authScope?.error,
+    chiefReadOnly: true,
+  }
+}
+
 function insideProtectedComponent(rootPath, realPath) {
   const rel = relative(rootPath, realPath)
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
@@ -327,10 +409,25 @@ function sessionCwdOf(rt, sessionId, agent) {
   return undefined
 }
 
-function checkTarget(roots, cwd, raw, { write = false } = {}) {
+function checkTarget(roots, cwd, raw, { write = false, chiefReadOnly = false, allowOwnSecretRead = false, rt } = {}) {
   const resolved = resolvePath(cwd, raw)
-  if (resolved.error !== undefined) return resolved
-  const root = findRoot(roots, resolved.real)
+  if (resolved.error !== undefined) {
+    if (chiefReadOnly && isProtectedPath(raw, { cwd, rt })) {
+      return { error: 'direct access to protected host data or credential paths is denied' }
+    }
+    return resolved
+  }
+  const ownSecretRoot = (!write && allowOwnSecretRead)
+    ? roots.find(r => r?.secret === true && isWithin(resolved.real, r.path))
+    : undefined
+  if (chiefReadOnly && ownSecretRoot === undefined && (
+    isProtectedPath(raw, { cwd, rt })
+    || isProtectedPath(resolved.display, { cwd, rt })
+    || isProtectedPath(resolved.real, { cwd, rt })
+  )) {
+    return { error: 'direct access to protected host data or credential paths is denied' }
+  }
+  const root = ownSecretRoot ?? findRoot(roots, resolved.real)
   if (root === undefined) return { error: OUTSIDE_FOLDERS_ERROR }
   if (write && (root.mode !== 'write' || root.secret === true)) return { error: 'the authorized folder is read-only' }
   if (write && (insideStagedInbox(root.path, resolved.real) || insideStagedInbox(root.path, resolved.display) || hasStagedInboxSegment(resolved.real) || hasStagedInboxSegment(resolved.display))) {
@@ -375,9 +472,12 @@ function pathEscapes(roots, cwd, raw) {
   return false
 }
 
-function checkSearchPattern(cwd, baseReal, pattern, roots) {
+function checkSearchPattern(cwd, baseReal, pattern, roots, { chiefReadOnly = false, rt } = {}) {
   if (typeof pattern !== 'string' || pattern.trim() === '' || pattern.includes('\0')) return { error: 'the search pattern is invalid' }
   if (/^(?:~($|[\\/]))/.test(pattern)) return { error: 'the search pattern may not expand a home directory' }
+  if (chiefReadOnly && isProtectedPath(pattern, { cwd: baseReal, rt })) {
+    return { error: 'the search pattern may not target protected host data or credential paths' }
+  }
   const segments = pattern.split(/[\\/]/)
   if (segments.some(segment => segment.includes('..'))) {
     return { error: 'the search pattern may not traverse parent directories' }
@@ -769,7 +869,10 @@ async function allowColdAttachmentFileTool(rt, sessionId, exec, openProject) {
   if (!SESSION_ATTACHMENT_READ_TOOLS.has(name)) return false
   const headerCwd = sessionHeaderCwd(exec)
   const sessionCwd = headerCwd ?? openProject?.cwd
-  const auth = authorizedFolders(rt, sessionId, { sessionCwd })
+  const scope = authorizedFolders(rt, sessionId, { sessionCwd })
+  const auth = (FILE_READ_TOOLS.has(name) && isChiefReadSession(rt, sessionId, scope))
+    ? chiefReadScope(rt, sessionId, scope)
+    : scope
   if (auth.error !== undefined) return false
   const args = exec?.arguments !== undefined ? exec.arguments : (exec?.args ?? {})
   const targets = targetsOf(name, args)
@@ -782,7 +885,7 @@ async function allowColdAttachmentFileTool(rt, sessionId, exec, openProject) {
       if (/(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) && pathEscapes(auth.roots, cwd, raw)) return false
     }
   }
-  if (!nonEmpty(cwd)) {
+  if (!nonEmpty(cwd) || auth.configuredBroken === true) {
     for (const raw of targets.paths) {
       if (!isAbsolute(raw)) return false
     }
@@ -791,7 +894,7 @@ async function allowColdAttachmentFileTool(rt, sessionId, exec, openProject) {
   for (const raw of targets.paths) {
     const resolvedForOutput = name === 'document_render' ? resolvePath(effectiveCwd, raw) : undefined
     const isRenderOutput = isRenderOutputTarget(name, args, effectiveCwd, raw, resolvedForOutput?.error === undefined ? resolvedForOutput?.real : undefined)
-    const checked = checkTarget(auth.roots, effectiveCwd, raw, { write: isRenderOutput })
+    const checked = checkTarget(auth.roots, effectiveCwd, raw, { write: isRenderOutput, chiefReadOnly: auth.chiefReadOnly === true, rt })
     if (checked.error !== undefined) {
       if (isRenderOutput) return false
       const resolved = resolvedForOutput ?? resolvePath(effectiveCwd, raw)
@@ -804,7 +907,7 @@ async function allowColdAttachmentFileTool(rt, sessionId, exec, openProject) {
       if (!allowed) return false
     }
   }
-  if (checkDeliveryAudience(rt, sessionId, exec, auth) !== undefined) return false
+  if (!auth.chiefReadOnly && checkDeliveryAudience(rt, sessionId, exec, scope) !== undefined) return false
   return true
 }
 
@@ -818,6 +921,7 @@ export function checkFileTool(rt, sessionId, exec, scope) {
   const auth = scope ?? authorizedFolders(rt, sessionId, { sessionCwd: sessionHeaderCwd(exec) })
   if (auth.error !== undefined) return auth.error
   const { roots } = auth
+  const chiefReadOnly = auth.chiefReadOnly === true
   const args = exec?.arguments !== undefined ? exec.arguments : (exec?.args ?? {})
   // The Session's own working folder for the ad-hoc checks: the Session's
   // header, else the effective zone's primary folder.
@@ -858,24 +962,28 @@ export function checkFileTool(rt, sessionId, exec, scope) {
   if (targets.search === true) {
     if (name === 'glob' || name === 'grep') {
       const where = targets.where
+      if (auth.configuredBroken === true && !isAbsolute(where)) return auth.configuredError
       // A search rooted at an explicit absolute path (the tool reads it as-is,
       // not relative to the Session folder) is checked against the roots, not
       // resolved against the Session cwd.
       const base = isAbsolute(where)
-        ? checkTarget(roots, dirname(where), where, { write: false })
-        : checkTarget(roots, strictCwd, where, { write: false })
+        ? checkTarget(roots, dirname(where), where, { write: false, chiefReadOnly, rt })
+        : checkTarget(roots, strictCwd, where, { write: false, chiefReadOnly, rt })
       if (base.error !== undefined) return base.error
+      if (chiefReadOnly && isAncestorOfProtectedRoot(base.real, { cwd: strictCwd, rt })) {
+        return 'cannot search a directory that contains protected host data or credential folders — target a specific project directory instead'
+      }
       for (const pathPattern of targets.pathPatterns ?? []) {
-        const patternCheck = checkSearchPattern(strictCwd, base.real, pathPattern, roots)
+        const patternCheck = checkSearchPattern(strictCwd, base.real, pathPattern, roots, { chiefReadOnly, rt })
         if (patternCheck?.error !== undefined) return patternCheck.error
       }
       return undefined
     }
   }
-  if (!nonEmpty(cwd)) {
-    // Relative paths cannot be resolved without a Session working folder.
+  if (!nonEmpty(cwd) || auth.configuredBroken === true) {
+    // Relative paths cannot be resolved without a verified Session working folder.
     for (const raw of targets.paths) {
-      if (!isAbsolute(raw)) return 'the Session working folder cannot be verified'
+      if (!isAbsolute(raw)) return auth.configuredBroken === true ? auth.configuredError : 'the Session working folder cannot be verified'
     }
   }
   const write = FILE_WRITE_TOOLS.has(name)
@@ -883,7 +991,7 @@ export function checkFileTool(rt, sessionId, exec, scope) {
   for (const raw of targets.paths) {
     const resolvedForOutput = name === 'document_render' ? resolvePath(effectiveCwd, raw) : undefined
     const isRenderOutput = isRenderOutputTarget(name, args, effectiveCwd, raw, resolvedForOutput?.error === undefined ? resolvedForOutput?.real : undefined)
-    const checked = checkTarget(roots, effectiveCwd, raw, { write: write || isRenderOutput })
+    const checked = checkTarget(roots, effectiveCwd, raw, { write: write || isRenderOutput, chiefReadOnly, allowOwnSecretRead: !write && !isRenderOutput, rt })
     if (checked.error !== undefined) {
       if (!write && !isRenderOutput && SESSION_ATTACHMENT_READ_TOOLS.has(name)) {
         const resolved = resolvedForOutput ?? resolvePath(effectiveCwd, raw)
@@ -1028,6 +1136,12 @@ export function fileBoundaryRefusal(rt, sessionId, exec, openProject) {
     // never replaced by the header (see there).
     const sessionCwd = headerCwd ?? openProject?.cwd
     const scope = authorizedFolders(rt, sessionId, { sessionCwd })
+    if (FILE_READ_TOOLS.has(name) && isChiefReadSession(rt, sessionId, scope)) {
+      const readScope = chiefReadScope(rt, sessionId, scope)
+      if (readScope.error !== undefined) return denial(readScope.error)
+      const fileRefusal = checkFileTool(rt, sessionId, exec, readScope)
+      return fileRefusal === undefined ? undefined : denial(fileRefusal)
+    }
     if (scope.error !== undefined) return denial(scope.error)
     const fileRefusal = checkFileTool(rt, sessionId, exec, scope)
     if (fileRefusal !== undefined) return denial(fileRefusal)

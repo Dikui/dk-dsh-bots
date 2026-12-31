@@ -513,7 +513,6 @@ test('Edge copy, delete, admin settings, and hidden flags stay on safe roster AP
     workDir: '/srv/new-work',
     extraDirs: ['/srv/new-extra'],
     dshAccess: { mode: 'restrict', skills: true, deny: ['web_search'] },
-    isMain: true,
   }
   const adminSettings = await backend.updateEdgeAdminSettings('b1', adminPatch)
   assert.deepEqual(updateCalls.at(-1), {
@@ -525,7 +524,7 @@ test('Edge copy, delete, admin settings, and hidden flags stay on safe roster AP
       dshAccess: adminPatch.dshAccess,
     },
   })
-  assert.deepEqual(mainCalls, [['b1', true]])
+  assert.deepEqual(mainCalls, [])
   assert.equal(adminSettings.bot.permission, 'ask')
   assert.equal(adminSettings.bot.workDir, '/srv/new-work')
   assert.deepEqual(adminSettings.bot.extraDirs, ['/srv/new-extra'])
@@ -549,8 +548,13 @@ test('Edge copy, delete, admin settings, and hidden flags stay on safe roster AP
     () => backend.updateEdgeAdminSettings('b1', { isMain: false }),
     err => err.code === 'bot/refused' && err.status === 403,
   )
+  await assert.rejects(
+    () => backend.updateEdgeAdminSettings('b1', { isMain: true, workDir: '/srv/should-not-apply' }),
+    err => err.code === 'bot/refused' && err.status === 403,
+  )
   assert.equal(updateCalls.length, updatesBefore)
-  assert.deepEqual(mainCalls, [['b1', true]])
+  assert.deepEqual(mainCalls, [])
+  assert.equal(state.bots.b1.workDir, '/srv/new-work')
   backend.dispose()
 })
 

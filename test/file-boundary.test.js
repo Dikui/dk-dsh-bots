@@ -589,10 +589,12 @@ test('reads unloaded cold external segments via eventsBackwards and blocks write
   assert.match(fileBoundaryRefusal(w.rt, inboxBot, call('apply_patch', { input: '*** Begin Patch\n*** Add File: new.txt\n*** End Patch' })) ?? '', /staged inbox files are read-only/)
 })
 
-test('enforces throughSeq on warm resident segments and unloaded cold segments (Round-4 Finding 2-B)', async (t) => {
+test('enforces throughSeq on warm resident segments and allows Chief cold-segment attachment reads (Round-4 Finding 2-B)', async (t) => {
   const { install: installFileBoundary } = await import('../src/host/file-boundary.js')
-  const w = world(t, { bots: { a: 'a-dir' } })
+  const w = world(t, { bots: { chief: 'chief-dir', a: 'a-dir' } })
+  const chiefSid = w.addBot('chief')
   const botASid = w.addBot('a')
+  w.state.mainBotIds = ['chief']
 
   const attRoot = join(w.dshHome, 'attachments', 'v1', 'files')
   mkdirSync(attRoot, { recursive: true })
@@ -600,23 +602,31 @@ test('enforces throughSeq on warm resident segments and unloaded cold segments (
   const seq15File = join(attRoot, 'seq15.pdf')
   const noSeqFile = join(attRoot, 'noseq.pdf')
   const strSeqFile = join(attRoot, 'strseq.pdf')
+  const chiefColdFile = join(attRoot, 'chief-cold.pdf')
   writeFileSync(seq5File, 'ok-seq5')
   writeFileSync(seq15File, 'blocked-seq15')
   writeFileSync(noSeqFile, 'blocked-noseq')
   writeFileSync(strSeqFile, 'blocked-strseq')
+  writeFileSync(chiefColdFile, 'chief-ok')
 
   const ref5 = { attachmentId: 'sha256:seq-5', name: 'seq5.pdf', bytes: 7 }
   const ref15 = { attachmentId: 'sha256:seq-15', name: 'seq15.pdf', bytes: 13 }
   const refNoSeq = { attachmentId: 'sha256:no-seq', name: 'noseq.pdf', bytes: 13 }
   const refStrSeq = { attachmentId: 'sha256:str-seq', name: 'strseq.pdf', bytes: 14 }
+  const refChief = { attachmentId: 'sha256:chief-cold', name: 'chief-cold.pdf', bytes: 8 }
 
   const segOld = 'a-seg-old'
+  const chiefOld = 'chief-seg-old'
   const eventsById = new Map([
     [segOld, [
       { seq: 5, type: 'user/message', data: { content: [{ type: 'file', attachment: ref5 }] } },
       { seq: '5', type: 'user/message', data: { content: [{ type: 'file', attachment: refStrSeq }] } },
       { type: 'user/message', data: { content: [{ type: 'file', attachment: refNoSeq }] } },
       { seq: 15, type: 'user/message', data: { content: [{ type: 'file', attachment: ref15 }] } },
+    ]],
+    [chiefOld, [
+      { seq: 5, type: 'user/message', data: { content: [{ type: 'file', attachment: refChief }] } },
+      { type: 'user/message', data: { content: [{ type: 'file', attachment: refNoSeq }] } },
     ]],
   ])
   const warmSegOld = {
@@ -634,7 +644,9 @@ test('enforces throughSeq on warm resident segments and unloaded cold segments (
   w.rt.partsOf = botId => (
     botId === 'a'
       ? [{ sessionId: segOld, throughSeq: 10 }, { sessionId: botASid }]
-      : (origParts?.(botId) ?? [])
+      : botId === 'chief'
+        ? [{ sessionId: chiefOld, throughSeq: 10 }, { sessionId: chiefSid }]
+        : (origParts?.(botId) ?? [])
   )
   const attachments = {
     fileHostPath: ref => (
@@ -642,7 +654,8 @@ test('enforces throughSeq on warm resident segments and unloaded cold segments (
         : ref?.attachmentId === ref15.attachmentId ? seq15File
           : ref?.attachmentId === refNoSeq.attachmentId ? noSeqFile
             : ref?.attachmentId === refStrSeq.attachmentId ? strSeqFile
-              : undefined
+              : ref?.attachmentId === refChief.attachmentId ? chiefColdFile
+                : undefined
     ),
   }
   const warmSessions = new Map([[segOld, warmSegOld]])
@@ -672,4 +685,19 @@ test('enforces throughSeq on warm resident segments and unloaded cold segments (
   assert.match((await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: seq15File }))) ?? '', /outside the authorized folders/)
   assert.match((await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: noSeqFile }))) ?? '', /outside the authorized folders/)
   assert.match((await w.rt.guard.fileBoundaryRefusal(botASid, call('read', { file_path: strSeqFile }))) ?? '', /outside the authorized folders/)
+
+  // Chief cold-segment attachment read under dshHome is allowed, while missing seq and unrelated dshHome reads/outputs stay denied.
+  assert.equal(await w.rt.guard.fileBoundaryRefusal(chiefSid, call('read', { file_path: chiefColdFile })), undefined)
+  assert.match(
+    (await w.rt.guard.fileBoundaryRefusal(chiefSid, call('read', { file_path: noSeqFile }))) ?? '',
+    /protected host data/,
+  )
+  assert.match(
+    (await w.rt.guard.fileBoundaryRefusal(chiefSid, call('read', { file_path: join(w.dshHome, 'data', 'secret.txt') }))) ?? '',
+    /protected host data/,
+  )
+  assert.match(
+    (await w.rt.guard.fileBoundaryRefusal(chiefSid, call('document_render', { path: chiefColdFile, output_path: join(w.dshHome, 'data', 'out.png') }))) ?? '',
+    /protected host data/,
+  )
 })

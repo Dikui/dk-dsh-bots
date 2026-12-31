@@ -216,7 +216,9 @@ test('copy follows the DSH language across all locales and stays English without
     assert.equal(t('Message {name}', { name: 'Chief' }), '给 Chief 发消息')
     assert.equal(t('Model'), '模型')
     assert.equal(hostText('A Bot named Writer already exists'), '已经有叫 Writer 的 Bot 了')
-    assert.equal(hostText('The team needs at least one Main Bot'), '团队至少要有一个主 Bot')
+    assert.equal(hostText('The team has a single locked Chief; the Main Bot role cannot be changed'), '团队仅有一个已锁定的内置 Chief，不能变更主 Bot 身份')
+    assert.equal(hostText('The built-in Chief cannot be deleted'), '内置 Chief 不能删除')
+    assert.equal(hostText('Only the built-in Chief can be a Main Bot'), '只有内置主控 Chief 可以作为主 Bot')
     assert.equal(hostText('Something new'), 'Something new')
     // Whole memory messages, not only their first words, become Chinese.
     assert.equal(hostText('An entry holds at most 300 characters; this one has 301. Keep one fact per entry, or save the details as several entries in a topic.'), '一条记忆最多 300 个字符，这条有 301 个')
@@ -233,7 +235,9 @@ test('copy follows the DSH language across all locales and stays English without
       assert.equal(dateLocale(), expectedDate)
       assert.notEqual(t('Settings'), 'Settings')
       assert.notEqual(hostText('A Bot named Writer already exists'), 'A Bot named Writer already exists')
-      assert.notEqual(hostText('The team needs at least one Main Bot'), 'The team needs at least one Main Bot')
+      assert.notEqual(hostText('The team has a single locked Chief; the Main Bot role cannot be changed'), 'The team has a single locked Chief; the Main Bot role cannot be changed')
+      assert.notEqual(hostText('The built-in Chief cannot be deleted'), 'The built-in Chief cannot be deleted')
+      assert.notEqual(hostText('Only the built-in Chief can be a Main Bot'), 'Only the built-in Chief can be a Main Bot')
     }
 
     // Async DSH plugins registering their own namespaces after installLocale must not collide,

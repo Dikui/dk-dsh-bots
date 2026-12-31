@@ -106,8 +106,10 @@ test('a member of another group cannot read or change this list, but a Main Bot 
   const refused = await tool('group_todo').execute({ group: 'Other Room', action: 'add', text: 'Nope' }, exec('editor'))
   assert.match(refused, /^No group chat called "Other Room" that you can see\. Groups: "Video Room"\.$/)
 
-  assert.equal((await call('set-main', { id: 'editor', main: true })).ok, true)
-  const added = await tool('group_todo').execute({ group: 'Other Room', action: 'add', text: 'Main Bot item' }, exec('editor'))
+  assert.equal((await call('set-main', { id: 'editor', main: true })).ok, false)
+  const stillRefused = await tool('group_todo').execute({ group: 'Other Room', action: 'add', text: 'Still nope' }, exec('editor'))
+  assert.match(stillRefused, /^No group chat called "Other Room" that you can see\./)
+  const added = await tool('group_todo').execute({ group: 'Other Room', action: 'add', text: 'Main Bot item' }, exec('chief'))
   assert.match(added, /^Added "Main Bot item"/)
   assert.equal((await todosOf(call, 'r2')).length, 1)
   assert.equal((await todosOf(call, 'r1')), undefined)

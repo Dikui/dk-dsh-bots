@@ -73,12 +73,16 @@ test('the group library selection writes an image without Bot-only fields', () =
   } finally { react.useState = real }
 })
 
-test('a Bot keeps multi-select WorkingFolders and can be duplicated or made Main even with legacy private flag', () => {
+test('a Bot keeps multi-select WorkingFolders, drops the Main Bot switch, and shows a static badge for Chief', () => {
   const tree = settings({ ...bot, workDir: '/work', private: true })
   assert.equal(tree.find(node => node.props?.label === 'Private'), undefined)
-  assert.equal(tree.find(node => node.props?.label === 'Main Bot').props.disabled, false)
+  assert.equal(tree.find(node => node.props?.label === 'Main Bot'), undefined)
   assert.equal(tree.some(node => node.props?.onClick && node.props.className === 'bt-set-row bt-bs-row' && JSON.stringify(node).includes('Duplicate')), true)
   assert.equal(tree.some(node => node.props?.workDir === '/work' && node.props?.multiple === true), true)
+
+  const chiefTree = settings({ ...bot, id: 'chief', name: 'Chief' }, { main: true })
+  assert.equal(chiefTree.find(node => node.props?.label === 'Main Bot'), undefined)
+  assert.equal(chiefTree.some(node => node.props?.className === 'bt-bs-sub' && JSON.stringify(node.props.children).includes('Main Bot')), true)
 })
 
 test('RunModeCard keeps Built-in engine row in global Settings while omitting redundant engine label in the right drawer', () => {

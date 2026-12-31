@@ -7,14 +7,14 @@ import { t } from './i18n.js'
 const LABELS = {
   'read-only': 'Read only',
   'workspace-write': 'Workspace',
-  'danger-full-access': 'Full access',
+  'danger-full-access': 'Always allow',
   review: 'Review for me',
 }
 const DESCRIPTIONS = {
   'read-only': 'Read files only; changes require approval.',
   'workspace-write': 'Edit inside the workspace; wider access asks you.',
   review: 'Workspace access with model review; uncertain cases ask you.',
-  'danger-full-access': 'Edit files and run commands without asking.',
+  'danger-full-access': 'Internal delegations inherit this mode; hard red lines still ask you.',
 }
 const DANGER = new Set(['danger-full-access'])
 

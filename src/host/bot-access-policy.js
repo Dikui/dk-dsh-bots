@@ -26,6 +26,7 @@ import { isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
 import { resolveBotType, resolveSession } from './bot-identity.js'
 import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
 import { readScopedIncludedToolDefs } from './dsh-tools-compat.js'
+import { isBrowserToolName } from './hard-red-lines.js'
 import { serviceOf } from './services.js'
 
 export {
@@ -55,6 +56,62 @@ export const WORKSPACE_TOOLS = new Set([
   'present', 'load_workspace_dependencies',
   'web_search', 'web_fetch',
 ])
+
+// Heavy execution, file mutation, shell, browser, and device-control tools are
+// hard-blocked for the singleton Chief coordinator across every session kind.
+// Note: `run_code` is intentionally excluded here because on PTC hosts it is
+// only the transport container whose nested calls still pass evaluateTool().
+export const CHIEF_BLOCKED_EXACT_TOOLS = Object.freeze([
+  'write',
+  'edit',
+  'apply_patch',
+  'str_replace_editor',
+  'document_convert',
+  'document_recalculate',
+  'bash',
+  'pwsh',
+  VAULT_SHELL_TOOL,
+  'browser',
+  'mcp_browser',
+  'phone',
+  'read_browser',
+  'open_browser',
+  'cua',
+  'cua_run_code',
+  'dsh-cua',
+])
+const CHIEF_BLOCKED_EXACT_SET = new Set(CHIEF_BLOCKED_EXACT_TOOLS)
+const CHIEF_BLOCKED_PATTERN = /^(?:computer_|ego[_-]|chrome_|devtools_|mcp__iphone_use__|mcp__android_use__)/i
+const CHIEF_BLOCKED_MCP_PATTERN = /^mcp__.+__(?:browser$|mcp_browser$|phone$|computer_|ego[_-]|chrome_|devtools_|read_browser$|open_browser$)/i
+const CHIEF_BLOCKED_MCP_EXEC_OR_WRITE_RE = /^(?:(?:write|edit|create|update|append|overwrite|delete|remove|unlink|move|rename|patch|replace|insert)_(?:file|files|text|content|document|lines|block|directory|dir|folder|path)|str_replace(?:_editor)?|apply_(?:patch|diff|edits)|file_(?:write|edit|create|delete|remove|patch)|mkdir|rmdir|(?:run|exec|execute)_(?:command|cmd|shell|bash|sh|zsh|pwsh|powershell|terminal|script|code)|shell(?:_exec|_command)?|terminal(?:_exec|_command)?)$/i
+
+export function isChiefBot(rt, botId) {
+  if (typeof botId !== 'string' || botId === '') return false
+  if (typeof rt?.isMain === 'function') return rt.isMain(botId) === true
+  return Array.isArray(rt?.state?.mainBotIds) && rt.state.mainBotIds.includes(botId)
+}
+
+export function isChiefBlockedTool(toolName) {
+  if (typeof toolName !== 'string' || toolName === '') return false
+  if (CHIEF_BLOCKED_EXACT_SET.has(toolName.toLowerCase())) return true
+  if (isBrowserToolName(toolName)) return true
+  if (CHIEF_BLOCKED_PATTERN.test(toolName)) return true
+  if (CHIEF_BLOCKED_MCP_PATTERN.test(toolName)) return true
+  if (/^mcp__.+?__/i.test(toolName)) {
+    const bare = toolName.replace(/^mcp__.+?__/i, '')
+    if (CHIEF_BLOCKED_EXACT_SET.has(bare.toLowerCase())) return true
+    if (CHIEF_BLOCKED_MCP_EXEC_OR_WRITE_RE.test(bare)) return true
+  }
+  return false
+}
+
+export const chiefBlockedReason = toolName => (
+  `Tool "${toolName}" is blocked for the Chief coordinator. Delegate file edits, shell commands, tests, and browser or device operations to an ordinary Bot with delegate_work or post_to_group.`
+)
+
+// Module-private capability token passed only from Chief's validated direct
+// provisioning paths in tools.js into roster.js (never serializable over RPC).
+export const CHIEF_PROVISION_BYPASS = Symbol('ds-bot.chiefProvision')
 
 const DSH_IM_TOOL_SET = new Set(DSH_IM_TOOLS)
 const DELEGATION_TOOL_SET = new Set(DELEGATION_TOOLS)
@@ -531,11 +588,155 @@ export async function isLiveDshCapability(rt, id) {
   return Array.isArray(serverTools) && serverTools.includes(parsed.tool)
 }
 
+/**
+ * Compute the Team Enabled Capability Pool: globally enabled (non-paused,
+ * non-globally-disabled) and source-trust-approved host tools, MCP tools,
+ * optional live host skills, and shared library capabilities.
+ * When `excludeChiefBlocked` is true, Ticket 02 hard-blocked heavy execution,
+ * shell, browser, and device-control tools are stripped unconditionally.
+ */
+export function teamEnabledCapabilityPool(rt, { toolDefs, dshSkills, excludeChiefBlocked = false } = {}) {
+  const defs = Array.isArray(toolDefs) ? toolDefs : readHostToolDefs(rt)
+  const disabledTools = teamDisabledToolsOf(rt)
+  const disabledSkills = teamDisabledSkillsOf(rt)
+  const disabledMcpServers = teamDisabledMcpServersOf(rt)
+  const rawDisabledShared = rt?.state?.capabilities?.disabledNames
+  const disabledShared = new Set(Array.isArray(rawDisabledShared) ? rawDisabledShared.filter(n => typeof n === 'string' && n !== '') : [])
+  const teamToolNames = new Set(
+    (Array.isArray(rt?.teamTools) ? rt.teamTools : [])
+      .map(def => def?.name)
+      .filter(name => typeof name === 'string' && name !== ''),
+  )
+
+  const toolIds = []
+  const seenTools = new Set()
+  const addToolId = (name) => {
+    if (typeof name !== 'string' || name === '') return
+    if (parseMcpToolServer(name)) return
+    if (name === 'skill' || name === 'run_code' || name.startsWith('schedule_')) return
+    if (teamToolNames.has(name) || isDisallowedDshToolGrantName(name)) return
+    if (HARD_CONFLICT_TOOLS.has(name) || UNOWNED_CONFLICT_TOOLS.has(name) || isSubagentConflict(name)) return
+    if (disabledTools.has(name)) return
+    if (excludeChiefBlocked && isChiefBlockedTool(name)) return
+    const id = `dsh:tool:${name}`
+    if (seenTools.has(id)) return
+    seenTools.add(id)
+    toolIds.push(id)
+  }
+  for (const def of defs) {
+    const name = def?.name
+    if (typeof name !== 'string' || name === '') continue
+    if (isBotConnectorTool(rt, name, { toolDef: def })) continue
+    addToolId(name)
+  }
+  for (const id of globalToolIds(rt)) {
+    const parsed = parseSelectedId(id)
+    if (parsed?.kind === 'tool') addToolId(parsed.name)
+  }
+
+  const mcpToolIds = []
+  const seenMcp = new Set()
+  const mcpServers = listDshMcpServerTools(rt, defs)
+  for (const [server, tools] of mcpServers.entries()) {
+    if (disabledMcpServers.has(server)) continue
+    for (const toolName of tools) {
+      if (disabledTools.has(toolName)) continue
+      if (excludeChiefBlocked && isChiefBlockedTool(toolName)) continue
+      const id = `dsh:mcp:${server}:${toolName}`
+      if (seenMcp.has(id)) continue
+      seenMcp.add(id)
+      mcpToolIds.push(id)
+    }
+  }
+
+  const skillIds = []
+  const seenSkills = new Set()
+  if (Array.isArray(dshSkills)) {
+    for (const entry of dshSkills) {
+      if (entry?.invocation?.modelInvocable === false || typeof entry?.name !== 'string') continue
+      const name = entry.name.trim()
+      if (name === '' || disabledSkills.has(name)) continue
+      const id = `dsh:skill:${name}`
+      if (seenSkills.has(id)) continue
+      seenSkills.add(id)
+      skillIds.push(id)
+    }
+  }
+
+  const savedItems = isPlainObject(rt?.state?.capabilities?.items) ? rt.state.capabilities.items : {}
+  const library = { ...BUILTIN_CAPABILITIES, ...savedItems }
+  const isSharedPoolItemAdmitted = (name, seen = new Set()) => {
+    if (typeof name !== 'string' || name === '' || seen.has(name)) return false
+    if (typeof rt?.isSharedCapabilityPoolAdmitted === 'function' && seen.size === 0) {
+      return rt.isSharedCapabilityPoolAdmitted(name)?.admitted === true
+    }
+    const item = Object.hasOwn(library, name) ? library[name] : undefined
+    if (!item || typeof item !== 'object') return false
+    if (disabledShared.has(name) || item.disabled === true) return false
+    if (item.kind === 'pack') {
+      const members = Array.isArray(item.capabilities)
+        ? item.capabilities
+        : (Array.isArray(item.items) ? item.items : [])
+      const cleanMembers = members.filter(entry => typeof entry === 'string' && entry.trim() !== '').map(entry => entry.trim())
+      if (cleanMembers.length === 0) return false
+      const nextSeen = new Set(seen)
+      nextSeen.add(name)
+      return cleanMembers.every(member => isSharedPoolItemAdmitted(member, nextSeen))
+    }
+    if (item.kind === 'mcp') return item.transport === 'streamable-http' || item.approved === true
+    return item.kind === 'skill'
+  }
+  const sharedNames = []
+  const sharedIds = []
+  for (const item of Object.values(library)) {
+    if (!item || typeof item !== 'object' || typeof item.name !== 'string' || item.name === '') continue
+    if (item.kind !== 'mcp' && item.kind !== 'skill' && item.kind !== 'pack') continue
+    if (!isSharedPoolItemAdmitted(item.name)) continue
+    sharedNames.push(item.name)
+    if (item.kind === 'mcp' || item.kind === 'skill') sharedIds.push(`shared:${item.kind}:${item.name}`)
+  }
+  sharedNames.sort((a, b) => a.localeCompare(b))
+  sharedIds.sort((a, b) => a.localeCompare(b))
+  toolIds.sort((a, b) => a.localeCompare(b))
+  mcpToolIds.sort((a, b) => a.localeCompare(b))
+  skillIds.sort((a, b) => a.localeCompare(b))
+
+  return {
+    toolIds,
+    mcpToolIds,
+    skillIds,
+    selectedIds: [...new Set([...toolIds, ...mcpToolIds, ...skillIds])],
+    sharedNames,
+    sharedIds,
+  }
+}
+
 // Keep saved user choices separate from the union. Writing this computed view
 // back to the roster would silently convert global grants to permanent picks.
-export function effectiveDshAccess(rt, bot) {
+export function effectiveDshAccess(rt, bot, opts = {}) {
   const { skills, deny } = normalizeDshAccess(bot?.dshAccess)
-  const selected = bot ? [...new Set([...effectiveGrantIds(rt, bot), ...globalToolIds(rt)])] : []
+  if (!bot) return { mode: 'restrict', skills, deny, allow: [], selected: [] }
+  const base = [...new Set([...effectiveGrantIds(rt, bot), ...globalToolIds(rt)])]
+  if (!isChiefBot(rt, bot.id)) {
+    return { mode: 'restrict', skills, deny, allow: [], selected: base }
+  }
+  const disabledTools = teamDisabledToolsOf(rt)
+  const disabledSkills = teamDisabledSkillsOf(rt)
+  const disabledMcpServers = teamDisabledMcpServersOf(rt)
+  const pool = teamEnabledCapabilityPool(rt, {
+    ...(Array.isArray(opts?.toolDefs) ? { toolDefs: opts.toolDefs } : {}),
+    excludeChiefBlocked: true,
+  })
+  const selected = [...new Set([...base, ...pool.selectedIds])].filter((id) => {
+    const parsed = parseSelectedId(id)
+    if (!parsed) return false
+    if (parsed.kind === 'tool') return !disabledTools.has(parsed.name) && !isChiefBlockedTool(parsed.name)
+    if (parsed.kind === 'skill') return !disabledSkills.has(parsed.name)
+    if (parsed.runtimeToolName !== undefined) {
+      return !disabledMcpServers.has(parsed.server) && !disabledTools.has(parsed.runtimeToolName) && !isChiefBlockedTool(parsed.runtimeToolName)
+    }
+    return !disabledMcpServers.has(parsed.server)
+  })
   return { mode: 'restrict', skills, deny, allow: [], selected }
 }
 
@@ -557,7 +758,7 @@ export function hasExplicitDshSelection(dshAccess) {
   return Array.isArray(dshAccess?.selected)
 }
 
-function selectedSetsOf(dshAccess) {
+export function selectedSetsOf(dshAccess) {
   const tools = new Set()
   const skills = new Set()
   const mcpTools = new Set()
@@ -1109,9 +1310,9 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
   const held = opts.held
   const botId = resolved.botId
   const bot = botId !== undefined ? botRecordOf(rt, botId) : undefined
-  const dshAccess = effectiveDshAccess(rt, bot)
+  const dshAccess = opts.dshAccess ?? effectiveDshAccess(rt, bot, Array.isArray(opts.toolDefs) ? { toolDefs: opts.toolDefs } : undefined)
   const explicitSelection = Array.isArray(dshAccess.selected)
-  const selection = explicitSelection ? selectedSetsOf(dshAccess) : undefined
+  const selection = opts.selection ?? (explicitSelection ? selectedSetsOf(dshAccess) : undefined)
   const isBotConn = isBotConnectorTool(rt, toolName, { toolDef: opts.toolDef })
   const isOwned = isBotConn || isBotOwnedToolName(rt, sessionId, toolName, held)
   const ownSkills = toolName === 'skill' && hasBotOwnSkills(rt, sessionId, { resolved }) && (!held || held.added?.has('skill'))
@@ -1161,6 +1362,13 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
     return allowResult('bot-owned')
   }
 
+  // 2. Singleton Chief coordinator surface: hide and refuse heavy execution,
+  // shell, file mutation, and browser/device tools across all session kinds
+  // (including task prefix-preserving schema checks).
+  if (isChiefBot(rt, botId) && isChiefBlockedTool(toolName)) {
+    return denyResult(bucket, chiefBlockedReason(toolName))
+  }
+
   // 3. Explicit/legacy per-Bot & profile denials (cannot be bypassed by held.added or dshAccess.allow).
   if (isTaskBlockedTool(rt, sessionId, resolved, toolName)) {
     // Allow forked/prefix-preserving task schemas only when explicitly requested for schema inspection,
@@ -1188,10 +1396,13 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
     return unavailable()
   }
   if (toolName === 'skill' && held) {
-    if (dshAccess.skills !== false && selectedAllowsTool('skill', dshAccess, selection)) {
+    if (dshAccess.skills !== false && (selectedAllowsTool('skill', dshAccess, selection) || isChiefBot(rt, botId))) {
       return allowResult('dsh-optional')
     }
     return unavailable()
+  }
+  if (toolName === 'skill' && isChiefBot(rt, botId) && dshAccess.skills !== false) {
+    return allowResult('dsh-optional')
   }
   if (opts.toolDef !== undefined && !selectedAllowsTool(toolName, dshAccess, selection) && !held?.added?.has(toolName)) return unavailable()
   if (selectedAllowsTool(toolName, dshAccess, selection)) return allowResult(bucket)
@@ -1204,14 +1415,15 @@ export function allowedInheritedTools(entries, relay, { rt, sessionId } = {}) {
   if (relay || !rt || !sessionId) return []
   const resolved = resolveSession(rt, sessionId)
   if (!resolved.botId) return []
-  const access = effectiveDshAccess(rt, botRecordOf(rt, resolved.botId))
-  const selected = selectedSetsOf(access)
+  const list = Array.isArray(entries) ? entries : []
+  const access = effectiveDshAccess(rt, botRecordOf(rt, resolved.botId), { toolDefs: list })
+  const selected = Array.isArray(access.selected) ? selectedSetsOf(access) : undefined
   const out = new Set()
-  for (const tool of entries ?? []) {
+  for (const tool of list) {
     const name = tool?.name
     if (!name || name === 'skill' || name === 'run_code' || !selectedAllowsTool(name, access, selected)) continue
     if (isBotOwnedToolName(rt, sessionId, name) || isBotConnectorTool(rt, name, { toolDef: tool })) continue
-    if (evaluateTool(rt, sessionId, name, { resolved, toolDef: tool }).allow) out.add(name)
+    if (evaluateTool(rt, sessionId, name, { resolved, toolDef: tool, dshAccess: access, selection: selected }).allow) out.add(name)
   }
   return [...out]
 }
@@ -1405,6 +1617,8 @@ function buildEquipment(rt, bot, { isMain, dshAccess, dshMcpServers, dshMcpServe
       blockedReason = 'skill tool is denied by dshAccess.deny'
     } else if (teamDisabledSkills.has(name)) {
       blockedReason = 'Skill is disabled by the team'
+    } else if (isMain) {
+      blockedReason = undefined
     } else {
       blockedReason = selection.skills.has(name) ? undefined : 'Skill is not selected for this Bot'
     }
@@ -1729,7 +1943,7 @@ function listDshMcpServerTools(rt, defs = readHostToolDefs(rt)) {
   return byServer
 }
 
-function listDshAssignableTools(rt, dshAccess, defs) {
+function listDshAssignableTools(rt, dshAccess, defs, { isChief = false } = {}) {
   const teamToolNames = new Set(
     (Array.isArray(rt?.teamTools) ? rt.teamTools : [])
       .map(def => def?.name)
@@ -1755,7 +1969,9 @@ function listDshAssignableTools(rt, dshAccess, defs) {
     .map((name) => {
       const description = found.get(name)
       let blockedReason
-      if (disabledTools.has(name)) {
+      if (isChief && isChiefBlockedTool(name)) {
+        blockedReason = 'blocked for Chief coordinator'
+      } else if (disabledTools.has(name)) {
         blockedReason = 'disabled by team'
       } else if (matchesPatternList(name, denyList)) {
         blockedReason = 'denied by dshAccess.deny'
@@ -1801,11 +2017,13 @@ export async function inspectBotDshCapabilities(rt, botId) {
     dshSkills,
   })
   if (!described) return undefined
+  const isChief = isChiefBot(rt, botId)
   return {
     ...described,
     dshMcpServers,
-    dshTools: listDshAssignableTools(rt, effectiveDshAccess(rt, botRecordOf(rt, botId)), defs),
+    dshTools: listDshAssignableTools(rt, effectiveDshAccess(rt, botRecordOf(rt, botId)), defs, { isChief }),
     pluginInventory: sanitizedInventory,
+    ...(isChief ? { teamEnabledPool: teamEnabledCapabilityPool(rt, { toolDefs: defs, dshSkills, excludeChiefBlocked: true }) } : {}),
   }
 }
 

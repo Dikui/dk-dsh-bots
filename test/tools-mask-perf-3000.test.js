@@ -31,14 +31,16 @@ function makeDummyTool(name) {
 }
 
 function makeTeam(botCount) {
-  const bots = {}
+  const bots = {
+    chief: { id: 'chief', name: 'Chief', role: 'Coordinator', sessionId: 'chief' },
+  }
   for (let i = 0; i < botCount; i++) {
     const id = `b${i}`
     bots[id] = { id, name: `Bot${i}`, role: 'Worker', sessionId: id }
   }
   return {
     version: 1,
-    mainBotIds: ['b0'],
+    mainBotIds: ['chief'],
     workspaceId: 'w1',
     bots,
     rooms: {},
@@ -436,6 +438,10 @@ test('#3000 shared per-agent served reader avoids duplicate reads across overlap
   host.resetSchemaReads()
   host.rt.hideBotUnusedTools(host.agentOf('b0'))
   assert.equal(host.getSchemaReads(), 1, 'initial hideBotUnusedTools with hidden + task + connector + plugin masks reads served names only once')
+
+  host.resetSchemaReads()
+  host.rt.hideBotUnusedTools(host.agentOf('chief'))
+  assert.equal(host.getSchemaReads(), 1, 'Chief hideBotUnusedTools also reads served names only once')
 
   const deniedForB0 = new Set(host.restricted.filter(e => e.sessionId === 'b0').flatMap(e => e.deny))
   assert.equal(deniedForB0.has('ask_user_question'), true)

@@ -526,7 +526,8 @@ test('one-time upgrade migration seeds globalToolGrants for pre-v0.0.81 and v0.0
   const m1 = first.rt.botOf('m1')
   assert.equal(m1.dshAccess.mode, 'restrict')
   assert.deepEqual(m1.dshAccess.selected, [])
-  assert.deepEqual(effectiveDshAccess(first.rt, m1).selected, ['dsh:tool:read', 'dsh:tool:write', 'dsh:tool:bash'])
+  // Chief strips write/bash (Ticket 02) while retaining non-blocked read from the pool.
+  assert.deepEqual(effectiveDshAccess(first.rt, m1).selected, ['dsh:tool:read'])
 
   const b2 = first.rt.botOf('b2')
   assert.deepEqual(b2.dshAccess.deny, ['bash'])
@@ -589,16 +590,19 @@ test('one-time upgrade migration seeds globalToolGrants for pre-v0.0.81 and v0.0
   assert.deepEqual(m1B.dshAccess.deny, ['write'])
   assert.equal(evaluateTool(third.rt, 'm1', 'write').allow, false)
   assert.equal(evaluateTool(third.rt, 'm1', 'read').allow, true)
-  assert.equal(evaluateTool(third.rt, 'm1', 'bash').allow, true)
+  // Chief m1 is always blocked from bash (Ticket 02).
+  assert.equal(evaluateTool(third.rt, 'm1', 'bash').allow, false)
 
   await third.call('team-capability-allowlist', { id: 'dsh:tool:bash', enabled: false })
   assert.equal(evaluateTool(third.rt, 'm1', 'bash').allow, false)
   const newcomer = await third.rt.createBot({ name: 'New', role: 'Helper', model: 'deepseek/v4' })
+  assert.equal(evaluateTool(third.rt, newcomer.id, 'bash').allow, false)
   third.setLiveTools([...liveTools, { name: 'grep' }])
   await third.emitToolsChange()
   await t.waitFor(() => assert.equal(third.rt.state.capabilities.globalToolGrants['dsh:tool:grep'], 'dsh:tool:grep'))
+  // Legacy migration explicitly added `grep` to m1's dshAccess.deny, which still wins even for Chief; newcomer gets it via globalToolGrants.
   assert.equal(evaluateTool(third.rt, 'm1', 'grep').allow, false)
-  assert.equal(evaluateTool(third.rt, newcomer.sessionId, 'grep').allow, true)
+  assert.equal(evaluateTool(third.rt, newcomer.id, 'grep').allow, true)
 })
 
 test('late tools/change registration seeds globalToolGrants once tools appear', async (t) => {
@@ -673,7 +677,8 @@ test('partial seeding follows late registration and restart without undoing team
     await t.waitFor(() => assert.deepEqual(first.state().capabilities.globalToolGrants, { 'dsh:tool:grep': 'dsh:tool:grep' }))
     assert.equal(evaluateTool(first.rt, 'b2', 'grep').allow, false)
     assert.equal(evaluateTool(first.rt, 'b2', 'read').allow, true)
-    assert.equal(evaluateTool(first.rt, 'm1', 'read').allow, false)
+    // Chief keeps live non-paused `read` via Team Enabled Capability Pool (Ticket 03); globalToolGrants gates ordinary Bots.
+    assert.equal(evaluateTool(first.rt, 'm1', 'read').allow, true)
   } finally { await first.stop() }
   const second = startAt(home, { tools: ['read', 'grep', 'glob', 'bash', 'write'].map(name => ({ name })) })
   t.after(second.stop)
@@ -867,7 +872,9 @@ test('unpausing a startup-paused default tool seeds it atomically, and failed la
   await runA.call('team-capability-availability', { kind: 'tool', name: 'bash', enabled: true })
   assert.equal(runA.state().capabilities.disabledTools.includes('bash'), false)
   assert.equal(runA.state().capabilities.globalToolGrants['dsh:tool:bash'], 'dsh:tool:bash')
-  assert.equal(evaluateTool(runA.rt, 'm1', 'bash').allow, true)
+  // Ordinary Bot b2 receives the unpaused globalToolGrant; Chief m1 remains hard-blocked from bash (Ticket 02).
+  assert.equal(evaluateTool(runA.rt, 'b2', 'bash').allow, true)
+  assert.equal(evaluateTool(runA.rt, 'm1', 'bash').allow, false)
 
   const homeB = mkdtempSync(join(tmpdir(), 'ds-bot-seed-retry-'))
   t.after(() => rmSync(homeB, { recursive: true, force: true, maxRetries: 5 }))

@@ -412,12 +412,10 @@ test('SettingsDialog opens on Overview, lists the nav groups, and switches discr
     ))
     const { SettingsDialog } = mod.exports
 
-    const mainCalls = []
     const opened = []
     const actions = {
       openSettings(page, id) { opened.push([page, id ?? null]) },
       closeSettings() {},
-      setMain: (...args) => { mainCalls.push(args); return Promise.resolve() },
       providers: () => Promise.resolve({ available: true, providers: [], revision: 1 }),
       deepseekServices: () => Promise.resolve(null),
       folders: () => Promise.resolve({ team: '/work' }),
@@ -502,25 +500,16 @@ test('SettingsDialog opens on Overview, lists the nav groups, and switches discr
       assert.equal(findAll(part, n => n.props?.className === 'bt-part-head').length, 0, `part "${part.props['data-part']}" uses its own heading without duplicate outer title`)
     }
 
-    // Team → Bots renders multi-select Main Bots pills (not a single-select dropdown) and keeps >= 1 Main Bot.
+    // Team → Bots omits Main Bots toggle pills and Primary tile selector while keeping the static Main Bot badge.
     const botsTree = renderPage('bots')
-    const mainPills = findAll(botsTree, n => n.type === 'button' && n.props?.className === 'bt-main-pill')
-    assert.equal(mainPills.length, 2)
-    assert.equal(mainPills[0].props['aria-pressed'], true)
-    assert.equal(mainPills[0].props.disabled, true, 'last remaining Main Bot cannot be unchecked')
-    assert.equal(mainPills[1].props['aria-pressed'], false)
-    assert.equal(mainPills[1].props.disabled, false)
-    mainPills[1].props.onClick()
-    assert.deepEqual(mainCalls, [['writer', true]])
+    assert.equal(findAll(botsTree, n => n.type === 'button' && n.props?.className === 'bt-main-pill').length, 0)
+    assert.equal(findAll(botsTree, n => n.type === 'button' && n.props?.['aria-label'] === 'Primary tile').length, 0)
+    assert.ok(findAll(botsTree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tag') && textOf(n) === 'Main Bot').length === 1)
 
-    // With 2 Main Bots, both can be toggled and Primary tile SelectMenu chooses the first sidebar tile.
+    // Even if a stale roster carried 2 mainBotIds, no multi-Main controls appear.
     const multiMainTree = renderPage('bots', null, { roster: { ...baseRoster, mainBotIds: ['chief', 'writer'] } })
-    const multiPills = findAll(multiMainTree, n => n.type === 'button' && n.props?.className === 'bt-main-pill')
-    assert.equal(multiPills[0].props.disabled, false)
-    assert.equal(multiPills[1].props.disabled, false)
-    const primaryPicker = findAll(multiMainTree, n => n.type === 'button' && n.props?.['aria-label'] === 'Primary tile')[0]
-    assert.ok(primaryPicker, 'Primary tile selector appears when multiple Main Bots are selected')
-    assert.equal(primaryPicker.props['data-value'], 'chief')
+    assert.equal(findAll(multiMainTree, n => n.type === 'button' && n.props?.className === 'bt-main-pill').length, 0)
+    assert.equal(findAll(multiMainTree, n => n.type === 'button' && n.props?.['aria-label'] === 'Primary tile').length, 0)
 
     // A drilled-down Bot hides the anchors and leads back to Bots.
     const botDetail = renderPage('bots', 'chief')
@@ -1136,20 +1125,22 @@ test('Overview lists a Bot the model stopped once, and the Bots list shows engin
 
     // A stopped Main Bot wears its star in the row.
     harness.unmount()
-    roster.mainBotIds = ['chief', 'coder']
+    bots[0].blocked = { code: 'quota', at: 3 }
     draw('overview')
     await new Promise(resolve => setTimeout(resolve, 0))
     draw('overview')
     await new Promise(resolve => setTimeout(resolve, 0))
     const starred = findAll(draw('overview'), n => n.props?.className === 'bt-ov-alert')
-    assert.equal(findAll(starred[1], n => n.props?.className === 'bt-badge bt-badge-main').length, 1)
-    roster.mainBotIds = ['chief']
+    const chiefAlert = starred.find(a => textOf(findAll(a, n => n.props?.className === 'bt-ov-alert-title')[0]) === 'Chief')
+    assert.ok(chiefAlert)
+    assert.equal(findAll(chiefAlert, n => n.props?.className === 'bt-badge bt-badge-main').length, 1)
+    delete bots[0].blocked
 
     harness.unmount()
     const list = draw('bots')
     const rows = findAll(list, n => n.type === 'button' && n.props?.className === 'bt-set-row')
     const rowOf = name => rows.find(row => textOf(findAll(row, n => n.props?.className === 'bt-row-title')[0]) === name)
-    const tagsOf = row => findAll(row, n => n.props?.className === 'bt-tag').map(textOf)
+    const tagsOf = row => findAll(row, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tag')).map(textOf)
     const coder = rowOf('Coder')
     assert.equal(findAll(coder, n => n.props?.className === 'bt-agent-badge').length, 1)
     assert.deepEqual(tagsOf(coder), ['Needs fix'])

@@ -361,7 +361,7 @@ test('creation ignores legacy templates and saves independent role fields', asyn
   }
 })
 
-test('Main Bot switch and expandable Capabilities & Permissions section forward initial config without <details> or legacy DSH rules', async () => {
+test('Create form omits Main Bot switch and expandable Capabilities & Permissions section forwards initial config without <details> or legacy DSH rules', async () => {
   const created = []
   permissionPickerProps = null
   render({ models: MODELS, permissions: PERMISSIONS, capabilities: CAPABILITIES })
@@ -369,9 +369,7 @@ test('Main Bot switch and expandable Capabilities & Permissions section forward 
   rerender()
 
   const mainSwitch = collect(n => n.type === 'button' && n.props.role === 'switch' && n.props['aria-label'] === 'Main Bot')[0]
-  assert.ok(mainSwitch)
-  assert.equal(mainSwitch.props['aria-checked'], false)
-  mainSwitch.props.onClick()
+  assert.equal(mainSwitch, undefined)
 
   const expandBtn = collect(n => n.type === 'button' && n.props.className === 'bt-create-expand')[0]
   assert.ok(expandBtn)
@@ -388,7 +386,7 @@ test('Main Bot switch and expandable Capabilities & Permissions section forward 
   button('Create').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(created.length, 1)
-  assert.equal(created[0].main, true)
+  assert.equal('main' in created[0], false)
   assert.equal(created[0].permission, 'read-only')
   assert.equal('dshAccess' in created[0], false)
   assert.equal('packs' in created[0], false)

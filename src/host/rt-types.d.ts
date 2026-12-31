@@ -380,6 +380,8 @@ export interface HostRuntime {
   desiredModel: any
   /** @owner src/host/diagnostics.js */
   diagnostics: any
+  /** @owner src/host/capabilities.js */
+  directProvisionCapabilities: any
   /** @owner src/host/schedules.js */
   discardGroupSchedule: any
   /** @owner src/host/turns.js */
@@ -784,6 +786,8 @@ export interface HostRuntime {
   isSamePartStalledSwitch: any
   /** @owner src/host/session-pool.js */
   isSessionDisposing: any
+  /** @owner src/host/capabilities.js */
+  isSharedCapabilityPoolAdmitted: any
   /** @owner src/host/bot-tasks.js */
   isSupersededPart: any
   /** @owner src/host/parts.js */
@@ -1246,6 +1250,8 @@ export interface HostRuntime {
   resolvableExtraDirs: any
   /** @owner src/host/session-pool.js */
   resolveAgent: any
+  /** @owner src/host/permissions.js */
+  resolveEffectivePermission: any
   /** @owner src/host/models.js */
   resolveEffort: any
   /** @owner src/host/secrets.js */

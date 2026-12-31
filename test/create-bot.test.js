@@ -83,7 +83,7 @@ test('the payload carries trimmed working folders and deduplicated extra folders
   assert.deepEqual(extraOnly.extraDirs, ['/repo/docs'])
 })
 
-test('createPayload forwards initial main, permission, dshAccess, and flat capabilities, omitting defaults and blueprint refs', () => {
+test('createPayload ignores main and forwards permission, dshAccess, and flat capabilities, omitting defaults and blueprint refs', () => {
   const look = { shape: 'star', color: 'blue' }
   const full = createPayload({
     name: 'Reviewer',
@@ -102,11 +102,11 @@ test('createPayload forwards initial main, permission, dshAccess, and flat capab
     color: 'blue',
     avatar: { shape: 'star' },
     model: 'cloud/qwen-max',
-    main: true,
     permission: 'read-only',
     dshAccess: { mode: 'restrict', skills: true, deny: ['bash'], allow: [], selected: ['dsh:tool:read'] },
     capabilities: ['custom-lint'],
   })
+  assert.equal('main' in full, false)
   assert.equal('packs' in full, false)
   assert.equal('blueprint' in full, false)
   assert.equal('blueprintId' in full, false)
@@ -319,7 +319,7 @@ test('create-bot applies read-only permission, restrict dshAccess, and flat capa
   assert.equal(env.sessionPresets.get(bot.id), 'read-only')
 })
 
-test('create-bot supports multi-Main creation via main and isMain', async (t) => {
+test('create-bot refuses main and isMain true without mutating the sole Chief', async (t) => {
   const env = startCreateHost({
     version: 1,
     mainBotIds: ['m1'],
@@ -330,17 +330,13 @@ test('create-bot supports multi-Main creation via main and isMain', async (t) =>
   t.after(env.stop)
 
   const second = await env.call('create-bot', { name: 'Deputy', model: 'deepseek/v4', main: true })
-  assert.equal(second.ok, true, second.error?.message)
+  assert.equal(second.ok, false)
+  assert.match(second.error.message, /Only the built-in Chief/)
   const third = await env.call('create-bot', { name: 'OpsLead', model: 'deepseek/v4', isMain: true })
-  assert.equal(third.ok, true, third.error?.message)
-  assert.deepEqual(env.rt.state.mainBotIds, ['m1', second.value.id, third.value.id])
-
-  await waitFor(() =>
-    env.events.some(e => e.type === 'kickoff' && e.sessionId === second.value.id)
-    && env.events.some(e => e.type === 'kickoff' && e.sessionId === third.value.id),
-  )
-  assert.match(env.events.find(e => e.type === 'kickoff' && e.sessionId === second.value.id).text, /Main Bot/)
-  assert.match(env.events.find(e => e.type === 'kickoff' && e.sessionId === third.value.id).text, /Main Bot/)
+  assert.equal(third.ok, false)
+  assert.match(third.error.message, /Only the built-in Chief/)
+  assert.deepEqual(env.rt.state.mainBotIds, ['m1'])
+  assert.deepEqual(Object.keys(env.rt.state.bots), ['m1'])
 })
 
 test('create-bot rejects invalid initial fields before creating a Session', async (t) => {

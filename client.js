@@ -70,7 +70,6 @@ var init_zh = __esm({
       "Blank": "空白",
       "Researcher": "研究员",
       "Copywriter": "文案创作者",
-      "Can create and manage Bots, groups, goals, and team memory.": "可创建和管理 Bot、群聊、目标与团队记忆。",
       "Capabilities & Permissions": "能力与权限",
       "DSH tools & plugins": "DSH 工具与插件",
       "DSH skills off": "已关闭 DSH 技能",
@@ -204,9 +203,16 @@ var init_zh = __esm({
       "Edit inside the workspace; wider access asks you.": "可修改工作区内文件；超出范围需你审批。",
       "Workspace access with model review; uncertain cases ask you.": "工作区内可修改，超出范围由模型先审；不确定时问你。",
       "Edit files and run commands without asking.": "直接修改文件并运行命令，不再询问。",
+      "Internal delegations inherit this mode; hard red lines still ask you.": "内部委派任务自动继承此档位；触碰硬红线仍需你审批。",
       "Follow team default": "跟随团队默认模型",
       "Recent approval reviews": "最近的代审记录",
+      "No approval reviews yet.": "暂无审批记录。",
       "Approved once": "已允许一次",
+      "Inherited allow": "继承自动放行",
+      "Chief provisioned": "Chief 直接配权",
+      "Chief approved": "Chief 核准",
+      "Hard denied": "硬规则拒绝",
+      "Red line manual": "硬红线人工审批",
       "Rejected": "已拒绝",
       "Manual review": "人工审批",
       "Reviewing this action…": "正在审核此操作…",
@@ -269,8 +275,6 @@ var init_zh = __esm({
       "Cannot safely convert this access policy. Upgrade the Bot host first.": "无法安全转换当前授权，请先升级 Bot 后端。",
       "Edit Bot": "编辑 Bot",
       "Give up waiting for {name}": "不再等 {name}",
-      "Make Main Bot": "设为主 Bot",
-      "Remove Main Bot role": "取消主 Bot",
       "Create group chat": "新建群聊",
       "Delete group": "删除群聊",
       "Open {name}'s chat": "打开 {name} 的对话",
@@ -562,9 +566,7 @@ var init_zh = __esm({
       "Full access": "完全权限",
       "Same for every member": "全员统一",
       "Replaces each member's own permissions in this group.": "在这个群里代替各成员自己的权限。",
-      "The only Main Bot. To hand the role to another Bot, use Main Bot on the Bots page.": "这是唯一的主 Bot。要把主 Bot 交给别的 Bot，请到「Bot」页的主 Bot 里换。",
       Change: "更换",
-      "Can create and change Bots, and runs every group chat.": "可以创建和修改 Bot，并管理所有群聊。",
       Sidebar: "侧栏",
       "Search still finds it.": "仍然可以搜索到。",
       Manage: "管理",
@@ -685,7 +687,6 @@ var init_zh = __esm({
       "Click here to expand memory limits and background timeouts.": "点这里展开记忆上限和后台命令超时设置。",
       "Check the Bots whose model you want to switch together.": "勾选需要批量切换模型的 Bot。",
       'Click "Select all" or pick a model here to apply it in one click.': "点「全选」或在这里选一个模型，一键应用到已选 Bot。",
-      "Pick your primary Main Bot from this dropdown.": "在这里指定主 Bot，它会固定在侧栏顶部。",
       'Click "+ New Bot" to create a new team member.': "点「新建 Bot」创建新成员。",
       "Click any Bot row to edit its role, model, folder, and permissions.": "点击任意 Bot 进入详情，配置角色、模型、文件夹和权限。",
       'Click "+ Create group chat" to put multiple Bots in one room.': "点「新建群聊」把多个 Bot 拉进同一个群。",
@@ -1654,9 +1655,6 @@ var init_zh = __esm({
       "Standard": "标准",
       "Default permissions": "默认权限",
       "No keys yet.": "还没有密钥。",
-      "Main Bots": "主 Bot",
-      "Keep at least one Main Bot": "至少保留一个主 Bot",
-      "Primary tile": "主位卡片",
       "Color mode": "颜色模式",
       "Built-in engine": "内置引擎",
       "Hide secret": "隐藏敏感内容",
@@ -1670,7 +1668,7 @@ var init_zh = __esm({
       "Always allow file edits in {dir} (+{count})": "总是允许在 {dir} 及另外 {count} 个文件夹中修改文件",
       "Always allow this group to edit files in {dir}": "总是允许此群组在 {dir} 中修改文件",
       "Always allow this group to edit files in {dir} (+{count})": "总是允许此群组在 {dir} 及另外 {count} 个文件夹中修改文件",
-      "Always allow": "总是允许",
+      "Always allow": "始终允许",
       "Approve focused card": "允许当前聚焦的审批",
       "Reject focused card": "拒绝当前聚焦的审批",
       "Always allow is available on the computer": "“总是允许”仅支持在电脑端操作",
@@ -1873,9 +1871,9 @@ var init_zh = __esm({
       "No Bot is left in this group chat": "这个群聊里已经没有 Bot 了",
       "Hand the admin role to another member instead of leaving the group without one": "请把管理员交给其他成员，不要让群聊没有管理员",
       "Hand the admin role to another member before leaving the group": "离开群聊前，请先把管理员交给其他成员",
-      "The team needs at least one Main Bot": "团队至少要有一个主 Bot",
-      "Only a Main Bot can be replaced": "只能替换主 Bot",
-      "A Main Bot cannot be deleted; remove its Main Bot role first": "主 Bot 不能删除，请先取消它的主 Bot 身份",
+      "Only the built-in Chief can be a Main Bot": "只有内置主控 Chief 可以作为主 Bot",
+      "The team has a single locked Chief; the Main Bot role cannot be changed": "团队仅有一个已锁定的内置 Chief，不能变更主 Bot 身份",
+      "The built-in Chief cannot be deleted": "内置 Chief 不能删除",
       "Unknown theme": "未知主题",
       "Accent must be a #rrggbb color": "强调色必须是 #rrggbb 格式",
       "Type the key first": "请先输入密钥",
@@ -2616,7 +2614,6 @@ var init_ja = __esm({
       "Blank": "空白",
       "Researcher": "リサーチャー",
       "Copywriter": "コピーライター",
-      "Can create and manage Bots, groups, goals, and team memory.": "Bot・グループ・目標・チームメモリを作成および管理できます。",
       "Capabilities & Permissions": "機能と権限",
       "DSH tools & plugins": "DSH ツールとプラグイン",
       "DSH skills off": "DSH スキル無効",
@@ -2756,9 +2753,16 @@ var init_ja = __esm({
       "Edit inside the workspace; wider access asks you.": "ワークスペース内のみ編集可。範囲外は確認します。",
       "Workspace access with model review; uncertain cases ask you.": "ワークスペース内で編集し、範囲外はモデルが審査します。迷う場合は確認します。",
       "Edit files and run commands without asking.": "確認なしでファイルの編集とコマンド実行を行います。",
+      "Internal delegations inherit this mode; hard red lines still ask you.": "内部委任はこのモードを継承します。重要操作は引き続き確認します。",
       "Follow team default": "チームの既定モデルに従う",
       "Recent approval reviews": "最近の承認審査",
+      "No approval reviews yet.": "承認審査の記録はまだありません。",
       "Approved once": "今回のみ許可済み",
+      "Inherited allow": "継承により許可",
+      "Chief provisioned": "Chief が直接割り当て",
+      "Chief approved": "Chief が承認",
+      "Hard denied": "安全ルールで拒否",
+      "Red line manual": "重要操作のため手動確認",
       "Rejected": "拒否済み",
       "Manual review": "手動審査",
       "Reviewing this action…": "この操作を審査中…",
@@ -2915,8 +2919,6 @@ var init_ja = __esm({
       "Cannot safely convert this access policy. Upgrade the Bot host first.": "この権限設定は安全に変換できません。先に Bot ホストを更新してください。",
       "Edit Bot": "Bot を編集",
       "Give up waiting for {name}": "{name} を待たない",
-      "Make Main Bot": "メイン Bot に設定",
-      "Remove Main Bot role": "メイン Bot を解除",
       "Create group chat": "グループチャットを作成",
       "Delete group": "グループを削除",
       "Open {name}'s chat": "{name} とのチャットを開く",
@@ -3185,9 +3187,7 @@ var init_ja = __esm({
       "Full access": "フルアクセス",
       "Same for every member": "メンバー全員に適用",
       "Replaces each member's own permissions in this group.": "このグループ内では各メンバー個別の権限より優先されます。",
-      "The only Main Bot. To hand the role to another Bot, use Main Bot on the Bots page.": "唯一のメイン Bot です。別の Bot に役割を引き継ぐには、「Bot」ページのメイン Bot 設定から変更してください。",
       "Change": "変更",
-      "Can create and change Bots, and runs every group chat.": "Bot の作成・変更ができ、すべてのグループチャットを管理します。",
       "Sidebar": "サイドバー",
       "Search still finds it.": "非表示にしても検索からは見つけられます。",
       "Manage": "管理",
@@ -4046,9 +4046,9 @@ var init_ja = __esm({
       "No Bot is left in this group chat": "このグループチャットに Bot が残っていません",
       "Hand the admin role to another member instead of leaving the group without one": "グループを管理者なしにするのではなく、他のメンバーに管理者を引き継いでください",
       "Hand the admin role to another member before leaving the group": "グループから退出する前に、他のメンバーに管理者を引き継いでください",
-      "The team needs at least one Main Bot": "チームには少なくとも 1 つのメイン Bot が必要です",
-      "Only a Main Bot can be replaced": "交代できるのはメイン Bot のみです",
-      "A Main Bot cannot be deleted; remove its Main Bot role first": "メイン Bot は削除できません。先にメイン Bot の役割を解除してください",
+      "Only the built-in Chief can be a Main Bot": "メイン Bot になれるのは組み込みの Chief のみです",
+      "The team has a single locked Chief; the Main Bot role cannot be changed": "チームには固定された単一の Chief のみが存在し、メイン Bot の役割は変更できません",
+      "The built-in Chief cannot be deleted": "組み込みの Chief は削除できません",
       "Unknown theme": "不明なテーマです",
       "Accent must be a #rrggbb color": "アクセントカラーは #rrggbb 形式で指定してください",
       "Type the key first": "先にシークレットを入力してください",
@@ -4207,7 +4207,6 @@ var init_ja = __esm({
       "Click here to expand memory limits and background timeouts.": "ここをクリックするとメモリ上限やバックグラウンドのタイムアウトを展開します。",
       "Check the Bots whose model you want to switch together.": "まとめてモデルを変更したい Bot にチェックを入れます。",
       'Click "Select all" or pick a model here to apply it in one click.': "「すべて選択」を押すか、ここでモデルを選ぶと一括適用されます。",
-      "Pick your primary Main Bot from this dropdown.": "このドロップダウンからメイン Bot を選びます。",
       'Click "+ New Bot" to create a new team member.': "「+ 新しい Bot」をクリックしてメンバーを作成します。",
       "Click any Bot row to edit its role, model, folder, and permissions.": "Bot 行をクリックすると役割・モデル・フォルダ・権限を編集できます。",
       'Click "+ Create group chat" to put multiple Bots in one room.': "「+ グループチャットを作成」で複数の Bot を同じ部屋にまとめます。",
@@ -4324,9 +4323,6 @@ var init_ja = __esm({
       "Standard": "標準",
       "Default permissions": "デフォルトの権限",
       "No keys yet.": "まだキーはありません。",
-      "Main Bots": "メイン Bot",
-      "Keep at least one Main Bot": "メイン Bot は 1 体以上残してください",
-      "Primary tile": "優先タイル",
       "Color mode": "カラーモード",
       "Built-in engine": "内蔵エンジン",
       "Hide secret": "シークレットを隠す",
@@ -5567,7 +5563,6 @@ var init_ko = __esm({
       "Blank": "빈 항목",
       "Researcher": "연구원",
       "Copywriter": "카피라이터",
-      "Can create and manage Bots, groups, goals, and team memory.": "Bot, 그룹, 목표 및 팀 메모리를 생성하고 관리할 수 있습니다.",
       "Capabilities & Permissions": "기능 및 권한",
       "DSH tools & plugins": "DSH 도구 및 플러그인",
       "DSH skills off": "DSH 스킬 꺼짐",
@@ -5707,9 +5702,16 @@ var init_ko = __esm({
       "Edit inside the workspace; wider access asks you.": "작업 공간 내 편집 가능, 범위 밖 접근은 확인을 요청합니다.",
       "Workspace access with model review; uncertain cases ask you.": "작업 공간 내 편집 및 모델 검토, 불확실한 경우 확인을 요청합니다.",
       "Edit files and run commands without asking.": "확인 없이 파일 편집과 명령 실행을 허용합니다.",
+      "Internal delegations inherit this mode; hard red lines still ask you.": "내부 위임 작업이 이 모드를 상속합니다. 핵심 위험 작업은 계속 확인합니다.",
       "Follow team default": "팀 기본 모델 사용",
       "Recent approval reviews": "최근 승인 검토",
+      "No approval reviews yet.": "아직 승인 검토 기록이 없습니다.",
       "Approved once": "이번만 허용됨",
+      "Inherited allow": "상속으로 허용됨",
+      "Chief provisioned": "Chief 직접 할당",
+      "Chief approved": "Chief 승인",
+      "Hard denied": "안전 규칙으로 거부",
+      "Red line manual": "핵심 규칙 수동 검토",
       "Rejected": "거부됨",
       "Manual review": "수동 검토",
       "Reviewing this action…": "이 작업을 검토 중…",
@@ -5800,8 +5802,6 @@ var init_ko = __esm({
       "Cannot safely convert this access policy. Upgrade the Bot host first.": "이 권한 정책을 안전하게 변환할 수 없습니다. 먼저 봇 호스트를 업데이트하세요.",
       "Edit Bot": "Bot 편집",
       "Give up waiting for {name}": "{name} 대기 중단",
-      "Make Main Bot": "메인 Bot으로 지정",
-      "Remove Main Bot role": "메인 Bot 해제",
       "Create group chat": "그룹 채팅 만들기",
       "Delete group": "그룹 채팅 삭제",
       "Open {name}'s chat": "{name} 대화 열기",
@@ -6080,9 +6080,7 @@ var init_ko = __esm({
       "Full access": "전체 권한",
       "Same for every member": "모든 멤버에 동일 적용",
       "Replaces each member's own permissions in this group.": "이 그룹 내에서 각 멤버의 개별 권한을 대체합니다.",
-      "The only Main Bot. To hand the role to another Bot, use Main Bot on the Bots page.": "유일한 메인 Bot입니다. 다른 Bot에게 역할을 넘기려면 Bot 페이지의 메인 Bot 설정을 이용하세요.",
       Change: "변경",
-      "Can create and change Bots, and runs every group chat.": "Bot을 생성·수정하고 모든 그룹 채팅을 관리할 수 있습니다.",
       Sidebar: "사이드바",
       "Search still finds it.": "검색을 통해 계속 찾을 수 있습니다.",
       Manage: "관리",
@@ -6973,9 +6971,9 @@ var init_ko = __esm({
       "No Bot is left in this group chat": "이 그룹 채팅에 남은 Bot이 없습니다",
       "Hand the admin role to another member instead of leaving the group without one": "그룹에 관리자가 없도록 비워 두는 대신 다른 멤버에게 관리자 역할을 넘기세요",
       "Hand the admin role to another member before leaving the group": "그룹을 나가기 전에 다른 멤버에게 관리자 역할을 넘기세요",
-      "The team needs at least one Main Bot": "팀에는 최소 하나의 메인 Bot이 필요합니다",
-      "Only a Main Bot can be replaced": "메인 Bot만 교체할 수 있습니다",
-      "A Main Bot cannot be deleted; remove its Main Bot role first": "메인 Bot은 삭제할 수 없습니다. 먼저 메인 Bot 역할을 해제하세요",
+      "Only the built-in Chief can be a Main Bot": "내장 Chief만 메인 Bot이 될 수 있습니다",
+      "The team has a single locked Chief; the Main Bot role cannot be changed": "팀에는 잠긴 단일 Chief만 있으며 메인 Bot 역할은 변경할 수 없습니다",
+      "The built-in Chief cannot be deleted": "내장 Chief는 삭제할 수 없습니다",
       "Unknown theme": "알 수 없는 테마",
       "Accent must be a #rrggbb color": "강조 색상은 #rrggbb 형식이어야 합니다",
       "Type the key first": "먼저 시크릿을 입력하세요",
@@ -7135,7 +7133,6 @@ var init_ko = __esm({
       "Click here to expand memory limits and background timeouts.": "여기를 눌러 메모리 한도와 백그라운드 시간 제한을 펼치세요.",
       "Check the Bots whose model you want to switch together.": "모델을 한꺼번에 바꿀 Bot을 체크하세요.",
       'Click "Select all" or pick a model here to apply it in one click.': '"모두 선택"을 누르거나 여기서 모델을 고르면 한 번에 적용됩니다.',
-      "Pick your primary Main Bot from this dropdown.": "이 드롭다운에서 대표 메인 Bot을 선택하세요.",
       'Click "+ New Bot" to create a new team member.': '"+ 새 Bot"을 눌러 새 팀원을 만드세요.',
       "Click any Bot row to edit its role, model, folder, and permissions.": "Bot 행을 눌러 역할, 모델, 폴더, 권한을 편집하세요.",
       'Click "+ Create group chat" to put multiple Bots in one room.': '"+ 그룹 채팅 만들기"를 눌러 여러 Bot을 한 방에 모으세요.',
@@ -7252,9 +7249,6 @@ var init_ko = __esm({
       "Standard": "표준",
       "Default permissions": "기본 권한",
       "No keys yet.": "아직 키가 없습니다.",
-      "Main Bots": "메인 Bot",
-      "Keep at least one Main Bot": "메인 Bot을 최소 하나 유지하세요",
-      "Primary tile": "대표 타일",
       "Color mode": "색상 모드",
       "Built-in engine": "내장 엔진",
       "Hide secret": "비밀 값 숨기기",
@@ -8496,7 +8490,6 @@ var init_es = __esm({
       "Blank": "En blanco",
       "Researcher": "Investigador",
       "Copywriter": "Redactor",
-      "Can create and manage Bots, groups, goals, and team memory.": "Puede crear y gestionar Bots, grupos, objetivos y la memoria del equipo.",
       "Capabilities & Permissions": "Capacidades y permisos",
       "DSH tools & plugins": "Herramientas y plugins de DSH",
       "DSH skills off": "Skills de DSH desactivadas",
@@ -8636,9 +8629,16 @@ var init_es = __esm({
       "Edit inside the workspace; wider access asks you.": "Edita en el espacio de trabajo; fuera te pide confirmación.",
       "Workspace access with model review; uncertain cases ask you.": "Acceso al espacio de trabajo con revisión del modelo; si hay dudas, te pregunta.",
       "Edit files and run commands without asking.": "Edita archivos y ejecuta comandos sin preguntar.",
+      "Internal delegations inherit this mode; hard red lines still ask you.": "Las delegaciones internas heredan este modo; las líneas rojas siguen pidiéndote confirmación.",
       "Follow team default": "Usar el modelo predeterminado del equipo",
       "Recent approval reviews": "Revisiones de aprobación recientes",
+      "No approval reviews yet.": "Aún no hay revisiones de aprobación.",
       "Approved once": "Permitido una vez",
+      "Inherited allow": "Permitido por herencia",
+      "Chief provisioned": "Asignado por Chief",
+      "Chief approved": "Aprobado por Chief",
+      "Hard denied": "Denegado por regla estricta",
+      "Red line manual": "Revisión manual (línea roja)",
       "Rejected": "Rechazado",
       "Manual review": "Revisión manual",
       "Reviewing this action…": "Revisando esta acción…",
@@ -8729,8 +8729,6 @@ var init_es = __esm({
       "Cannot safely convert this access policy. Upgrade the Bot host first.": "No se puede convertir esta política de forma segura. Actualiza primero el servidor de bots.",
       "Edit Bot": "Editar Bot",
       "Give up waiting for {name}": "Dejar de esperar a {name}",
-      "Make Main Bot": "Hacer Bot principal",
-      "Remove Main Bot role": "Quitar rol de Bot principal",
       "Create group chat": "Crear chat grupal",
       "Delete group": "Eliminar grupo",
       "Open {name}'s chat": "Abrir el chat de {name}",
@@ -9009,9 +9007,7 @@ var init_es = __esm({
       "Full access": "Acceso total",
       "Same for every member": "Igual para todos los miembros",
       "Replaces each member's own permissions in this group.": "Reemplaza los permisos propios de cada miembro en este grupo.",
-      "The only Main Bot. To hand the role to another Bot, use Main Bot on the Bots page.": "Es el único Bot principal. Para ceder el rol a otro Bot, usa Bot principal en la página de Bots.",
       Change: "Cambiar",
-      "Can create and change Bots, and runs every group chat.": "Puede crear y modificar Bots, y gestiona todos los chats grupales.",
       Sidebar: "Barra lateral",
       "Search still finds it.": "Aún aparece en la búsqueda.",
       Manage: "Gestionar",
@@ -9902,9 +9898,9 @@ var init_es = __esm({
       "No Bot is left in this group chat": "No queda ningún Bot en este chat grupal",
       "Hand the admin role to another member instead of leaving the group without one": "Cede el rol de administrador a otro miembro en lugar de dejar el grupo sin administrador",
       "Hand the admin role to another member before leaving the group": "Cede el rol de administrador a otro miembro antes de salir del grupo",
-      "The team needs at least one Main Bot": "El equipo necesita al menos un Bot principal",
-      "Only a Main Bot can be replaced": "Solo se puede reemplazar un Bot principal",
-      "A Main Bot cannot be deleted; remove its Main Bot role first": "Un Bot principal no se puede eliminar; quítale primero el rol de Bot principal",
+      "Only the built-in Chief can be a Main Bot": "Solo el Chief integrado puede ser un Bot principal",
+      "The team has a single locked Chief; the Main Bot role cannot be changed": "El equipo tiene un único Chief bloqueado; el rol de Bot principal no se puede cambiar",
+      "The built-in Chief cannot be deleted": "El Chief integrado no se puede eliminar",
       "Unknown theme": "Tema desconocido",
       "Accent must be a #rrggbb color": "El color de acento debe tener formato #rrggbb",
       "Type the key first": "Escribe primero la clave",
@@ -10064,7 +10060,6 @@ var init_es = __esm({
       "Click here to expand memory limits and background timeouts.": "Haz clic aquí para desplegar límites de memoria y tiempos en segundo plano.",
       "Check the Bots whose model you want to switch together.": "Marca los Bots cuyo modelo quieres cambiar a la vez.",
       'Click "Select all" or pick a model here to apply it in one click.': 'Pulsa "Seleccionar todo" o elige un modelo aquí para aplicarlo en un clic.',
-      "Pick your primary Main Bot from this dropdown.": "Elige tu Bot principal en este desplegable.",
       'Click "+ New Bot" to create a new team member.': 'Pulsa "+ Nuevo Bot" para crear un nuevo miembro.',
       "Click any Bot row to edit its role, model, folder, and permissions.": "Haz clic en cualquier Bot para editar su rol, modelo, carpeta y permisos.",
       'Click "+ Create group chat" to put multiple Bots in one room.': 'Pulsa "+ Crear chat grupal" para reunir varios Bots en una sala.',
@@ -10181,9 +10176,6 @@ var init_es = __esm({
       "Standard": "Estándar",
       "Default permissions": "Permisos predeterminados",
       "No keys yet.": "Aún no hay claves.",
-      "Main Bots": "Bots principales",
-      "Keep at least one Main Bot": "Mantén al menos un Bot principal",
-      "Primary tile": "Tarjeta principal",
       "Color mode": "Modo de color",
       "Built-in engine": "Motor integrado",
       "Hide secret": "Ocultar secreto",
@@ -11425,7 +11417,6 @@ var init_fr = __esm({
       "Blank": "Vierge",
       "Researcher": "Chercheur",
       "Copywriter": "Rédacteur",
-      "Can create and manage Bots, groups, goals, and team memory.": "Peut créer et gérer les Bots, groupes, objectifs et la mémoire d’équipe.",
       "Capabilities & Permissions": "Capacités et autorisations",
       "DSH tools & plugins": "Outils et plugins DSH",
       "DSH skills off": "Skills DSH désactivées",
@@ -11565,9 +11556,16 @@ var init_fr = __esm({
       "Edit inside the workspace; wider access asks you.": "Modifie dans l’espace de travail ; au-delà, demande confirmation.",
       "Workspace access with model review; uncertain cases ask you.": "Accès à l’espace de travail avec vérification par modèle ; les cas douteux vous sont soumis.",
       "Edit files and run commands without asking.": "Modifie les fichiers et exécute les commandes sans demander.",
+      "Internal delegations inherit this mode; hard red lines still ask you.": "Les délégations internes héritent de ce mode ; les lignes rouges demandent toujours votre accord.",
       "Follow team default": "Utiliser le modèle par défaut de l’équipe",
       "Recent approval reviews": "Examens d’approbation récents",
+      "No approval reviews yet.": "Aucun examen d’approbation pour le moment.",
       "Approved once": "Autorisé une fois",
+      "Inherited allow": "Autorisation héritée",
+      "Chief provisioned": "Attribué par Chief",
+      "Chief approved": "Approuvé par Chief",
+      "Hard denied": "Refus strict",
+      "Red line manual": "Examen manuel (ligne rouge)",
       "Rejected": "Refusé",
       "Manual review": "Examen manuel",
       "Reviewing this action…": "Examen de cette action…",
@@ -11657,8 +11655,6 @@ var init_fr = __esm({
       "Cannot safely convert this access policy. Upgrade the Bot host first.": "Conversion sûre impossible. Mettez d’abord à jour le serveur de bots.",
       "Edit Bot": "Modifier le Bot",
       "Give up waiting for {name}": "Ne plus attendre {name}",
-      "Make Main Bot": "Définir comme Bot principal",
-      "Remove Main Bot role": "Retirer le rôle de Bot principal",
       "Create group chat": "Créer une discussion de groupe",
       "Delete group": "Supprimer le groupe",
       "Open {name}'s chat": "Ouvrir la discussion de {name}",
@@ -11927,9 +11923,7 @@ var init_fr = __esm({
       "Full access": "Accès complet",
       "Same for every member": "Identique pour tous les membres",
       "Replaces each member's own permissions in this group.": "Remplace les autorisations individuelles de chaque membre dans ce groupe.",
-      "The only Main Bot. To hand the role to another Bot, use Main Bot on the Bots page.": "C’est le seul Bot principal. Pour confier ce rôle à un autre Bot, utilisez la section Bot principal sur la page Bots.",
       "Change": "Modifier",
-      "Can create and change Bots, and runs every group chat.": "Peut créer et modifier des Bots, et gère toutes les discussions de groupe.",
       "Sidebar": "Barre latérale",
       "Search still finds it.": "Reste trouvable via la recherche.",
       "Manage": "Gérer",
@@ -12788,9 +12782,9 @@ var init_fr = __esm({
       "No Bot is left in this group chat": "Il ne reste plus aucun Bot dans cette discussion de groupe",
       "Hand the admin role to another member instead of leaving the group without one": "Confiez le rôle d’admin à un autre membre plutôt que de laisser le groupe sans admin",
       "Hand the admin role to another member before leaving the group": "Confiez le rôle d’admin à un autre membre avant de quitter le groupe",
-      "The team needs at least one Main Bot": "L’équipe a besoin d’au moins un Bot principal",
-      "Only a Main Bot can be replaced": "Seul un Bot principal peut être remplacé",
-      "A Main Bot cannot be deleted; remove its Main Bot role first": "Un Bot principal ne peut pas être supprimé ; retirez-lui d’abord le rôle de Bot principal",
+      "Only the built-in Chief can be a Main Bot": "Seul le Chief intégré peut être un Bot principal",
+      "The team has a single locked Chief; the Main Bot role cannot be changed": "L’équipe possède un unique Chief verrouillé ; le rôle de Bot principal ne peut pas être modifié",
+      "The built-in Chief cannot be deleted": "Le Chief intégré ne peut pas être supprimé",
       "Unknown theme": "Thème inconnu",
       "Accent must be a #rrggbb color": "La couleur d’accentuation doit être au format #rrggbb",
       "Type the key first": "Saisissez d’abord la clé",
@@ -12949,7 +12943,6 @@ var init_fr = __esm({
       "Click here to expand memory limits and background timeouts.": "Cliquez ici pour afficher les limites de mémoire et délais en arrière-plan.",
       "Check the Bots whose model you want to switch together.": "Cochez les Bots dont vous souhaitez changer le modèle en même temps.",
       'Click "Select all" or pick a model here to apply it in one click.': "Cliquez sur « Tout sélectionner » ou choisissez un modèle ici pour l’appliquer.",
-      "Pick your primary Main Bot from this dropdown.": "Choisissez votre Bot principal dans ce menu déroulant.",
       'Click "+ New Bot" to create a new team member.': "Cliquez sur « + Nouveau Bot » pour créer un membre.",
       "Click any Bot row to edit its role, model, folder, and permissions.": "Cliquez sur un Bot pour modifier son rôle, modèle, dossier et autorisations.",
       'Click "+ Create group chat" to put multiple Bots in one room.': "Cliquez sur « + Créer un groupe » pour réunir plusieurs Bots.",
@@ -13066,9 +13059,6 @@ var init_fr = __esm({
       "Standard": "Standard",
       "Default permissions": "Autorisations par défaut",
       "No keys yet.": "Aucune clé pour le moment.",
-      "Main Bots": "Bots principaux",
-      "Keep at least one Main Bot": "Conservez au moins un Bot principal",
-      "Primary tile": "Tuile principale",
       "Color mode": "Mode de couleur",
       "Built-in engine": "Moteur intégré",
       "Hide secret": "Masquer le secret",
@@ -14309,7 +14299,6 @@ var init_de = __esm({
       "Blank": "Leer",
       "Researcher": "Forscher",
       "Copywriter": "Texter",
-      "Can create and manage Bots, groups, goals, and team memory.": "Kann Bots, Gruppen, Ziele und den Teamspeicher erstellen und verwalten.",
       "Capabilities & Permissions": "Fähigkeiten & Berechtigungen",
       "DSH tools & plugins": "DSH-Tools & -Plugins",
       "DSH skills off": "DSH-Skills aus",
@@ -14449,9 +14438,16 @@ var init_de = __esm({
       "Edit inside the workspace; wider access asks you.": "Bearbeitet im Arbeitsbereich; darüber hinaus wird nachgefragt.",
       "Workspace access with model review; uncertain cases ask you.": "Arbeitsbereich-Zugriff mit Modellprüfung; unsichere Fälle werden nachgefragt.",
       "Edit files and run commands without asking.": "Bearbeitet Dateien und führt Befehle ohne Rückfrage aus.",
+      "Internal delegations inherit this mode; hard red lines still ask you.": "Interne Delegationen erben diesen Modus; harte Grenzen fragen dich weiterhin.",
       "Follow team default": "Team-Standardmodell verwenden",
       "Recent approval reviews": "Letzte Genehmigungsprüfungen",
+      "No approval reviews yet.": "Noch keine Genehmigungsprüfungen.",
       "Approved once": "Einmal erlaubt",
+      "Inherited allow": "Geerbte Freigabe",
+      "Chief provisioned": "Von Chief zugewiesen",
+      "Chief approved": "Von Chief genehmigt",
+      "Hard denied": "Hart abgelehnt",
+      "Red line manual": "Manuelle Prüfung (Grenze)",
       "Rejected": "Abgelehnt",
       "Manual review": "Manuelle Prüfung",
       "Reviewing this action…": "Diese Aktion wird geprüft…",
@@ -14542,8 +14538,6 @@ var init_de = __esm({
       "Cannot safely convert this access policy. Upgrade the Bot host first.": "Diese Zugriffsregeln lassen sich nicht sicher umstellen. Aktualisiere zuerst den Bot-Host.",
       "Edit Bot": "Bot bearbeiten",
       "Give up waiting for {name}": "Nicht mehr auf {name} warten",
-      "Make Main Bot": "Zum Haupt-Bot machen",
-      "Remove Main Bot role": "Haupt-Bot-Rolle entfernen",
       "Create group chat": "Gruppenchat erstellen",
       "Delete group": "Gruppenchat löschen",
       "Open {name}'s chat": "Chat von {name} öffnen",
@@ -14822,9 +14816,7 @@ var init_de = __esm({
       "Full access": "Vollzugriff",
       "Same for every member": "Einheitlich für alle Mitglieder",
       "Replaces each member's own permissions in this group.": "Ersetzt in dieser Gruppe die individuellen Berechtigungen der Mitglieder.",
-      "The only Main Bot. To hand the role to another Bot, use Main Bot on the Bots page.": "Der einzige Haupt-Bot. Um die Rolle an einen anderen Bot zu übergeben, nutze den Bereich „Haupt-Bot“ auf der Bot-Seite.",
       Change: "Ändern",
-      "Can create and change Bots, and runs every group chat.": "Kann Bots erstellen und ändern sowie alle Gruppenchats verwalten.",
       Sidebar: "Seitenleiste",
       "Search still finds it.": "Über die Suche weiterhin auffindbar.",
       Manage: "Verwalten",
@@ -15715,9 +15707,9 @@ var init_de = __esm({
       "No Bot is left in this group chat": "In diesem Gruppenchat ist kein Bot mehr übrig",
       "Hand the admin role to another member instead of leaving the group without one": "Übergib die Admin-Rolle an ein anderes Mitglied, statt die Gruppe ohne Admin zu lassen",
       "Hand the admin role to another member before leaving the group": "Übergib die Admin-Rolle vor dem Verlassen der Gruppe an ein anderes Mitglied",
-      "The team needs at least one Main Bot": "Das Team benötigt mindestens einen Haupt-Bot",
-      "Only a Main Bot can be replaced": "Nur ein Haupt-Bot kann ersetzt werden",
-      "A Main Bot cannot be deleted; remove its Main Bot role first": "Ein Haupt-Bot kann nicht gelöscht werden; entferne zuerst seine Haupt-Bot-Rolle",
+      "Only the built-in Chief can be a Main Bot": "Nur der integrierte Chief kann ein Haupt-Bot sein",
+      "The team has a single locked Chief; the Main Bot role cannot be changed": "Das Team hat einen einzigen gesperrten Chief; die Haupt-Bot-Rolle kann nicht geändert werden",
+      "The built-in Chief cannot be deleted": "Der integrierte Chief kann nicht gelöscht werden",
       "Unknown theme": "Unbekanntes Design",
       "Accent must be a #rrggbb color": "Die Akzentfarbe muss im Format #rrggbb angegeben werden",
       "Type the key first": "Gib zuerst den Schlüssel ein",
@@ -15877,7 +15869,6 @@ var init_de = __esm({
       "Click here to expand memory limits and background timeouts.": "Hier klicken, um Speicherlimits und Hintergrund-Timeouts anzuzeigen.",
       "Check the Bots whose model you want to switch together.": "Hake die Bots an, deren Modell du gemeinsam wechseln möchtest.",
       'Click "Select all" or pick a model here to apply it in one click.': "Klicke auf „Alle auswählen“ oder wähle hier ein Modell zum sofortigen Anwenden.",
-      "Pick your primary Main Bot from this dropdown.": "Wähle hier deinen primären Haupt-Bot.",
       'Click "+ New Bot" to create a new team member.': "Klicke auf „+ Neuer Bot“, um ein neues Mitglied zu erstellen.",
       "Click any Bot row to edit its role, model, folder, and permissions.": "Klicke auf einen Bot, um Rolle, Modell, Ordner und Rechte zu bearbeiten.",
       'Click "+ Create group chat" to put multiple Bots in one room.': "Klicke auf „+ Gruppenchat erstellen“, um mehrere Bots zusammenzubringen.",
@@ -15994,9 +15985,6 @@ var init_de = __esm({
       "Standard": "Standard",
       "Default permissions": "Standardberechtigungen",
       "No keys yet.": "Noch keine Schlüssel.",
-      "Main Bots": "Haupt-Bots",
-      "Keep at least one Main Bot": "Mindestens einen Haupt-Bot behalten",
-      "Primary tile": "Primäre Kachel",
       "Color mode": "Farbmodus",
       "Built-in engine": "Integrierte Engine",
       "Hide secret": "Geheimnis verbergen",
@@ -28877,7 +28865,6 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     deleteBot: (id) => after(call2("delete-bot", { id })),
     duplicateBot: (id) => after(call2("duplicate-bot", { id })),
     setPrefs: (prefs) => after(call2("set-prefs", prefs)),
-    setMain: (id, main = true, options = {}) => after(call2("set-main", { id, main, ...options })),
     updateRoom: (id, patch) => after(call2("update-room", { id, ...patch })),
     roomTodoCheck: (roomId, id, done) => after(call2("room-todo", { roomId, id, done })),
     roomTodoRemove: (roomId, id) => after(call2("room-todo", { roomId, id, action: "remove" })),
@@ -31653,21 +31640,6 @@ body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
 .bt-part-head{display:flex;align-items:center;gap:8px;margin:0 0 6px;padding:0 4px;font-size:16px;line-height:22px;font-weight:650;letter-spacing:-.015em;color:var(--bt-ink)}
 .bt-set-part+.bt-set-part[data-own-head]>.bt-set-section:first-child>h3,.bt-set-part+.bt-set-part[data-own-head]>.bt-set-section:first-child>.bt-la-sec-head>h3,.bt-set-part+.bt-set-part[data-own-head]>.bt-la-sec-head:first-child>h3{font-size:16px;line-height:22px;font-weight:650;letter-spacing:-.015em;color:var(--bt-ink)}
 .bt-set-error-pin{position:sticky;top:0;z-index:2;margin:-20px 0 -16px;padding:10px 4px;background:var(--bt-main);box-shadow:0 .5px 0 var(--bt-line)}
-.bt-main-bots{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px}
-.bt-main-pill{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:4px 11px 4px 6px;border-radius:999px;border:.5px solid var(--bt-line-2);background:var(--bt-main);color:var(--bt-ink-2);font:inherit;font-size:13px;line-height:18px;cursor:pointer;box-sizing:border-box;transition:background-color .18s cubic-bezier(.22,1,.36,1),border-color .18s cubic-bezier(.22,1,.36,1),color .18s cubic-bezier(.22,1,.36,1),box-shadow .18s cubic-bezier(.22,1,.36,1),transform .14s cubic-bezier(.22,1,.36,1)}
-.bt-main-pill:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
-.bt-main-pill:active:not(:disabled){transform:scale(.96)}
-.bt-main-pill[aria-pressed=true]{border-color:color-mix(in srgb,var(--bt-accent) 65%,var(--bt-line-2));background:color-mix(in srgb,var(--bt-accent) 12%,var(--bt-card));box-shadow:0 1px 2px color-mix(in srgb,var(--bt-accent) 14%,transparent);color:var(--bt-ink);font-weight:600}
-body[data-ds-dark-theme] .bt-main-pill[aria-pressed=true]{background:color-mix(in srgb,var(--bt-accent) 20%,var(--bt-card));border-color:color-mix(in srgb,var(--bt-accent) 55%,var(--bt-line-2))}
-.bt-main-pill[data-confirm]{animation:bt-main-confirm .34s cubic-bezier(.22,1,.36,1)}
-@keyframes bt-main-confirm{0%{transform:scale(.95);box-shadow:0 0 0 0 color-mix(in srgb,var(--bt-accent) 42%,transparent)}50%{transform:scale(1.025);box-shadow:0 0 0 4px color-mix(in srgb,var(--bt-accent) 18%,transparent)}100%{transform:scale(1);box-shadow:0 1px 2px color-mix(in srgb,var(--bt-accent) 14%,transparent)}}
-.bt-main-pill:disabled{cursor:default}
-.bt-main-pill:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
-.bt-main-pill-name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-main-pill-mark{flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--bt-ink-3)}
-.bt-main-pill-mark svg{width:13px;height:13px}
-.bt-main-pill[aria-pressed=true] .bt-main-pill-mark{color:var(--bt-accent);animation:bt-main-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
-@keyframes bt-main-check-pop{0%{opacity:0;transform:scale(.45) rotate(-18deg)}60%{opacity:1;transform:scale(1.18) rotate(3deg)}100%{transform:scale(1) rotate(0)}}
 /* Overview. */
 .bt-settings-page[data-page=overview]{gap:28px;padding-top:12px}
 .bt-ov-search,.bt-ov-list{display:none}
@@ -31866,6 +31838,7 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-set-bot{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
 .bt-set-bot-model{flex:0 1 auto;min-width:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-set-bot .bt-tag{flex:0 1 auto;min-width:0}
+.bt-set-bot .bt-tag-main{flex:none;max-width:none}
 .bt-browser-note{margin:0;padding:12px 16px;color:var(--bt-ink-2);font-size:12px;line-height:18px}
 .bt-browser-grant{display:flex;align-items:center;gap:12px;padding:12px 16px}
 .bt-browser-grant+.bt-browser-grant{border-top:.5px solid var(--bt-line)}
@@ -32729,7 +32702,7 @@ body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:no
 :is(.bt-soft,.bt-send,.bt-icon-btn,.bt-settings-close,.bt-mini,.bt-tab,.bt-nc-send,.bt-avedit-tab,.bt-shape,.bt-swatch,.bt-palette-clear){transition:background-color .12s ease,color .12s ease,border-color .12s ease,opacity .12s ease,${spring(SPRING_TAP, "scale")}}
 :is(.bt-icon-btn,.bt-settings-close,.bt-nc-send,.bt-shape,.bt-swatch,.bt-color,.bt-x,.bt-q-x,.bt-palette-clear):active:not(:disabled){scale:.9}
 :is(.bt-soft,.bt-send,.bt-mini,.bt-tab,.bt-avedit-tab,.bt-q-submit,.bt-q-btn):active:not(:disabled){scale:.96}
-@media (prefers-reduced-motion:reduce){.bt-thumb,.bt-tour-spot,.bt-tour-card{transition:none}.bt-panel-view>[data-move],.bt-drawer-name-input,.bt-veil,.bt-pop-in,.bt-token,.bt-drop,.bt-newchat,.bt-option-hint,.bt-connector-form,.bt-settings-head>*,.bt-tour-spot,.bt-tour-card,.bt-main-pill[data-confirm],.bt-main-pill[aria-pressed=true] .bt-main-pill-mark{animation:none}}
+@media (prefers-reduced-motion:reduce){.bt-thumb,.bt-tour-spot,.bt-tour-card{transition:none}.bt-panel-view>[data-move],.bt-drawer-name-input,.bt-veil,.bt-pop-in,.bt-token,.bt-drop,.bt-newchat,.bt-option-hint,.bt-connector-form,.bt-settings-head>*,.bt-tour-spot,.bt-tour-card{animation:none}}
 /* Safe-area padding where full-screen layers and bottom regions meet the device's own bars. */
 .bt-ui-dialog-mask{padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}
 .bt-ui-dialog-mask[data-variant="console"]{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
@@ -55523,7 +55496,7 @@ function uniqueStrings(list) {
   }
   return out;
 }
-function createPayload({ name, look, image, model: model2, effort, brief, role, instructions, workDir, extraDirs, ownLook = false, sectionId, main, externalAccess, permission, dshAccess, capabilities }) {
+function createPayload({ name, look, image, model: model2, effort, brief, role, instructions, workDir, extraDirs, ownLook = false, sectionId, externalAccess, permission, dshAccess, capabilities }) {
   const badge = !image && !ownLook && isLocalRoute(model2) ? agentAvatar(String(model2).split("/")[0]) : void 0;
   const payload = { name, color: look.color, avatar: image ? { shape: look.shape, image } : badge !== void 0 ? { shape: look.shape, image: badge.image } : { shape: look.shape } };
   if (model2) payload.model = model2;
@@ -55545,8 +55518,7 @@ function createPayload({ name, look, image, model: model2, effort, brief, role, 
   }
   if (cleanExtraDirs.length > 0) payload.extraDirs = cleanExtraDirs;
   if (sectionId) payload.sectionId = sectionId;
-  if (main === true) payload.main = true;
-  else if (externalAccess === true) payload.externalAccess = true;
+  if (externalAccess === true) payload.externalAccess = true;
   const cleanPermission = typeof permission === "string" ? permission.trim() : "";
   if (cleanPermission) payload.permission = cleanPermission;
   if (dshAccess && typeof dshAccess === "object" && !Array.isArray(dshAccess)) {
@@ -78902,25 +78874,36 @@ function MemoryDialog({ owner, actions, leaving = false, readOnly = false }) {
 var import_react78 = require("react");
 init_i18n();
 var LABELS = { allow: "Approved once", reject: "Rejected", manual: "Manual review", cancelled: "Cancelled" };
+var REASON_LABELS = {
+  "chief-inherited-allow": "Inherited allow",
+  "chief-direct-provision": "Chief provisioned",
+  "chief-dm-approved": "Chief approved",
+  "hard-denied": "Hard denied"
+};
+var reviewBadgeLabel = (entry) => {
+  const code = entry?.reasonCode;
+  if (typeof code === "string" && Object.hasOwn(REASON_LABELS, code)) return t(REASON_LABELS[code]);
+  if (typeof code === "string" && code.startsWith("red-line-")) return t("Red line manual");
+  return t(LABELS[entry?.outcome] ?? "Manual review");
+};
 var reviewsFor = (entries3, id, group) => (entries3 ?? []).filter((entry) => group ? entry.roomId === id : entry.botId === id && !entry.roomId).slice(-20).reverse();
 function ApprovalSettings({ target, group = false, roster, Card }) {
   const entries3 = reviewsFor(roster.approvalReviews, target.id, group);
-  if (!entries3.length) return null;
   return (0, import_react78.createElement)(
     Card,
     { title: t("Approvals") },
-    entries3.length ? (0, import_react78.createElement)(
+    (0, import_react78.createElement)(
       "details",
-      { className: "bt-set-row bt-bs-stack" },
-      (0, import_react78.createElement)("summary", null, t("Recent approval reviews")),
-      entries3.map((entry) => (0, import_react78.createElement)(
+      { className: "bt-set-row bt-bs-stack", open: true, style: { alignItems: "stretch", textAlign: "left" } },
+      (0, import_react78.createElement)("summary", { style: { textAlign: "left" } }, t("Recent approval reviews")),
+      entries3.length === 0 ? (0, import_react78.createElement)("span", { className: "bt-set-hint", style: { textAlign: "left" } }, t("No approval reviews yet.")) : entries3.map((entry) => (0, import_react78.createElement)(
         "div",
-        { key: entry.id, className: "bt-set-row bt-bs-stack" },
-        (0, import_react78.createElement)("span", { className: "bt-bs-label" }, entry.tool, " · ", t(LABELS[entry.outcome] ?? "Manual review")),
-        (0, import_react78.createElement)("span", { className: "bt-set-hint" }, entry.reason),
-        (0, import_react78.createElement)("span", { className: "bt-set-hint" }, new Date(entry.at).toLocaleString(), entry.model ? " · " + entry.model : "")
+        { key: entry.id, className: "bt-set-row bt-bs-stack", "data-reason-code": entry.reasonCode ?? void 0, style: { minWidth: 0, alignItems: "flex-start", textAlign: "left", overflowWrap: "anywhere" } },
+        (0, import_react78.createElement)("span", { className: "bt-bs-label", style: { overflowWrap: "anywhere" } }, entry.tool, " · ", reviewBadgeLabel(entry)),
+        entry.reason ? (0, import_react78.createElement)("span", { className: "bt-set-hint", style: { overflowWrap: "anywhere" } }, entry.reason) : null,
+        (0, import_react78.createElement)("span", { className: "bt-set-hint", style: { overflowWrap: "anywhere" } }, new Date(entry.at).toLocaleString(), entry.model ? " · " + entry.model : "")
       ))
-    ) : null
+    )
   );
 }
 
@@ -79271,7 +79254,6 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false, onOp
     return () => clearTimeout(timer3);
   }, [confirming]);
   const isMainBot = isMainOf(roster, bot.id);
-  const onlyMain = isMainBot && (roster.mainBotIds ?? []).length === 1;
   const isTile = roster.mainBotId === bot.id;
   const save = (patch) => readOnly ? void 0 : run2(actions.updateBot(bot.id, patch));
   const duplicate = () => readOnly ? void 0 : run2(actions.duplicateBot(bot.id).then((copy) => actions.openSession(copy.id)));
@@ -79357,27 +79339,6 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false, onOp
     ) : catalog.data ? (0, import_react79.createElement)(TeamCapabilityPicker, { bot, roster, actions, run: run2, disabled: readOnly || !ready, drawer, catalog }) : null,
     roster.memory === false ? null : (0, import_react79.createElement)(MemoryCard, { bot, actions }),
     (0, import_react79.createElement)(BotSchedules, { bot, roster, actions }),
-    (0, import_react79.createElement)(
-      SettingCard,
-      null,
-      onlyMain ? (0, import_react79.createElement)(
-        "div",
-        { className: "bt-set-row bt-bs-row" },
-        (0, import_react79.createElement)(
-          "span",
-          { className: "bt-set-copy" },
-          (0, import_react79.createElement)("span", { className: "bt-bs-label" }, t("Main Bot")),
-          (0, import_react79.createElement)("span", { className: "bt-set-hint" }, t("The only Main Bot. To hand the role to another Bot, use Main Bot on the Bots page."))
-        ),
-        (0, import_react79.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.openSettings("bots") }, t("Change"))
-      ) : (0, import_react79.createElement)(SwitchRow, {
-        label: t("Main Bot"),
-        hint: t("Can create and change Bots, and runs every group chat."),
-        on: isMainBot,
-        disabled: readOnly,
-        onChange: (on2) => run2(actions.setMain(bot.id, on2))
-      })
-    ),
     (0, import_react79.createElement)(ExternalAccessCard, { bot, actions, save, isMainBot, readOnly }),
     // The Main Bot tile is always first and always shown, like in the context menu.
     isTile ? null : (0, import_react79.createElement)(
@@ -79497,14 +79458,14 @@ init_i18n();
 var LABELS2 = {
   "read-only": "Read only",
   "workspace-write": "Workspace",
-  "danger-full-access": "Full access",
+  "danger-full-access": "Always allow",
   review: "Review for me"
 };
 var DESCRIPTIONS = {
   "read-only": "Read files only; changes require approval.",
   "workspace-write": "Edit inside the workspace; wider access asks you.",
   review: "Workspace access with model review; uncertain cases ask you.",
-  "danger-full-access": "Edit files and run commands without asking."
+  "danger-full-access": "Internal delegations inherit this mode; hard red lines still ask you."
 };
 var DANGER = /* @__PURE__ */ new Set(["danger-full-access"]);
 var presetDanger = (value) => DANGER.has(value);
@@ -79710,7 +79671,6 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
   const [instructions, setInstructions] = (0, import_react81.useState)("");
   const [workDir, setWorkDir] = (0, import_react81.useState)("");
   const [extraDirs, setExtraDirs] = (0, import_react81.useState)([]);
-  const [isMain, setIsMain] = (0, import_react81.useState)(false);
   const [externalAccess, setExternalAccess] = (0, import_react81.useState)(false);
   const [advancedOpen, setAdvancedOpen] = (0, import_react81.useState)(false);
   const [permission, setPermission] = (0, import_react81.useState)(void 0);
@@ -79770,8 +79730,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
         extraDirs,
         ownLook,
         sectionId: start?.sectionId,
-        main: isMain,
-        externalAccess: isMain ? false : externalAccess,
+        externalAccess,
         permission: effectivePermission,
         dshAccess,
         capabilities
@@ -79929,25 +79888,12 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
       ),
       (0, import_react81.createElement)(SwitchRow, {
         className: "bt-create-switch",
-        label: t("Main Bot"),
-        hint: t("Can create and manage Bots, groups, goals, and team memory."),
-        on: isMain,
-        disabled: busy,
-        onChange: (next) => {
-          setIsMain(next);
-          if (next) setExternalAccess(false);
-        }
-      }),
-      (0, import_react81.createElement)(SwitchRow, {
-        className: "bt-create-switch",
         settingId: "external-access",
         label: t("Allow external access (parallel sessions)"),
-        hint: isMain ? t("Main Bots cannot be exposed externally.") : t("Allow authorized external members to talk to this Bot in isolated parallel sessions."),
-        on: isMain ? false : externalAccess,
-        disabled: busy || isMain,
-        onChange: (next) => {
-          if (!isMain) setExternalAccess(Boolean(next));
-        }
+        hint: t("Allow authorized external members to talk to this Bot in isolated parallel sessions."),
+        on: externalAccess,
+        disabled: busy,
+        onChange: (next) => setExternalAccess(Boolean(next))
       })
     ),
     (0, import_react81.createElement)(
@@ -82027,7 +81973,6 @@ var SECTION_TOURS = {
     { target: "bm-bar", title: "Choose a model", cue: 'Click "Select all" or pick a model here to apply it in one click.' }
   ],
   bots: [
-    { target: "main-bot", title: "Main Bot", cue: "Pick your primary Main Bot from this dropdown." },
     { target: "new-bot", title: "New Bot", cue: 'Click "+ New Bot" to create a new team member.' },
     { target: "bot-list", title: "Bots", cue: "Click any Bot row to edit its role, model, folder, and permissions." }
   ],
@@ -83520,7 +83465,6 @@ var SEARCH_ENTRIES = [
   { id: "bot-models", label: "Batch switch", group: "Models", page: "bot-models", icon: "bot-models", isPage: true, keywords: "batch switch models bot models bots 批量切换 模型 Bot 模型" },
   // Team
   { id: "bots", label: "Bots", group: "Team", page: "bots", icon: "bots", isPage: true, keywords: "main bot create list 机器人 主bot 新建" },
-  { id: "main-bots", label: "Main Bots", group: "Team", section: "Bots", page: "bots", icon: "bots", settingId: "main-bots", keywords: "main bot primary tile default bot 主 Bot 主磁贴 默认机器人" },
   { id: "new-bot", label: "New Bot", group: "Team", section: "Bots", page: "bots", target: "new", icon: "bots", keywords: "create add new bot 新建 Bot 创建机器人" },
   { id: "groups", label: "Group chats", group: "Team", page: "groups", icon: "groups", isPage: true, keywords: "room members admin group create 群聊 群组 成员 管理员" },
   { id: "schedules", label: "Scheduled tasks", group: "Team", page: "schedules", icon: "schedules", isPage: true, keywords: "cron timer automation schedule task 定时任务 计划任务 周期 自动执行" },
@@ -88764,70 +88708,10 @@ function LocationsSection({ actions, run: run2, readOnly = false }) {
     data === null ? null : (0, import_react97.createElement)(SettingRow, { label: t("Data location"), hint: data.path, settingId: "data-location" })
   );
 }
-function MainBotsSection({ roster, actions, run: run2 }) {
-  const readOnly = Boolean(roster?.readOnly);
-  const mains = (roster.mainBotIds ?? []).map((id) => roster.byId[id]).filter(Boolean);
-  const first = mains[0];
-  const [confirmed, setConfirmed] = (0, import_react97.useState)(null);
-  const confirmTimer = (0, import_react97.useRef)(0);
-  (0, import_react97.useEffect)(() => () => clearTimeout(confirmTimer.current), []);
-  const toggleMain = (bot, isMain) => {
-    if (readOnly) return;
-    const turningOn = !isMain;
-    void Promise.resolve(run2(actions.setMain(bot.id, turningOn))).then((ok) => {
-      if (ok === false || !turningOn) return;
-      clearTimeout(confirmTimer.current);
-      setConfirmed(bot.id);
-      confirmTimer.current = setTimeout(() => setConfirmed((cur) => cur === bot.id ? null : cur), 380);
-    });
-  };
-  return (0, import_react97.createElement)(
-    SettingSection,
-    { title: t("Main Bots"), tour: "main-bot", settingId: "main-bots" },
-    (0, import_react97.createElement)(
-      "div",
-      { className: "bt-main-bots", role: "group", "aria-label": t("Main Bots") },
-      roster.bots.map((bot) => {
-        const isMain = isMainOf(roster, bot.id);
-        const isLastMain = isMain && mains.length <= 1;
-        return (0, import_react97.createElement)(
-          "button",
-          {
-            key: bot.id,
-            type: "button",
-            className: "bt-main-pill",
-            "aria-pressed": isMain,
-            "data-confirm": confirmed === bot.id ? "" : void 0,
-            disabled: isLastMain || readOnly,
-            title: isLastMain ? t("Keep at least one Main Bot") : void 0,
-            onClick: () => toggleMain(bot, isMain)
-          },
-          (0, import_react97.createElement)(BotAvatar, { bot, size: 22, badge: false, live: false }),
-          (0, import_react97.createElement)("span", { className: "bt-main-pill-name" }, bot.name),
-          (0, import_react97.createElement)("span", { key: isMain ? "on" : "off", className: "bt-main-pill-mark", "aria-hidden": true }, isMain ? (0, import_react97.createElement)(CheckIcon) : (0, import_react97.createElement)(PlusIcon))
-        );
-      })
-    ),
-    mains.length > 1 ? (0, import_react97.createElement)(
-      SettingRow,
-      { label: t("Primary tile") },
-      (0, import_react97.createElement)(SelectMenu, {
-        "aria-label": t("Primary tile"),
-        value: first?.id ?? "",
-        disabled: readOnly,
-        options: mains.map((bot) => ({ value: bot.id, label: bot.name })),
-        onChange: (id) => {
-          if (!readOnly && id && id !== first?.id) void run2(actions.setMain(id, true, { primary: true }));
-        }
-      })
-    ) : null
-  );
-}
-function BotsPage({ roster, actions, run: run2 }) {
+function BotsPage({ roster, actions }) {
   const readOnly = Boolean(roster?.readOnly);
   const newBotBtn = (0, import_react97.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-bot", disabled: readOnly, onClick: () => actions.openSettings("bots", "new") }, (0, import_react97.createElement)(PlusIcon), t("New Bot"));
   return [
-    (0, import_react97.createElement)(MainBotsSection, { key: "main", roster, actions, run: run2 }),
     (0, import_react97.createElement)(
       SettingSection,
       { key: "bots", title: t("All Bots · {count}", { count: roster.bots.length }), action: newBotBtn, tour: "bot-list" },
@@ -88840,7 +88724,7 @@ function BotsPage({ roster, actions, run: run2 }) {
           (0, import_react97.createElement)(BotAvatar, { bot, size: 28, badge: false, live: false }),
           (0, import_react97.createElement)("span", { className: "bt-row-title" }, bot.name),
           bot.role ? (0, import_react97.createElement)("span", { className: "bt-tag" }, bot.role) : null,
-          isMainOf(roster, bot.id) ? (0, import_react97.createElement)("span", { className: "bt-tag" }, t("Main Bot")) : null,
+          isMainOf(roster, bot.id) ? (0, import_react97.createElement)("span", { className: "bt-tag bt-tag-main" }, t("Main Bot")) : null,
           !isMainOf(roster, bot.id) && bot.externalAccess === true ? (0, import_react97.createElement)("span", { className: "bt-tag bt-tag-external", "data-external-badge": "" }, t("External")) : null,
           bot.hidden && !isMainOf(roster, bot.id) ? (0, import_react97.createElement)("span", { className: "bt-tag" }, t("Hidden")) : null,
           bot.blocked !== void 0 ? (0, import_react97.createElement)("span", { className: "bt-tag", "data-tone": "warn" }, t("Needs fix")) : null
@@ -90001,7 +89885,6 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
   if (entry === void 0) return null;
   const isMainBot = isMainOf(roster, menu.id);
   const isTile = roster.mainBotId === menu.id;
-  const mainCount = (roster.mainBotIds ?? []).length;
   const deleteLabel = armedDelete ? t("Click again to delete") : room2 ? t("Delete group") : t("Delete");
   const moveEntry = isTile ? null : sectionMoveEntry(entry, roster, actions);
   const hasSectionSubmenu = Boolean(moveEntry && !Array.isArray(moveEntry));
@@ -90019,9 +89902,7 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
       bot ? [t("Duplicate"), DuplicateIcon, async () => {
         const copy = await actions.duplicateBot(bot.id);
         actions.openSession(copy.id);
-      }] : null,
-      bot && !isMainBot ? [t("Make Main Bot"), StarLineIcon, () => actions.setMain(bot.id, true)] : null,
-      bot && isMainBot && mainCount > 1 ? [t("Remove Main Bot role"), StarLineIcon, () => actions.setMain(bot.id, false)] : null
+      }] : null
     ],
     [
       [t("Copy conversation as Markdown"), CopyIcon, () => {
@@ -90615,7 +90496,7 @@ init_text();
 init_i18n();
 var TAB_LABELS = { details: "Details", capabilities: "Capabilities", memory: "Memory & schedules", tasks: "Tasks" };
 function PermissionRow({ bot, roster, actions, run: run2 }) {
-  const catalog = roster.permissions;
+  const catalog = isMainOf(roster, bot.id) ? roster.chiefPermissions ?? roster.permissions : roster.permissions;
   if (!catalog?.options?.length) return null;
   return (0, import_react101.createElement)(
     "div",

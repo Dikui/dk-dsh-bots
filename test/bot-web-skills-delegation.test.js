@@ -88,7 +88,7 @@ async function setupRealDshRuntime(t, { team, services = {}, registerTools } = {
 function makeDshTeam() {
   return {
     version: 1,
-    mainBotIds: ['std'],
+    mainBotIds: ['chief'],
     revision: 1,
     capabilities: {
       version: 1,
@@ -105,6 +105,13 @@ function makeDshTeam() {
       },
     },
     bots: {
+      chief: {
+        id: 'chief',
+        sessionId: 'chief-s',
+        name: 'Chief',
+        model: 'custom/chat',
+        createdAt: 0,
+      },
       std: {
         id: 'std',
         sessionId: 'std-s',

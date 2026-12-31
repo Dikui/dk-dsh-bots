@@ -27,7 +27,7 @@ const TAB_LABELS = { details: 'Details', capabilities: 'Capabilities', memory: '
 
 // The Bot's permission preset, from the presets DeepSeek Harness offers.
 function PermissionRow({ bot, roster, actions, run }) {
-  const catalog = roster.permissions
+  const catalog = isMainOf(roster, bot.id) ? (roster.chiefPermissions ?? roster.permissions) : roster.permissions
   if (!catalog?.options?.length) return null
   return h('div', { className: 'bt-drawer-permission' },
     h('div', { className: 'bt-section-title' }, t('Permissions')),

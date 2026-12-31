@@ -62,18 +62,18 @@ test('capability guidance requires explicit human approval for persistent change
   assert.match(line, /text recommendation alone is not authorization/)
 })
 
-test('update_bot rule routes persistent folder and access changes through propose_bot_config', (t) => {
+test('update_bot rule routes persistent folder and access changes through propose_bot_config for ordinary Bots, not Chief self-capability cards', (t) => {
   const { ctx, full } = start()
   t.after(() => ctx.dispose())
   for (const id of ['main', 'worker']) {
     const updateLine = full(id).split('\n').find(line => line.startsWith('- update_bot changes your own settings'))
     assert.ok(updateLine, `${id} should include update_bot rule`)
-    assert.match(updateLine, /propose_bot_config/)
+    assert.match(updateLine, /For ordinary Bots.*propose_bot_config/)
     assert.match(updateLine, /workDir/)
     assert.match(updateLine, /extraDirs/)
     assert.match(updateLine, /dshAccess/)
   }
-  assert.match(full('main'), /Use update_bot to rename a Bot.*use propose_bot_config for persistent working folder/)
+  assert.match(full('main'), /do not request self-capability confirmation cards via propose_bot_config or attach_capability/i)
 })
 
 test('non-Bot sessions do not get capability discovery guidance', (t) => {

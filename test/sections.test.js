@@ -187,11 +187,11 @@ test('first Main Bot never joins a section, and duplicating a Bot keeps its sect
   const copy = (await call('duplicate-bot', { id: 'writer' })).value
   assert.equal(copy.sectionId, sec.id)
 
-  // Promoting writer to first Main Bot clears its sectionId
-  await call('set-main', { id: 'writer', main: true, primary: true })
+  // Promoting writer to first Main Bot is refused; Chief stays top and writer keeps its sectionId.
+  assert.equal((await call('set-main', { id: 'writer', main: true, primary: true })).ok, false)
   state = (await call('state', {})).value
-  assert.equal(state.mainBotId, 'writer')
-  assert.equal(state.bots.find(b => b.id === 'writer').sectionId, undefined)
+  assert.equal(state.mainBotId, 'chief')
+  assert.equal(state.bots.find(b => b.id === 'writer').sectionId, sec.id)
 })
 
 test('Main Bot tools create_bot, update_bot, create_group, update_group, and list_bots support sections', async (t) => {
@@ -472,13 +472,14 @@ test('pin-order persists pinned order per section, supports cross-section insert
   assert.equal(afterDel.writer.pinOrder, 0)
   assert.equal(afterDel.editor.pinOrder, 1)
 
-  // Promoting a pinned Bot to first Main Bot clears both sectionId and pinOrder
+  // Promoting a pinned Bot to first Main Bot is refused and preserves its sectionId and pinOrder.
   await call('set-flags', { id: 'writer', sectionId: sec2.id })
-  await call('set-main', { id: 'writer', main: true, primary: true })
+  await call('pin-order', { ids: ['writer'], sectionId: sec2.id })
+  assert.equal((await call('set-main', { id: 'writer', main: true, primary: true })).ok, false)
   state = (await call('state', {})).value
-  const promoted = state.bots.find(b => b.id === 'writer')
-  assert.equal(promoted.sectionId, undefined)
-  assert.equal(promoted.pinOrder, undefined)
+  const kept = state.bots.find(b => b.id === 'writer')
+  assert.equal(kept.sectionId, sec2.id)
+  assert.equal(kept.pinOrder, 0)
 
   // Loading state.json drops invalid pinOrder AND drops section-local pinOrder when an orphan sectionId is removed
   const dirty = baseTeam()

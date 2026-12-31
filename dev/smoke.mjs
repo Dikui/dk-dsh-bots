@@ -415,12 +415,29 @@ rmSync(project, { recursive: true, force: true })
 
 await step('pin Coder', () => api('set-flags', { id: botNamed('Coder').id, pinned: true }), () => expect(botNamed('Coder').pinned === true, 'not pinned'))
 
-await step('make Coder a Main Bot and back', async () => {
-  await api('set-main', { id: botNamed('Coder').id, main: true })
-  const both = state().mainBotIds.length
-  await api('set-main', { id: botNamed('Coder').id, main: false })
-  return both
-}, both => expect(both === 2 && state().mainBotIds.length === 1, `main counts ${both}, ${state().mainBotIds.length}`))
+await step('set-main is refused and Chief stays the only Main Bot', async () => {
+  const chiefId = state().mainBotId
+  const coderId = botNamed('Coder').id
+  const refused = []
+  for (const body of [
+    { id: coderId, main: true },
+    { id: coderId, main: false },
+    { id: chiefId, main: false },
+    { id: coderId, main: true, replace: chiefId },
+  ]) {
+    try {
+      await api('set-main', body)
+      throw new Error(`set-main unexpectedly succeeded for ${JSON.stringify(body)}`)
+    } catch (error) {
+      if (String(error?.message ?? error).startsWith('set-main unexpectedly succeeded')) throw error
+      refused.push(String(error?.message ?? error))
+    }
+  }
+  return { chiefId, refused }
+}, ({ chiefId, refused }) => expect(
+  refused.length === 4 && state().mainBotIds.length === 1 && state().mainBotId === chiefId,
+  `expected 4 refusals and Chief ${chiefId} alone, got ${refused.length} and ${JSON.stringify(state().mainBotIds)}`,
+))
 
 await step('duplicate Coder', () => api('duplicate-bot', { id: botNamed('Coder').id }), copy => expect(copy && state().bots[copy.id] && copy.id !== botNamed('Coder').id, 'no copy'))
 

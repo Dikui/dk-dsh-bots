@@ -396,22 +396,31 @@ test('delete and detach each open a local confirmation card and mutate only when
   assert.equal(rt.state.capabilities.items.guide, undefined)
 })
 
-test('a Main Bot also needs approval to attach a capability to another Bot', async t => {
+test('Chief attaches an approved shared capability directly without a card, while unapproved stdio MCP still requires approval', async t => {
   const env = setup()
   t.after(env.close)
   const { rt } = env
   await rt.load()
   await rt.capabilitySave({ name: 'shared', kind: 'skill', content: 'Instructions' }, { ui: true })
+  await rt.capabilitySave({ name: 'local-unapproved', kind: 'mcp', transport: 'stdio', command: 'node', args: ['s.js'] }, { botId: 'worker', ui: false })
 
-  const refusedMsg = await env.call('attach_capability', { name: 'shared', bot: 'Worker' }, 'chief')
+  const directMsg = await env.call('attach_capability', { name: 'shared', bot: 'Worker' }, 'chief')
+  assert.match(directMsg, /directly from the team-enabled pool/i)
+  assert.equal(env.activeProposal('chief'), undefined)
+  assert.deepEqual(rt.state.bots.worker.capabilities, ['shared'])
+  assert.ok((rt.state.approvalReviews ?? []).some(entry => entry.actor === 'chief' && entry.botId === 'worker' && entry.reasonCode === 'chief-direct-provision'))
+
+  // Unapproved local stdio MCP still requires a manual desktop approval card even for Chief.
+  const refusedMsg = await env.call('attach_capability', { name: 'local-unapproved', bot: 'Worker' }, 'chief')
   assert.match(refusedMsg, /awaiting user approval/i)
   const card = env.activeProposal('chief')
-  assert.deepEqual(rt.state.bots.worker.capabilities, [])
+  assert.ok(card)
+  assert.equal(rt.state.bots.worker.capabilities.includes('local-unapproved'), false)
   await env.answer(card.id, false, { version: card.version })
-  assert.deepEqual(rt.state.bots.worker.capabilities, [])
+  assert.equal(rt.state.bots.worker.capabilities.includes('local-unapproved'), false)
 
   // Rejected card blocks auto re-prompt until user reopens it.
-  const blocked = await env.call('attach_capability', { name: 'shared', bot: 'Worker' }, 'chief')
+  const blocked = await env.call('attach_capability', { name: 'local-unapproved', bot: 'Worker' }, 'chief')
   assert.match(blocked, /already rejected/i)
 })
 
@@ -505,17 +514,18 @@ test('save_capability and attach_capability stay pending past legacy expiresAt; 
   assert.ok(freshSaveCard && freshSaveCard.id !== saveCard.id)
   assert.equal(freshSaveCard.status, 'pending')
 
-  await env.call('attach_capability', { name: 'guide' }, 'chief')
-  const attachCard = env.activeProposal('chief')
+  await env.answer(freshSaveCard.id, false, { version: freshSaveCard.version })
+  await env.call('attach_capability', { name: 'guide' }, 'worker')
+  const attachCard = env.activeProposal('worker')
   assert.ok(attachCard)
   attachCard.expiresAt = Date.now() - 1000
-  const attachView = publicProposalsView(rt.state, publicConfigProposal).chief.find(p => p.id === attachCard.id)
+  const attachView = publicProposalsView(rt.state, publicConfigProposal).worker.find(p => p.id === attachCard.id)
   assert.equal(attachView.status, 'pending')
   assert.equal(attachView.expiresAt, undefined)
 
   attachCard.status = 'expired'
   attachCard.accessItems[0].state = 'expired'
-  const expiredAttachView = publicProposalsView(rt.state, publicConfigProposal).chief.find(p => p.id === attachCard.id)
+  const expiredAttachView = publicProposalsView(rt.state, publicConfigProposal).worker.find(p => p.id === attachCard.id)
   assert.equal(expiredAttachView.status, 'expired')
   assert.equal(expiredAttachView.canReopen, true, 'historical expired attach cards can still be reopened')
 })

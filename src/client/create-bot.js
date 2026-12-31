@@ -49,7 +49,6 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const [instructions, setInstructions] = useState('')
   const [workDir, setWorkDir] = useState('')
   const [extraDirs, setExtraDirs] = useState([])
-  const [isMain, setIsMain] = useState(false)
   const [externalAccess, setExternalAccess] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [permission, setPermission] = useState(undefined)
@@ -113,8 +112,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
         extraDirs,
         ownLook,
         sectionId: start?.sectionId,
-        main: isMain,
-        externalAccess: isMain ? false : externalAccess,
+        externalAccess,
         permission: effectivePermission,
         dshAccess,
         capabilities,
@@ -204,25 +202,12 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
           : t('Add a provider and a model in DeepSeek Harness first, or pick a local agent, or choose one in the Bot\'s chat later.')) : null),
       h(SwitchRow, {
         className: 'bt-create-switch',
-        label: t('Main Bot'),
-        hint: t('Can create and manage Bots, groups, goals, and team memory.'),
-        on: isMain,
-        disabled: busy,
-        onChange: (next) => {
-          setIsMain(next)
-          if (next) setExternalAccess(false)
-        },
-      }),
-      h(SwitchRow, {
-        className: 'bt-create-switch',
         settingId: 'external-access',
         label: t('Allow external access (parallel sessions)'),
-        hint: isMain
-          ? t('Main Bots cannot be exposed externally.')
-          : t('Allow authorized external members to talk to this Bot in isolated parallel sessions.'),
-        on: isMain ? false : externalAccess,
-        disabled: busy || isMain,
-        onChange: (next) => { if (!isMain) setExternalAccess(Boolean(next)) },
+        hint: t('Allow authorized external members to talk to this Bot in isolated parallel sessions.'),
+        on: externalAccess,
+        disabled: busy,
+        onChange: next => setExternalAccess(Boolean(next)),
       })),
     h('div', { className: 'bt-create-section bt-create-advanced' },
       h('button', {

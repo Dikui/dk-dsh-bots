@@ -933,8 +933,12 @@ test('group schedule tools mask returned fields without changing the write paylo
   const record = { id: 'task', kind: 'at', title: 'TASK_KEY', prompt: 'private task purpose', scheduledAt: '2030-01-01T00:00:00.000Z' }
   schedule.tasks.set(record.id, { record, target: { kind: 'session', sessionId: 'g-m1' }, status: 'active' })
   assert.equal((await call('secret-set', { name: record.title, purpose: record.prompt, value: 'synthetic-task-value' })).ok, true)
+  const off = rt.onApproval((kind, entry) => {
+    if (kind === 'open') queueMicrotask(() => rt.answerApproval(entry.id, 'allow'))
+  })
+  t.after(off)
   for (const name of ['schedule_list', 'schedule_view', 'schedule_create', 'schedule_edit']) {
-    const exec = { agent: { id: 'g-m1' }, name, arguments: { id: record.id, title: record.title, prompt: record.prompt } }
+    const exec = { agent: { id: 'g-m1', session: { id: 'g-m1', header: {} } }, name, arguments: { id: record.id, title: record.title, prompt: record.prompt } }
     const [entry] = await schedule.catalog()
     const result = await ctx.listeners.get('tools/execute').reduceRight((next, hook) => () => hook(exec, next), async () => {
       assert.equal(exec.arguments.prompt, record.prompt)
@@ -985,6 +989,10 @@ test('on DSH 0.2.2 a Bot reads and changes only the tasks of its own chat', asyn
   const { ctx, home, rt } = setup({ schedule })
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
   await rt.load()
+  const offApprove = rt.onApproval((kind, entry) => {
+    if (kind === 'open') queueMicrotask(() => rt.answerApproval(entry.id, 'allow'))
+  })
+  t.after(offApprove)
   schedule.tasks.set('own', { record: { id: 'own', kind: 'at', title: 'Mine', prompt: 'x', scheduledAt: '2030-01-01T00:00:00.000Z' }, target: { kind: 'session', sessionId: 'w1' }, status: 'active' })
   schedule.tasks.set('chief', { record: { id: 'chief', kind: 'at', title: 'Chief', prompt: 'x', scheduledAt: '2030-01-01T00:00:00.000Z' }, target: { kind: 'session', sessionId: 'm1' }, status: 'active' })
   schedule.tasks.set('elsewhere', { record: { id: 'elsewhere', kind: 'at', title: 'New', prompt: 'x', scheduledAt: '2030-01-01T00:00:00.000Z' }, target: { kind: 'new_once' }, status: 'active' })
@@ -1275,6 +1283,10 @@ test('on DSH 0.2.2 schedule_edit fields that change nothing are never written, s
   const { ctx, home, rt } = setup({ schedule })
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
   await rt.load()
+  const offApprove = rt.onApproval((kind, entry) => {
+    if (kind === 'open') queueMicrotask(() => rt.answerApproval(entry.id, 'allow'))
+  })
+  t.after(offApprove)
   schedule.tasks.set('own', {
     record: { id: 'own', kind: 'rrule', title: 'Mine', prompt: 'do it', scheduledAt: '2030-01-01T00:00:00.000Z', rrule: 'DTSTART:20300101T000000Z\nRRULE:FREQ=DAILY' },
     target: { kind: 'session', sessionId: 'w2' }, status: 'active', updatedAt: '2026-01-01T00:00:00.000Z',
@@ -1377,6 +1389,10 @@ test('on DSH 0.2.2 a mixed update racing a concurrent writer never drops a field
   const { ctx, home, rt } = setup({ schedule })
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
   await rt.load()
+  const offApprove = rt.onApproval((kind, entry) => {
+    if (kind === 'open') queueMicrotask(() => rt.answerApproval(entry.id, 'allow'))
+  })
+  t.after(offApprove)
   inner.tasks.set('own', {
     record: { id: 'own', kind: 'at', title: 'Mine', prompt: 'do it', scheduledAt: '2030-01-01T00:00:00.000Z' },
     target: { kind: 'session', sessionId: 'w2' }, status: 'active', updatedAt: '2026-01-01T00:00:00.000Z',
@@ -1411,6 +1427,10 @@ test('on DSH 0.2.2 active:true on an already-active task is never a no-op: it re
   const { ctx, home, rt } = setup({ schedule })
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
   await rt.load()
+  const offApprove = rt.onApproval((kind, entry) => {
+    if (kind === 'open') queueMicrotask(() => rt.answerApproval(entry.id, 'allow'))
+  })
+  t.after(offApprove)
   // An already-active one-time task whose time has already passed: DSH recomputes the next
   // fire time on every active:true and answers not_future when none exists. The middleware
   // must not swallow that verdict behind a cached success.
@@ -1454,6 +1474,10 @@ test('on DSH 0.2.2 same-value timing or target updates are never no-ops: they re
   const { ctx, home, rt } = setup({ schedule })
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
   await rt.load()
+  const offApprove = rt.onApproval((kind, entry) => {
+    if (kind === 'open') queueMicrotask(() => rt.answerApproval(entry.id, 'allow'))
+  })
+  t.after(offApprove)
   schedule.tasks.set('timed', {
     record: { id: 'timed', kind: 'rrule', title: 'Mine', prompt: 'do it', scheduledAt: '2030-01-01T00:00:00.000Z', rrule: 'DTSTART:20300101T000000Z\nRRULE:FREQ=DAILY' },
     target: { kind: 'session', sessionId: 'w2' }, status: 'active', updatedAt: '2026-01-01T00:00:00.000Z',
@@ -1573,6 +1597,10 @@ const noopGateSetup = async (t) => {
   const { ctx, home, rt } = setup({ schedule })
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
   await rt.load()
+  const offApprove = rt.onApproval((kind, entry) => {
+    if (kind === 'open') queueMicrotask(() => rt.answerApproval(entry.id, 'allow'))
+  })
+  t.after(offApprove)
   schedule.tasks.set('own', {
     record: { id: 'own', kind: 'at', title: 'Mine', prompt: 'do it', scheduledAt: '2030-01-01T00:00:00.000Z' },
     target: { kind: 'session', sessionId: 'w2' }, status: 'active', updatedAt: '2026-01-01T00:00:00.000Z',

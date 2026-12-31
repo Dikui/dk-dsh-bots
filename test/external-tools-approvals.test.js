@@ -107,13 +107,13 @@ test('roster enforces externalAccess invariants, duplicateBot resets flag, seria
   assert.equal(events[1].event, 'cancel')
   assert.equal(events[1].gateClosed, true)
 
-  // setMain(true) closes participation gate FIRST and cancels ALL participating works (including sub works)
+  // setMain is locked for the singleton Chief and leaves alpha unchanged.
   cancels.length = 0
   await rt.updateBot('alpha', { externalAccess: true })
-  await rt.setMain('alpha', true)
-  assert.equal(rt.botOf('alpha').externalAccess, false)
-  assert.equal(rt.isMain('alpha'), true)
-  assert.deepEqual(cancels.map(c => c.rootWorkId).sort(), ['w_other_root', 'w_root_1'])
+  await assert.rejects(() => rt.setMain('alpha', true), /single locked Chief/)
+  assert.equal(rt.botOf('alpha').externalAccess, true)
+  assert.equal(rt.isMain('alpha'), false)
+  assert.deepEqual(cancels, [])
 
   // deleteBot closes participation gate FIRST, cancels ALL participating works, and cleans externalSessions/owners
   rt.state.externalSessions ??= {}

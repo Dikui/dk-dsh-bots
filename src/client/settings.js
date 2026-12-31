@@ -1,6 +1,6 @@
 import { Component, Fragment, createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isMainOf } from './sources.js'
-import { BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, GlobeIcon, KeyboardIcon, LayersIcon, OverviewIcon, PlusIcon, SearchIcon, SlidersIcon, SETTINGS_ICONS } from './icons.js'
+import { BlocksIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, GlobeIcon, KeyboardIcon, LayersIcon, OverviewIcon, PlusIcon, SearchIcon, SlidersIcon, SETTINGS_ICONS } from './icons.js'
 import { AdminStar, BotAvatar, RoomAvatar } from './mark.js'
 import { modelLine } from './bot-models-page.js'
 import { settingsOwnsKeyboard } from './overlay-hooks.js'
@@ -314,67 +314,17 @@ function LocationsSection({ actions, run, readOnly = false }) {
     data === null ? null : h(SetRow, { label: t('Data location'), hint: data.path, settingId: 'data-location' }))
 }
 
-// Multiple Bots can hold the Main Bot role at once; clicking any Bot pill toggles it
-// (the last remaining Main Bot stays selected). When several are selected, the user can
-// pick which one appears as the primary sidebar tile.
-function MainBotsSection({ roster, actions, run }) {
-  const readOnly = Boolean(roster?.readOnly)
-  const mains = (roster.mainBotIds ?? []).map(id => roster.byId[id]).filter(Boolean)
-  const first = mains[0]
-  const [confirmed, setConfirmed] = useState(null)
-  const confirmTimer = useRef(0)
-  useEffect(() => () => clearTimeout(confirmTimer.current), [])
-  const toggleMain = (bot, isMain) => {
-    if (readOnly) return
-    const turningOn = !isMain
-    void Promise.resolve(run(actions.setMain(bot.id, turningOn))).then((ok) => {
-      if (ok === false || !turningOn) return
-      clearTimeout(confirmTimer.current)
-      setConfirmed(bot.id)
-      confirmTimer.current = setTimeout(() => setConfirmed(cur => (cur === bot.id ? null : cur)), 380)
-    })
-  }
-  return h(SetSection, { title: t('Main Bots'), tour: 'main-bot', settingId: 'main-bots' },
-    h('div', { className: 'bt-main-bots', role: 'group', 'aria-label': t('Main Bots') },
-      roster.bots.map((bot) => {
-        const isMain = isMainOf(roster, bot.id)
-        const isLastMain = isMain && mains.length <= 1
-        return h('button', {
-          key: bot.id,
-          type: 'button',
-          className: 'bt-main-pill',
-          'aria-pressed': isMain,
-          'data-confirm': confirmed === bot.id ? '' : undefined,
-          disabled: isLastMain || readOnly,
-          title: isLastMain ? t('Keep at least one Main Bot') : undefined,
-          onClick: () => toggleMain(bot, isMain),
-        },
-        h(BotAvatar, { bot, size: 22, badge: false, live: false }),
-        h('span', { className: 'bt-main-pill-name' }, bot.name),
-        h('span', { key: isMain ? 'on' : 'off', className: 'bt-main-pill-mark', 'aria-hidden': true }, isMain ? h(CheckIcon) : h(PlusIcon)))
-      })),
-    mains.length > 1 ? h(SetRow, { label: t('Primary tile') },
-      h(SelectMenu, {
-        'aria-label': t('Primary tile'),
-        value: first?.id ?? '',
-        disabled: readOnly,
-        options: mains.map(bot => ({ value: bot.id, label: bot.name })),
-        onChange: id => { if (!readOnly && id && id !== first?.id) void run(actions.setMain(id, true, { primary: true })) },
-      })) : null)
-}
-
-function BotsPage({ roster, actions, run }) {
+function BotsPage({ roster, actions }) {
   const readOnly = Boolean(roster?.readOnly)
   const newBotBtn = h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', 'data-tour': 'new-bot', disabled: readOnly, onClick: () => actions.openSettings('bots', 'new') }, h(PlusIcon), t('New Bot'))
   return [
-    h(MainBotsSection, { key: 'main', roster, actions, run }),
     h(SetSection, { key: 'bots', title: t('All Bots · {count}', { count: roster.bots.length }), action: newBotBtn, tour: 'bot-list' },
       roster.bots.map(bot => h('button', { key: bot.id, type: 'button', className: 'bt-set-row', onClick: () => actions.openSettings('bots', bot.id) },
         h('span', { className: 'bt-set-bot' },
           h(BotAvatar, { bot, size: 28, badge: false, live: false }),
           h('span', { className: 'bt-row-title' }, bot.name),
           bot.role ? h('span', { className: 'bt-tag' }, bot.role) : null,
-          isMainOf(roster, bot.id) ? h('span', { className: 'bt-tag' }, t('Main Bot')) : null,
+          isMainOf(roster, bot.id) ? h('span', { className: 'bt-tag bt-tag-main' }, t('Main Bot')) : null,
           !isMainOf(roster, bot.id) && bot.externalAccess === true ? h('span', { className: 'bt-tag bt-tag-external', 'data-external-badge': '' }, t('External')) : null,
           bot.hidden && !isMainOf(roster, bot.id) ? h('span', { className: 'bt-tag' }, t('Hidden')) : null,
           bot.blocked !== undefined ? h('span', { className: 'bt-tag', 'data-tone': 'warn' }, t('Needs fix')) : null),

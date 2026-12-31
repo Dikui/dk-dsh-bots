@@ -284,7 +284,8 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
   assert.equal(evaluateTool(rt, 'priv-chat', 'other_dsh_tool', { held: heldPriv, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'ext-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-task', 'other_dsh_tool', { held: heldTask, requireScoped: true }).allow, false)
-  assert.equal(evaluateTool(rt, 'std-task', 'skill', { held: heldTask, requireScoped: true }).allow, false)
+  // Chief gets non-disabled host skills by default; non-Chief ordinary Bots require explicit selection.
+  assert.equal(evaluateTool(rt, 'std-task', 'skill', { held: heldTask, requireScoped: true }).allow, true)
   assert.equal(evaluateTool(rt, 'std-restrict-task', 'other_dsh_tool', { held: heldTask, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-restrict-task', 'skill', { held: heldTask, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'r1-relay', 'other_dsh_tool', { held: heldRelay, requireScoped: true }).allow, false)
@@ -461,9 +462,16 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
 
   const team = {
     version: 1,
-    mainBotIds: ['std'],
+    mainBotIds: ['chief'],
     revision: 1,
     bots: {
+      chief: {
+        id: 'chief',
+        sessionId: 'chief-s',
+        name: 'Chief',
+        model: 'custom/chat',
+        createdAt: 0,
+      },
       std: {
         id: 'std',
         sessionId: 'std-s',
@@ -952,13 +960,13 @@ test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP
   assert.deepEqual(desc.value.equipment.hardConflictTools, [...HARD_CONFLICT_TOOLS].sort())
   assert.equal(desc.value.equipment.dshSkillsInherited, true)
   const officeSkill = desc.value.equipment.skills.find(s => s.name === 'office')
-  assert.deepEqual(officeSkill, { id: 'office', name: 'office', source: 'dsh', mode: 'off', effective: false, blockedReason: 'Skill is not selected for this Bot' })
+  assert.deepEqual(officeSkill, { id: 'office', name: 'office', source: 'dsh', mode: 'always', effective: true })
   const customSkill = desc.value.equipment.skills.find(s => s.name === 'custom-guide')
   assert.deepEqual(customSkill, { id: 'custom-guide', name: 'custom-guide', source: 'custom', mode: 'always', effective: true })
   const builtinSkill = desc.value.equipment.skills.find(s => s.name === 'test-first')
   assert.deepEqual(builtinSkill, { id: 'test-first', name: 'test-first', source: 'builtin', mode: 'always', effective: true })
   assert.deepEqual(desc.value.equipment.tools.find(tool => tool.id === 'mcp:notion'), {
-    id: 'mcp:notion', name: 'notion', kind: 'mcp', source: 'dsh', enabled: false,
+    id: 'mcp:notion', name: 'notion', kind: 'mcp', source: 'dsh', enabled: true,
   })
   assert.deepEqual(desc.value.equipment.tools.find(tool => tool.id === 'plugin:dk-dsh-ocr'), {
     id: 'plugin:dk-dsh-ocr', name: 'Document Reader (OCR)', kind: 'plugin', source: 'dsh', enabled: true,
@@ -988,8 +996,8 @@ test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP
   assert.match(listedBefore, /disabled-plugin — disabled/)
   assert.doesNotMatch(listedBefore, /\/secret\/local\/path\/ocr/)
   assert.doesNotMatch(listedBefore, /configPath/)
-  assert.match(listedBefore, /- notion — disabled \[dsh:mcp:notion\]/)
-  assert.match(listedBefore, /- office — disabled \(Skill is not selected for this Bot\) \[dsh:skill:office\]/)
+  assert.match(listedBefore, /- notion — enabled \[dsh:mcp:notion\]/)
+  assert.match(listedBefore, /- office — active \[dsh:skill:office\]/)
 
   // Even when no shared capabilities are saved, list_capabilities still returns DSH metadata.
   const origLibraryView = rt.capabilityLibraryView
@@ -1018,15 +1026,15 @@ test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP
     selected: [],
   })
   assert.equal(descAfter.value.equipment.dshSkillsInherited, true)
-  assert.equal(descAfter.value.equipment.skills.find(s => s.name === 'office').effective, false)
+  assert.equal(descAfter.value.equipment.skills.find(s => s.name === 'office').effective, true)
   assert.equal(descAfter.value.equipment.skills.find(s => s.name === 'custom-guide').effective, true)
   assert.equal(descAfter.value.equipment.skills.find(s => s.name === 'test-first').effective, true)
-  assert.equal(descAfter.value.equipment.tools.find(tool => tool.id === 'mcp:notion').enabled, false)
+  assert.equal(descAfter.value.equipment.tools.find(tool => tool.id === 'mcp:notion').enabled, true)
 
   const listedAfter = await listCapabilities.execute({}, { agent: { id: 'std-s' } })
   assert.match(listedAfter, /Access policy: mode=restrict, global skills=on; deny=web_search; selected=\(none\)/)
-  assert.match(listedAfter, /- notion — disabled \[dsh:mcp:notion\]/)
-  assert.match(listedAfter, /- office — disabled \(Skill is not selected for this Bot\) \[dsh:skill:office\]/)
+  assert.match(listedAfter, /- notion — enabled \[dsh:mcp:notion\]/)
+  assert.match(listedAfter, /- office — active \[dsh:skill:office\]/)
 
   // Read-only computer mode allows describe-bot while refusing update-bot.
   rt.readOnly = () => 'Locked elsewhere'
@@ -1257,9 +1265,15 @@ test('describe-bot and list_capabilities evaluate actual MCP tools, hide modelIn
 
   writeFileSync(join(home, 'state.json'), JSON.stringify({
     version: 1,
-    mainBotIds: ['std'],
+    mainBotIds: ['chief'],
     revision: 1,
     bots: {
+      chief: {
+        id: 'chief',
+        sessionId: 'chief-s',
+        name: 'Chief',
+        createdAt: 0,
+      },
       std: {
         id: 'std',
         sessionId: 'std-s',
@@ -1392,8 +1406,14 @@ test('list_capabilities lists assignable DSH tools, selected IDs, and canonical 
     version: 1,
     defaultDshToolsSeeded: true,
     globalToolGrantsSeeded: true,
-    mainBotIds: ['std'],
+    mainBotIds: ['chief'],
     bots: {
+      chief: {
+        id: 'chief',
+        sessionId: 'chief-s',
+        name: 'Chief',
+        createdAt: 0,
+      },
       std: {
         id: 'std',
         sessionId: 'std-s',
@@ -1511,8 +1531,14 @@ test('PTC root registry falls back to tools.registrations for list_capabilities,
 
   writeFileSync(join(home, 'state.json'), JSON.stringify({
     version: 1,
-    mainBotIds: ['std'],
+    mainBotIds: ['chief'],
     bots: {
+      chief: {
+        id: 'chief',
+        sessionId: 'chief-s',
+        name: 'Chief',
+        createdAt: 0,
+      },
       std: {
         id: 'std',
         sessionId: 'std-s',

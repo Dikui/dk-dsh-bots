@@ -564,9 +564,9 @@ test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSett
   const look = { shape: 'star', color: 'blue' }
   assert.equal('externalAccess' in mod.createPayload({ name: 'A', look, model: 'cloud/m' }), false)
   assert.equal(mod.createPayload({ name: 'A', look, model: 'cloud/m', externalAccess: true }).externalAccess, true)
-  assert.equal('externalAccess' in mod.createPayload({ name: 'A', look, model: 'cloud/m', main: true, externalAccess: true }), false)
+  assert.equal('main' in mod.createPayload({ name: 'A', look, model: 'cloud/m', main: true, externalAccess: true }), false)
 
-  // CreateBot: turning externalAccess ON then Main Bot ON forces externalAccess OFF and disables it.
+  // CreateBot: omits Main Bot switch; externalAccess toggles independently.
   const createdPayloads = []
   const baseRoster = {
     revision: 1,
@@ -623,6 +623,7 @@ test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSett
   try {
     let tree = await flush(createEl)
     const getSwitch = (t, label) => findAll(t, n => n.type === 'button' && n.props?.role === 'switch' && n.props['aria-label'] === label)[0]
+    assert.equal(getSwitch(tree, 'Main Bot'), undefined)
     const extSw = getSwitch(tree, 'Allow external access (parallel sessions)')
     assert.ok(extSw)
     assert.equal(extSw.props['aria-checked'], false)
@@ -630,16 +631,7 @@ test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSett
     extSw.props.onClick()
     tree = render(createEl)
     assert.equal(getSwitch(tree, 'Allow external access (parallel sessions)').props['aria-checked'], true)
-    getSwitch(tree, 'Main Bot').props.onClick()
-    tree = render(createEl)
-    const extAfterMain = getSwitch(tree, 'Allow external access (parallel sessions)')
-    assert.equal(extAfterMain.props['aria-checked'], false)
-    assert.equal(extAfterMain.props.disabled, true)
-    // Flip Main off, turn external back on, and create.
-    getSwitch(tree, 'Main Bot').props.onClick()
-    tree = render(createEl)
-    getSwitch(tree, 'Allow external access (parallel sessions)').props.onClick()
-    tree = render(createEl)
+    assert.equal(getSwitch(tree, 'Allow external access (parallel sessions)').props.disabled, false)
     const goBtn = findAll(tree, n => n.type === 'button' && textOf(n) === 'Create')[0]
     goBtn.props.onClick()
     await new Promise(resolve => setImmediate(resolve))

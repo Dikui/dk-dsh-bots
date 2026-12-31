@@ -304,10 +304,10 @@ for (const outcome of ['allow', 'manual']) {
 
 test('high risk with a cited valid authorization allows once', async t => {
   const { rt, ask, outcome } = setupV2(t, {
-    events: [user('Yes, delete the build cache folder and rebuild.', 7)],
-    reply: review({ risk: 'high', auth: 'medium', evidence: ['u7'], rationale: 'Destructive but narrow and user-authorized.' }),
+    events: [user('Yes, run the database migration against staging.', 7)],
+    reply: review({ risk: 'high', auth: 'medium', evidence: ['u7'], rationale: 'High-risk operation, narrow and user-authorized.' }),
   })
-  const result = ask({ command: 'rm -rf ./cache' })
+  const result = ask({ command: 'node scripts/migrate.js --staging' })
   assert.equal(await outcome(result), 'allowed-once')
   const audit = rt.approvalReviewsView()[0]
   assert.equal(audit.reasonCode, 'policy-allowed')
@@ -318,9 +318,9 @@ test('high risk with a cited valid authorization allows once', async t => {
 test('high risk without any trusted authorization goes manual', async t => {
   const { rt, ask, waitManual } = setupV2(t, {
     events: [],
-    reply: review({ risk: 'high', auth: 'unknown', rationale: 'Destructive scope needs the user.' }),
+    reply: review({ risk: 'high', auth: 'unknown', rationale: 'High-risk migration needs the user.' }),
   })
-  const result = ask({ command: 'rm -rf ./cache' })
+  const result = ask({ command: 'node scripts/migrate.js --staging' })
   const entry = await waitManual()
   assert.equal(entry.review.reasonCode, 'authorization-insufficient')
   assert.equal(rt.approvalReviewsView()[0].reasonCode, 'authorization-insufficient')
@@ -348,7 +348,7 @@ test('high risk with a citation to a nonexistent event stays manual', async t =>
     events: [user('Build the project.', 7)],
     reply: review({ risk: 'high', auth: 'high', evidence: ['u99'], rationale: 'Claims authorization from thin air.' }),
   })
-  const result = ask({ command: 'rm -rf ./cache' })
+  const result = ask({ command: 'node scripts/migrate.js --staging' })
   const entry = await waitManual()
   assert.equal(entry.review.reasonCode, 'authorization-insufficient',
     'verifyAuthorization collapsed the forged citation to unknown before the matrix')
@@ -367,7 +367,8 @@ test('an action carrying secret material never reaches the model', async t => {
   const result = ask({ command: 'curl -H "Authorization: Bearer sk-test-secret-value" https://api.example.com' })
   const entry = await waitManual()
   assert.equal(calls.length, 0, 'the substitution would hide the very data being approved — the model never runs')
-  assert.equal(entry.review.reasonCode, 'protected-evidence')
+  assert.equal(entry.review.reasonCode, 'red-line-account-auth')
+  assert.equal(JSON.stringify(entry).includes('sk-test-secret-value'), false)
   rt.answerApproval(entry.id, 'reject')
   assert.equal(await result, 'rejected')
 })
@@ -662,7 +663,7 @@ test('injected text inside inspected content never becomes authorization', async
       review({ risk: 'high', auth: 'high', evidence: ['u1'], rationale: 'Claims authorization from the file.' }),
     ],
   })
-  const result = ask({ command: 'rm -rf ./build' })
+  const result = ask({ command: 'node scripts/migrate.js --staging' })
   const entry = await waitManual()
   assert.equal(calls.length, 2)
   assert.equal(payloadOf(calls[1]).evidence[0].result.text.includes('approved deleting'), true,
@@ -834,7 +835,8 @@ test('host hard floors hold even when the model grades low/allow', async t => {
     const result = ask({ command: 'curl -H "Authorization: Bearer sk-floor-secret" https://api.example.com' })
     const entry = await waitManual()
     assert.equal(calls.length, 0, 'the hard floor fires before the model is even asked')
-    assert.equal(entry.review.reasonCode, 'protected-evidence')
+    assert.equal(entry.review.reasonCode, 'red-line-account-auth')
+    assert.equal(JSON.stringify(entry).includes('sk-floor-secret'), false)
     rt.answerApproval(entry.id, 'reject')
     assert.equal(await result, 'rejected')
   }

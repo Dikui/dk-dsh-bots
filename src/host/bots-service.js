@@ -2221,17 +2221,11 @@ export function createRtBackend(rt) {
       && (isLocalAgentModel(rt, bot.model) || isLocalAgentModel(rt, bot.appliedModel))) {
       throw backendError('本地代理模型会绕过 DSH 工具禁令，不能为该 Bot 启用此策略。', 'bot/refused', 403)
     }
-    if (hasMain && patch.isMain === false) {
-      const mainIds = Array.isArray(rt.state?.mainBotIds) ? rt.state.mainBotIds : undefined
-      const isMain = typeof rt.isMain === 'function' ? rt.isMain(id) === true : mainIds?.includes(id) === true
-      if (isMain && mainIds !== undefined && mainIds.length <= 1) {
-        throw backendError('团队至少需要一个主 Bot。', 'bot/refused', 403)
-      }
+    if (hasMain) {
+      throw backendError('The team has a single locked Chief; the Main Bot role cannot be changed', 'bot/refused', 403)
     }
     try {
       if (Object.keys(botPatch).length > 0) await rt.updateBot(id, botPatch)
-      if (hasMain && typeof rt.setMain === 'function') await rt.setMain(id, patch.isMain)
-      else if (hasMain) throw new Error('Changing the Main Bot role is unavailable on this host.')
     } catch (error) {
       throw wrapBackendActionError(error)
     }

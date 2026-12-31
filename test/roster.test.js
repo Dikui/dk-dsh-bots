@@ -503,8 +503,8 @@ test('a new team starts with DK Pebble as its Main Bot', async (t) => {
   const writer = (await call('create-bot', { name: 'Writer', role: '写作' })).value
   assert.equal(writer.color, undefined)
   assert.equal(writer.avatar, undefined)
-  // Making a Bot a Main Bot later does not change how it looks.
-  await call('set-main', { id: writer.id, main: true })
+  // Promoting an ordinary Bot is refused and does not change how it looks.
+  assert.equal((await call('set-main', { id: writer.id, main: true })).ok, false)
   const after = (await call('state', {})).value.bots.find(bot => bot.id === writer.id)
   assert.equal(after.color, undefined)
   assert.equal(after.avatar, undefined)
@@ -524,7 +524,7 @@ const OLD_TEAM = {
   questions: {},
 }
 
-test('a team from before the default look was stored gets it once, on its first Main Bot only', async (t) => {
+test('a team from before the default look was stored gets it once, on its first Main Bot only, and converges to one Chief', async (t) => {
   const { call, stop, home } = start(OLD_TEAM)
   t.after(stop)
   const bots = async () => Object.fromEntries((await call('state', {})).value.bots.map(bot => [bot.id, bot]))
@@ -533,58 +533,44 @@ test('a team from before the default look was stored gets it once, on its first 
   assert.equal(team.m1.color, 'red')
   assert.deepEqual(team.m1.avatar, { shape: 'dk-pebble' })
   assert.equal(team.w2.avatar, undefined)
-  assert.equal(JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).whaleStored, true)
+  const saved = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
+  assert.equal(saved.whaleStored, true)
+  assert.deepEqual(saved.mainBotIds, ['m1'])
 
-  // The default is an ordinary look: it does not pass on when its Bot is deleted.
-  assert.equal((await call('set-main', { id: 'm1', main: false })).ok, true)
-  assert.equal((await call('delete-bot', { id: 'm1' })).ok, true)
+  // The sole Chief cannot be demoted or deleted.
+  assert.equal((await call('set-main', { id: 'm1', main: false })).ok, false)
+  assert.equal((await call('delete-bot', { id: 'm1' })).ok, false)
   team = await bots()
   assert.equal(team.w2.avatar, undefined)
   assert.equal(team.w2.color, undefined)
 })
 
-test('another Bot takes the Main Bot place in one step', async (t) => {
+test('set-main refuses promotion, demotion, primary reordering, and replacement', async (t) => {
   const { call, stop } = start()
   t.after(stop)
   const chief = (await call('state', {})).value.mainBotId
   const writer = (await call('create-bot', { name: 'Writer' })).value
-  const team = (await call('set-main', { id: writer.id, main: true, replace: chief })).value
-  assert.deepEqual(team.mainBotIds, [writer.id])
-  assert.equal(team.mainBotId, writer.id)
-  // The avatar stays with the Bot it was given to.
-  assert.deepEqual(team.bots.find(bot => bot.id === chief).avatar, { shape: 'dk-pebble' })
-  // The old Main Bot can now be deleted, and no new Chief is made in its place.
-  assert.equal((await call('delete-bot', { id: chief })).ok, true)
+  const reader = (await call('create-bot', { name: 'Reader' })).value
+  for (const body of [
+    { id: writer.id, main: true },
+    { id: writer.id, main: true, primary: true },
+    { id: writer.id, main: true, replace: chief },
+    { id: writer.id, main: true, replace: reader.id },
+    { id: chief, main: true },
+    { id: chief, main: true, primary: true },
+    { id: chief, main: false },
+    { id: reader.id, main: false },
+    { id: 'nope', main: true },
+  ]) {
+    const res = await call('set-main', body)
+    assert.equal(res.ok, false, JSON.stringify(body))
+    assert.match(res.error.message, /single locked Chief/)
+  }
+  assert.equal((await call('delete-bot', { id: chief })).ok, false)
   const after = (await call('state', {})).value
-  assert.deepEqual(after.mainBotIds, [writer.id])
-  assert.deepEqual(after.bots.map(bot => bot.id), [writer.id])
-})
-
-test('a Main Bot moves to the front and the others keep their order', async (t) => {
-  const { call, stop } = start()
-  t.after(stop)
-  const chief = (await call('state', {})).value.mainBotId
-  const writer = (await call('create-bot', { name: 'Writer' })).value
-  const reader = (await call('create-bot', { name: 'Reader' })).value
-  assert.deepEqual((await call('set-main', { id: writer.id, main: true })).value.mainBotIds, [chief, writer.id])
-  assert.deepEqual((await call('set-main', { id: writer.id, main: true, primary: true })).value.mainBotIds, [writer.id, chief])
-  assert.deepEqual((await call('set-main', { id: reader.id, main: true })).value.mainBotIds, [writer.id, chief, reader.id])
-  // Replacing a Main Bot that is not first keeps its place; one already a Main Bot moves into it.
-  assert.deepEqual((await call('set-main', { id: reader.id, main: true, replace: chief })).value.mainBotIds, [writer.id, reader.id])
-  assert.deepEqual((await call('set-main', { id: writer.id, main: false })).value.mainBotIds, [reader.id])
-})
-
-test('set-main keeps one Main Bot and replaces only a Main Bot', async (t) => {
-  const { call, stop } = start()
-  t.after(stop)
-  const chief = (await call('state', {})).value.mainBotId
-  const writer = (await call('create-bot', { name: 'Writer' })).value
-  const reader = (await call('create-bot', { name: 'Reader' })).value
-  assert.equal((await call('set-main', { id: chief, main: false })).ok, false)
-  assert.equal((await call('set-main', { id: writer.id, main: true, replace: reader.id })).ok, false)
-  assert.equal((await call('set-main', { id: 'nope', main: true })).ok, false)
-  assert.equal((await call('set-main', { id: reader.id, main: false })).ok, true)
-  assert.deepEqual((await call('state', {})).value.mainBotIds, [chief])
+  assert.deepEqual(after.mainBotIds, [chief])
+  assert.equal(after.mainBotId, chief)
+  assert.deepEqual(after.bots.map(bot => bot.id).sort(), [chief, reader.id, writer.id].sort())
 })
 
 test('deleting a Bot or group chat stops its Session, so its tasks are removed', async (t) => {
@@ -1518,7 +1504,7 @@ test('R2 P1-3 & P1-5: in-flight restoreCurrent batch cannot leave r3 unarchived,
   }
 })
 
-test('a hidden Bot made Main Bot shows again, and a replaced Chief drops its held greeting', async (t) => {
+test('refusing set-main leaves a hidden Bot hidden and preserves Chief held greeting', async (t) => {
   const { call, stop, sent } = start(undefined, { models: ['deepseek-v4-flash'] })
   t.after(stop)
   const chief = (await call('state', {})).value.mainBotId
@@ -1528,12 +1514,14 @@ test('a hidden Bot made Main Bot shows again, and a replaced Chief drops its hel
   // Only Chief's messages count: Writer's own greeting can go out late on a busy machine.
   const toChief = () => sent.filter(item => item.sessionId === chief).length
   const greeted = toChief()
-  const team = (await call('set-main', { id: writer.id, main: true, replace: chief })).value
-  assert.equal(team.bots.find(bot => bot.id === writer.id).hidden, undefined)
-  assert.equal(team.bots.find(bot => bot.id === chief).waiting, undefined)
+  const refused = await call('set-main', { id: writer.id, main: true, replace: chief })
+  assert.equal(refused.ok, false)
+  const team = (await call('state', {})).value
+  assert.equal(team.bots.find(bot => bot.id === writer.id).hidden, true)
+  assert.equal(team.bots.find(bot => bot.id === chief).waiting, true)
   await call('update-bot', { id: chief, model: 'deepseek/deepseek-v4-flash' })
   await settle()
-  assert.equal(toChief(), greeted)
+  assert.equal(toChief(), greeted + 1)
 })
 
 // A turn in a Bot Session as DSH reports it, to every listener.

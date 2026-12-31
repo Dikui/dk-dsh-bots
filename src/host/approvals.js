@@ -4,21 +4,27 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { cleanText } from './diagnostics.js'
 import { REFERENCE_KIND, REPLY_KIND, VAULT_SHELL_TOOL } from './constants.js'
 import {
+  FOLDER_APPROVAL_TOOLS,
   MANDATORY_EVIDENCE_KINDS,
   ReviewError,
   copyFor,
+  isChiefDmScopeEligible,
   isMandatoryApproval,
   isMandatoryApprovalTool,
   mandatoryManualReasonCode,
   reviewApproval,
+  reviewChiefDmScope,
   reviewContext,
   reviewError,
   reviewSessionIds,
   reverifyInspections,
   REVIEW_TIMEOUT_MS,
 } from './approval-review.js'
+import { resolve } from 'node:path'
 import { isFileTool, resolveFileTargets } from './native-targets.js'
 import { ESCALATION } from './extra-folders.js'
+import { within } from './folders.js'
+import { RED_LINE_DISPLAY_COPY, chiefDisallowedDirReason, evaluateHardRedLine, isBrowserToolName, realBeyondSync } from './hard-red-lines.js'
 import { hostShutdownSignal } from './resume.js'
 
 const OUTCOMES = { allow: 'allowed-once', reject: 'rejected' }
@@ -136,6 +142,28 @@ function extractDiagnosticOperand(command) {
   return operand
 }
 
+async function resolveExecCwd(ctx, exec, rt) {
+  const args = exec?.arguments ?? {}
+  let sessionCwd
+  try { sessionCwd = await ctx.get?.('workingDirectory')?.ensure?.(exec.agent, exec.signal) } catch { sessionCwd = undefined }
+  if (typeof sessionCwd !== 'string' || !isAbsolute(sessionCwd)) {
+    const fallback = exec?.agent?.session?.header?.cwd ?? rt?.sessionFolder?.(exec?.agent?.session ?? exec?.agent)
+    sessionCwd = typeof fallback === 'string' && isAbsolute(fallback) ? fallback : undefined
+  }
+  if (sessionCwd === undefined) return undefined
+  if (typeof args.workdir !== 'string' || args.workdir === '') return sessionCwd
+  const candidate = isAbsolute(args.workdir) ? args.workdir : `${sessionCwd}${sep}${args.workdir}`
+  const fs = ctx.get?.('fs')
+  if (typeof fs?.resolve === 'function' && typeof fs?.processPath === 'function') {
+    try {
+      const resolved = await fs.resolve(candidate, { signal: exec.signal })
+      const path = fs.processPath(resolved)
+      if (typeof path === 'string' && isAbsolute(path)) return path
+    } catch { /* fall through to candidate */ }
+  }
+  return candidate
+}
+
 export function install(rt) {
   const { ctx } = rt
   const pending = new Map()
@@ -157,6 +185,38 @@ export function install(rt) {
   const rememberLocalOnlyId = id => rememberBoundedId(recentLocalOnlyIds, id)
   const executions = new Map()
   const actionScope = new AsyncLocalStorage()
+  const approvedRedLineScope = new AsyncLocalStorage()
+  const recentApprovedLocalCalls = new Map()
+  const rememberApprovedLocalCall = (sessionId, callId, tool) => {
+    if (tool !== 'plugin_manager' || typeof sessionId !== 'string' || typeof callId !== 'string' || callId === '') return
+    if (recentApprovedLocalCalls.size >= 256) {
+      const oldest = recentApprovedLocalCalls.keys().next().value
+      if (oldest !== undefined) recentApprovedLocalCalls.delete(oldest)
+    }
+    recentApprovedLocalCalls.set(JSON.stringify([sessionId, callId, tool]), true)
+  }
+  const isCompatibleRedLineEvidence = (toolName, evidence) => {
+    const kind = evidence?.kind
+    if (kind === undefined || kind === 'tool') return true
+    if (kind === 'folder' || kind === 'privacy') return false
+    if (kind === 'plugin' || kind === 'plugin-manager') return toolName === 'plugin_manager'
+    if (kind === 'script-schedule') return toolName === 'schedule_script'
+    if (kind === 'browser') return isBrowserToolName(toolName)
+    return false
+  }
+  const consumeApprovedRedLineToken = (request, evidence) => {
+    const redLineGrant = approvedRedLineScope.getStore()
+    if (!redLineGrant || redLineGrant.consumed) return false
+    if (request?.privacy === true || evidence?.kind === 'privacy') return false
+    if (FOLDER_APPROVAL_TOOLS.has(request?.toolName) || FOLDER_APPROVAL_TOOLS.has(evidence?.tool)) return false
+    if (!isCompatibleRedLineEvidence(redLineGrant.toolName, evidence)) return false
+    const sid = sessionOf(request?.agent)
+    const callId = request?.callId
+    if (sid !== redLineGrant.sessionId || request?.toolName !== redLineGrant.toolName) return false
+    if (redLineGrant.callId !== callId) return false
+    redLineGrant.consumed = true
+    return true
+  }
   const approvalListeners = new Set()
   const clean = text => cleanText(text, { redact: rt.redactSecrets }).slice(0, 1000)
   const writableCoordDb = () => (rt.coordDb && !rt.coordDb.readonly && !rt.coordDb.isClosed?.() ? rt.coordDb : null)
@@ -364,7 +424,7 @@ export function install(rt) {
   ctx.on('tools/pre-execute', async (exec, next) => {
     const owner = await ownerOf(exec.agent, exec.signal)
     if (!owner) return next()
-    if (enabled(owner)) {
+    if (enabled(owner) || isInheritedChiefFullAccess(owner, exec.agent)) {
       if (exec.callId !== undefined) {
         const key = keyOf(exec.agent, exec.callId)
         const readEvidence = () => nativeEvidence(ctx, exec)
@@ -384,18 +444,91 @@ export function install(rt) {
   }, { prepend: true })
   ctx.on('tools/result', exec => {
     executions.delete(keyOf(exec.agent, exec.callId))
+    if (typeof exec.callId === 'string' && exec.callId !== '') {
+      recentApprovedLocalCalls.delete(JSON.stringify([sessionOf(exec.agent), exec.callId, exec.name]))
+    }
     if (exec.name === 'ask_user_question') {
       for (const entry of pending.values()) if (reviewSessionIds(rt, entry).includes(sessionOf(exec.agent))) entry.cancelReview()
     }
   })
 
+  // Bypass-immune hard red-line guard on tool execution. Runs after host-guard and
+  // tools.js so stricter host denials stay intact, and enforces all 4 hard red lines
+  // (plus browser semantic tiering) via direct local human cards even under
+  // danger-full-access / Always allow.
+  ctx.on('tools/execute', async (exec, next) => {
+    if (!exec || typeof exec.name !== 'string') return next()
+    const owner = await ownerOf(exec.agent, exec.signal)
+    if (!owner) return next()
+    const sid = sessionOf(exec.agent)
+    const callId = typeof exec.callId === 'string' && exec.callId !== '' ? exec.callId : undefined
+    if (callId !== undefined && exec.name === 'plugin_manager'
+      && recentApprovedLocalCalls.delete(JSON.stringify([sid, callId, exec.name]))) {
+      return next()
+    }
+    const cwd = await resolveExecCwd(ctx, exec, rt)
+    const redLine = evaluateHardRedLine(rt, { toolName: exec.name, args: exec.arguments, cwd })
+    if (redLine === null) return next()
+    if (redLine.hardFloor === true) {
+      const hardItem = {
+        id: randomUUID(),
+        botId: owner.botId,
+        ...(owner.roomId ? { roomId: owner.roomId } : {}),
+        tool: exec.name,
+        at: Date.now(),
+        outcome: 'reject',
+        reason: copyFor('hard-denied'),
+        reasonCode: 'hard-denied',
+        riskLevel: 'critical',
+        authorization: 'unknown',
+      }
+      rt.state.approvalReviews = [...(rt.state.approvalReviews ?? []).filter(previous => previous.id !== hardItem.id), hardItem].slice(-100)
+      void Promise.resolve(rt.save?.()).catch(error => rt.warn?.('ds-bot: approval audit not saved: %s', error))
+      throw new Error(`Refused by the host hard floor: ${redLine.detail}.`)
+    }
+    const copy = RED_LINE_DISPLAY_COPY[redLine.reasonCode] ?? {
+      en: copyFor(redLine.reasonCode),
+      zh: copyFor(redLine.reasonCode),
+    }
+    const outcome = await requestLocalApproval({
+      agent: exec.agent,
+      toolName: exec.name,
+      ...(callId !== undefined ? { callId } : {}),
+      reason: copy.en,
+      displayReason: copy,
+      localHumanOnly: true,
+      reasonCode: redLine.reasonCode,
+      ...(exec.signal ? { signal: exec.signal } : {}),
+    }, {
+      kind: redLine.reasonCode === 'evidence-incomplete' ? 'browser' : 'tool',
+      tool: exec.name,
+      localHumanOnly: true,
+      reasonCode: redLine.reasonCode,
+      ...(redLine.containsSecret ? { containsSecret: true } : { arguments: exec.arguments ?? {} }),
+      ...(redLine.reasonCode === 'evidence-incomplete' ? { action: exec.arguments ?? {} } : {}),
+    })
+    if (outcome !== 'allowed-once') {
+      if (outcome === 'cancelled') exec.signal?.throwIfAborted?.()
+      throw new Error(outcome === 'rejected'
+        ? `Refused by the user (${redLine.reasonCode}): ${copyFor(redLine.reasonCode)}`
+        : outcome === 'cancelled'
+          ? 'The approval was cancelled.'
+          : `${copyFor(redLine.reasonCode)} Approval is unavailable in this session.`)
+    }
+    exec.signal?.throwIfAborted?.()
+    return approvedRedLineScope.run(
+      { sessionId: sid, callId, toolName: exec.name, consumed: false },
+      () => next(),
+    )
+  })
+
   // Only single-session local execution explicitly opting in via `allowFullAccess: true`
   // (or `approve_agent_action` external-CLI local prompts) may auto-allow under Full access.
   // Mandatory human-approval boundaries — privacy cross-Bot/team sharing, plugin_manager
-  // writes, ungranted browser writes, persistent folder grants, and schedule_script — can
-  // NEVER auto-allow under Full access, even if a caller passes an opt-in flag.
+  // writes, sensitive/incomplete browser actions, persistent folder grants, schedule_script,
+  // and all 4 hard red lines — can NEVER auto-allow under Full access.
   const canAutoAllowFullAccess = (request, evidence, options) => {
-    if (isMandatoryApproval(request, evidence)) return false
+    if (isMandatoryApproval(request, evidence, rt)) return false
     if (options?.allowFullAccess === true) return true
     return evidence?.kind === 'external-agent' || request?.toolName === 'approve_agent_action'
   }
@@ -431,11 +564,35 @@ export function install(rt) {
   //   local pending approval card so the user can still explicitly approve or reject.
   const requestActionApproval = (request, evidence, options) => {
     if (request?.signal?.aborted) return Promise.resolve('cancelled')
+    if (consumeApprovedRedLineToken(request, evidence)) return Promise.resolve('allowed-once')
     if (options?.forceLocal === true) {
       return requestLocalApproval(request, evidence)
     }
     if (rt.isFullAccessSession?.(request?.agent)) {
-      if (canAutoAllowFullAccess(request, evidence, options)) return Promise.resolve('allowed-once')
+      if (canAutoAllowFullAccess(request, evidence, options)) {
+        const eff = rt.resolveEffectivePermission?.({ sessionId: sessionOf(request.agent), agent: request.agent })
+        if (eff?.inheritedFromChief === true) {
+          const botId = rt.selfOf?.(sessionOf(request.agent)) ?? ownerNow(request.agent)?.botId
+          const roomId = ownerNow(request.agent)?.roomId
+          if (botId !== undefined) {
+            const item = {
+              id: randomUUID(),
+              botId,
+              ...(roomId ? { roomId } : {}),
+              actor: 'chief',
+              ...(eff.chiefId ? { actorId: eff.chiefId } : {}),
+              tool: String(request.toolName ?? ''),
+              at: Date.now(),
+              outcome: 'allow',
+              reason: copyFor('chief-inherited-allow'),
+              reasonCode: 'chief-inherited-allow',
+            }
+            rt.state.approvalReviews = [...(rt.state.approvalReviews ?? []).filter(previous => previous.id !== item.id), item].slice(-100)
+            void Promise.resolve(rt.save?.()).catch(error => rt.warn?.('ds-bot: approval audit not saved: %s', error))
+          }
+        }
+        return Promise.resolve('allowed-once')
+      }
       return requestLocalApproval(request, evidence)
     }
     return actionScope.run(evidence, () => ctx.get('approval').request(request))
@@ -672,7 +829,96 @@ export function install(rt) {
   }
   // Archived/switching segments are superseded by a newer part whose user restrictions
   // `reviewContext` would not inspect, so they route directly to manual approval.
-  const enabled = owner => owner.botId !== undefined && owner.archived !== true && (rt.roomOf(owner.roomId)?.permission ?? rt.botOf(owner.botId)?.permission) === 'review'
+  const enabled = (owner) => {
+    if (owner.botId === undefined || owner.archived === true) return false
+    if (typeof rt.resolveEffectivePermission === 'function') {
+      return rt.resolveEffectivePermission({ owner }).permission === 'review'
+    }
+    return (rt.roomOf(owner.roomId)?.permission ?? rt.botOf(owner.botId)?.permission) === 'review'
+  }
+
+  const isInheritedChiefFullAccess = (owner, agent) => {
+    if (!owner || owner.botId === undefined || owner.archived === true || owner.external === true) return false
+    if (rt.isFullAccessSession?.(agent) !== true) return false
+    const eff = rt.resolveEffectivePermission?.({ owner, agent })
+    return eff?.inheritedFromChief === true && eff?.permission === 'danger-full-access'
+  }
+
+  const isConfinedToAuthorizedDelegationDirs = (owner, request, evidence, agent) => {
+    if ((['bash', 'pwsh', VAULT_SHELL_TOOL].includes(request.toolName) || isFileTool(request.toolName))
+      && (!evidence || typeof evidence.arguments !== 'object' || evidence.arguments === null)) {
+      return false
+    }
+    const ownerBot = rt.botOf?.(owner.botId)
+    const ownerRoom = owner.roomId === undefined ? undefined : rt.roomOf?.(owner.roomId)
+    const taskEntry = owner.taskId !== undefined ? rt.taskBySession?.(owner.ownerSessionId ?? owner.sessionId)?.task : undefined
+    const effectivePerm = rt.resolveEffectivePermission?.({ owner, agent })
+    const rawRoots = []
+    const configuredPrimary = taskEntry?.workDir ?? ownerRoom?.workDir ?? ownerBot?.workDir
+    if (typeof configuredPrimary === 'string' && configuredPrimary !== '') {
+      rawRoots.push(configuredPrimary)
+    } else {
+      try {
+        const team = typeof rt.teamFolder === 'function' ? rt.teamFolder() : rt.teamFolder
+        if (typeof team === 'string' && team !== '') rawRoots.push(team)
+      } catch { /* ignore */ }
+    }
+    for (const extra of Array.isArray(ownerRoom?.extraDirs) ? ownerRoom.extraDirs : []) rawRoots.push(extra)
+    for (const extra of Array.isArray(ownerBot?.extraDirs) ? ownerBot.extraDirs : []) rawRoots.push(extra)
+    if (effectivePerm?.authorizedDelegation === true && Array.isArray(effectivePerm.workspaceDirs)) {
+      for (const dir of effectivePerm.workspaceDirs) rawRoots.push(dir)
+    }
+    const allowedRoots = []
+    for (const raw of rawRoots) {
+      if (typeof raw !== 'string' || raw.trim() === '') continue
+      const real = realBeyondSync(resolve(raw))
+      if (!real || chiefDisallowedDirReason(real, { rt }) !== undefined) continue
+      if (!allowedRoots.includes(real)) allowedRoots.push(real)
+    }
+    if (Array.isArray(evidence?.targets)) {
+      if (allowedRoots.length === 0 || evidence.targets.length === 0) return false
+      return evidence.targets.every((target) => {
+        if (typeof target?.path !== 'string' || target.path.trim() === '') return false
+        const resolved = realBeyondSync(resolve(target.path))
+        return resolved !== undefined && allowedRoots.some(root => within(resolved, root))
+      })
+    }
+    if (['bash', 'pwsh'].includes(request.toolName)) {
+      if (allowedRoots.length === 0) return false
+      if (typeof evidence?.cwd === 'string' && evidence.cwd.trim() !== '') {
+        const realCwd = realBeyondSync(resolve(evidence.cwd))
+        return realCwd !== undefined && allowedRoots.some(root => within(realCwd, root))
+      }
+      const workdir = evidence?.arguments?.workdir
+      if (typeof workdir === 'string' && workdir.trim() !== '') {
+        if (isAbsolute(workdir)) {
+          const realWorkdir = realBeyondSync(resolve(workdir))
+          return realWorkdir !== undefined && allowedRoots.some(root => within(realWorkdir, root))
+        }
+        return !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(workdir)
+      }
+      return true
+    }
+    return true
+  }
+
+  const recordChiefInheritedAllow = (owner, request, agent) => {
+    const eff = rt.resolveEffectivePermission?.({ owner, agent })
+    const item = {
+      id: randomUUID(),
+      botId: owner.botId,
+      ...(owner.roomId ? { roomId: owner.roomId } : {}),
+      actor: 'chief',
+      ...(eff?.chiefId ? { actorId: eff.chiefId } : {}),
+      tool: String(request.toolName ?? ''),
+      at: Date.now(),
+      outcome: 'allow',
+      reason: copyFor('chief-inherited-allow'),
+      reasonCode: 'chief-inherited-allow',
+    }
+    rt.state.approvalReviews = [...(rt.state.approvalReviews ?? []).filter(previous => previous.id !== item.id), item].slice(-100)
+    void Promise.resolve(rt.save?.()).catch(error => rt.warn?.('ds-bot: approval audit not saved: %s', error))
+  }
 
   // Audit truth is single-writer: the in-memory decision settles first and the
   // record of it is written after. Once an outcome is final — a completed
@@ -683,6 +929,8 @@ export function install(rt) {
     const vaultShell = entry.roomId !== undefined && entry.tool === VAULT_SHELL_TOOL
     const item = {
       id: entry.id, botId: entry.botId, ...(entry.roomId ? { roomId: entry.roomId } : {}),
+      ...(decision.actor ? { actor: decision.actor } : {}),
+      ...(decision.actorId ? { actorId: decision.actorId } : {}),
       tool: entry.tool, at: Date.now(), outcome: decision.decision, reason: clean((vaultShell ? undefined : redactForOwner(entry, decision.reason)) ?? copyFor(decision.reasonCode)),
       ...(decision.reasonCode ? { reasonCode: decision.reasonCode } : {}),
       ...(decision.riskLevel ? { riskLevel: decision.riskLevel } : {}),
@@ -696,6 +944,7 @@ export function install(rt) {
   // Ahead of DSH's own answerer, which would hold a hidden Session's request unseen.
   ctx.on('approval/request', (request, next) => {
     const explicit = actionScope.getStore()
+    if (consumeApprovedRedLineToken(request, explicit)) return 'allowed-once'
     const owner = ownerNow(request.agent)
     if (owner === followParent || (!owner && rt.hasLoaded?.() === false)) {
       return ownerOf(request.agent, request.signal).then(resolved => {
@@ -730,13 +979,37 @@ export function install(rt) {
     const sanitize = value => redactForOwner(owner, value)
     const displayReason = vaultShell ? undefined : cleanDisplayReason(sanitize(request.displayReason))
     const privacy = request.privacy === true || explicit?.kind === 'privacy'
-    const localHumanOnly = directLocal || privacy || isMandatoryApproval(request, evidence)
+    const redLine = evaluateHardRedLine(rt, { toolName: request.toolName, evidence, request })
+    if (redLine?.hardFloor === true) {
+      const hardItem = {
+        id,
+        botId: owner.botId,
+        ...(owner.roomId ? { roomId: owner.roomId } : {}),
+        tool: String(request.toolName ?? ''),
+        at: Date.now(),
+        outcome: 'reject',
+        reason: copyFor('hard-denied'),
+        reasonCode: 'hard-denied',
+        riskLevel: 'critical',
+        authorization: 'unknown',
+      }
+      rt.state.approvalReviews = [...(rt.state.approvalReviews ?? []).filter(previous => previous.id !== hardItem.id), hardItem].slice(-100)
+      void Promise.resolve(rt.save?.()).catch(error => rt.warn?.('ds-bot: approval audit not saved: %s', error))
+      return 'rejected'
+    }
+    const localHumanOnly = directLocal || privacy || isMandatoryApproval(request, evidence, rt)
+    if (!directLocal && !localHumanOnly && isInheritedChiefFullAccess(owner, request.agent)
+      && isConfinedToAuthorizedDelegationDirs(owner, request, evidence, request.agent)) {
+      recordChiefInheritedAllow(owner, request, request.agent)
+      return 'allowed-once'
+    }
     const evidenceKind = typeof evidence?.kind === 'string' && evidence.kind !== '' ? evidence.kind : undefined
     if (privacy) rememberPrivacyId(id)
     if (localHumanOnly) rememberLocalOnlyId(id)
     const callId = typeof request.callId === 'string' && request.callId !== '' ? request.callId : undefined
     const activityTurn = owner.sessionId === owner.ownerSessionId ? rt.live?.get(owner.sessionId)?.turn : undefined
     const callTurn = typeof activityTurn === 'number' && Number.isInteger(activityTurn) ? activityTurn : undefined
+    const containsSecret = redLine?.containsSecret === true
     const entry = {
       id, sessionId: owner.sessionId, ownerSessionId: owner.ownerSessionId, lineageSessionIds: owner.lineageSessionIds,
       activityTurn,
@@ -747,19 +1020,25 @@ export function install(rt) {
       ...(owner.taskId && !owner.external ? { taskId: owner.taskId, ...(owner.taskTitle ? { taskTitle: owner.taskTitle } : {}) } : {}),
       ...(owner.externalContext !== undefined ? { externalContext: owner.externalContext } : {}),
       ...(owner.archived === true ? { archived: true } : {}),
-      tool: String(request.toolName ?? ''), reason: vaultShell ? 'Run a vault command with approval.' : sanitize(String(request.reason ?? '')).slice(0, 500),
-      ...(displayReason ? { displayReason } : {}),
+      tool: String(request.toolName ?? ''), reason: vaultShell ? 'Run a vault command with approval.' : containsSecret ? copyFor(redLine.reasonCode) : sanitize(String(request.reason ?? '')).slice(0, 500),
+      ...(displayReason && !containsSecret ? { displayReason } : {}),
       ...(privacy ? { privacy: true } : {}),
       ...(localHumanOnly ? { localHumanOnly: true } : {}),
       ...(evidenceKind !== undefined ? { evidenceKind } : {}),
-      detail: vaultShell ? {} : sanitize(rt.callDetail?.(owner.sessionId, request.callId, owner.ownerSessionId)) ?? {}, at: Date.now(),
+      detail: vaultShell || containsSecret ? {} : sanitize(rt.callDetail?.(owner.sessionId, request.callId, owner.ownerSessionId)) ?? {}, at: Date.now(),
     }
     const reviewMode = !directLocal && enabled(owner)
-    const automatic = reviewMode && !localHumanOnly
-    const forcedManualReason = reviewMode && localHumanOnly ? mandatoryManualReasonCode(request, evidence) : undefined
+    const chiefDmScope = !directLocal && isChiefDmScopeEligible(rt, { owner, request, evidence })
+    const automatic = chiefDmScope || (reviewMode && !localHumanOnly)
+    const forcedManualReason = !chiefDmScope && localHumanOnly && (reviewMode || redLine !== null || request.reasonCode !== undefined || evidence?.reasonCode !== undefined)
+      ? mandatoryManualReasonCode(request, evidence, rt)
+      : undefined
     if (automatic) entry.review = { status: 'reviewing' }
     else if (forcedManualReason !== undefined) {
       entry.review = { status: 'manual', reason: copyFor(forcedManualReason), reasonCode: forcedManualReason }
+      if (redLine !== null) {
+        void record(entry, { decision: 'manual', reasonCode: forcedManualReason }).catch(error => rt.warn?.('ds-bot: approval audit not saved: %s', error))
+      }
     }
     return new Promise((resolve, reject) => {
       let manualStarted = false
@@ -943,12 +1222,16 @@ export function install(rt) {
           }
         }, REVIEW_TIMEOUT_MS)
       })
-      void Promise.race([reviewApproval(rt, {
+      const reviewRunner = chiefDmScope ? reviewChiefDmScope : reviewApproval
+      const canStayAutomatic = () => chiefDmScope
+        ? isChiefDmScopeEligible(rt, { owner, request, evidence })
+        : enabled(owner)
+      void Promise.race([reviewRunner(rt, {
         request, owner, evidence, validateEvidence, signal: reviewer.signal, localHumanOnly,
         onModel: model => { if (pending.has(id)) { entry.review.model = model; changed(entry) } },
       }), timeout]).then(async decision => {
         if (!pending.has(id) || entry.answering) return
-        if (reviewer.signal.aborted || !enabled(owner)) throw reviewError('superseded', 'Automatic review was invalidated')
+        if (reviewer.signal.aborted || !canStayAutomatic()) throw reviewError('superseded', 'Automatic review was invalidated')
         if (decision.decision === 'manual') {
           manual(decision.reasonCode)
           auditFinal(decision)
@@ -970,7 +1253,7 @@ export function install(rt) {
         // the final re-verify and the settlement share this synchronous chain.
         await reverifyInspections(rt, decision.observations, reviewer.signal)
         if (!pending.has(id) || entry.answering) return
-        if (reviewer.signal.aborted || !enabled(owner)) throw reviewError('superseded', 'Automatic review was invalidated')
+        if (reviewer.signal.aborted || !canStayAutomatic()) throw reviewError('superseded', 'Automatic review was invalidated')
         // The verdict settles in memory before its record is written: even a
         // save that hangs forever cannot un-decide it, and nothing written
         // later can overwrite this terminal outcome.
@@ -1128,6 +1411,9 @@ export function install(rt) {
       }
       if (!Object.hasOwn(OUTCOMES, choice)) throw Object.assign(new Error('Choose allow or reject'), { code: 'bot/invalid' })
       if (entry.answering) throw Object.assign(new Error('This approval is no longer open'), { code: 'bot/stale' })
+      if (choice === 'allow' && entry.localHumanOnly === true) {
+        rememberApprovedLocalCall(entry.sessionId, entry.callId, entry.tool)
+      }
       entry.answer(OUTCOMES[choice])
       return
     }
@@ -1212,7 +1498,9 @@ export function install(rt) {
     pending.clear()
     approvalListeners.clear()
     executions.clear()
+    recentApprovedLocalCalls.clear()
     actionScope.disable()
+    approvedRedLineScope.disable()
   }, 'ds-bot: approval review')
   const onApproval = listener => { approvalListeners.add(listener); return () => approvalListeners.delete(listener) }
   const isPrivacyApproval = (id) => {

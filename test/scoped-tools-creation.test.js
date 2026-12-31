@@ -546,13 +546,24 @@ test('a group Session made for a member has the scoped tools before its first st
   await host.call('state', {})
   const stop = new AbortController()
   t.after(() => stop.abort())
-  // The user's post starts a round; Writer has no group Session yet, so the round
-  // makes one — which used to keep whatever tools a global registration left.
+  // Plain message in admin mode goes to Chief (admin), whose coordinator scope blocks shell tools.
   host.emit('r1', 'user/message', { content: [{ type: 'text', text: 'launch moved' }], source: { kind: 'user' } })
   void host.tool('group_relay', {}, 'r1', { callId: 'r1', signal: stop.signal }).catch(() => {})
   await until(() => hasShowView(host, 's1'), 5000)
-  assert.ok(scopedNames(host, 's1').includes(VAULT_SHELL_TOOL))
+  assert.equal(scopedNames(host, 's1').includes(VAULT_SHELL_TOOL), false, 'Chief coordinator group scope blocks vault shell')
   assert.ok(denied(host, 's1'), 'the blocking question tool is denied in the group scope')
+
+  // Mentioning ordinary member Writer creates its group Session with VAULT_SHELL_TOOL before its first step.
+  const hostWriter = start()
+  t.after(hostWriter.stop)
+  await hostWriter.call('state', {})
+  const stopWriter = new AbortController()
+  t.after(() => stopWriter.abort())
+  hostWriter.emit('r1', 'user/message', { content: [{ type: 'text', text: '@Writer launch moved' }], source: { kind: 'user' } })
+  void hostWriter.tool('group_relay', {}, 'r1', { callId: 'r1', signal: stopWriter.signal }).catch(() => {})
+  await until(() => hasShowView(hostWriter, 's1'), 5000)
+  assert.ok(scopedNames(hostWriter, 's1').includes(VAULT_SHELL_TOOL))
+  assert.ok(denied(hostWriter, 's1'), 'the blocking question tool is denied in the ordinary member group scope')
 })
 
 test('a fresh part Session has the scoped tools before its first step', async (t) => {
@@ -687,11 +698,16 @@ test("a Bot's own Session the creation path missed gets the whole scope at the a
   const assembled = await assemble(host, agent, { tools: [{ name: 'read' }], sections: [] })
   const expected = [...TEAM_TOOLS, 'private_worker'].filter(name => !['read_browser', 'open_browser', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL].includes(name)).sort()
   assert.deepEqual(scopedNames(host, 'a').sort(), expected)
-  assert.deepEqual(assembled.tools.map(tool => tool.name).sort(), expected.filter(name => name !== 'skill'))
+  assert.deepEqual(assembled.tools.map(tool => tool.name).sort(), expected)
   // The hidden DSH tools are masked and filtered as on the creation path: none
   // of their names joined the list the assemble added.
   assert.ok(denied(host, 'a'), 'the blocking question tool is denied')
   assert.ok(!HIDDEN.some(name => assembled.tools.some(tool => tool.name === name)))
+  // Ordinary Bot without skills still filters 'skill' out at assemble.
+  const assembledB = await assemble(host, host.agentOf('b'), { tools: [{ name: 'read' }], sections: [] })
+  assert.ok(scopedNames(host, 'b').includes('skill'))
+  assert.equal(assembledB.tools.some(tool => tool.name === 'skill'), false)
+  assert.ok(!HIDDEN.some(name => assembledB.tools.some(tool => tool.name === name)))
 })
 
 test('the assemble registers nothing twice in an already scoped Session', async (t) => {
@@ -901,9 +917,9 @@ test('the real DSH loop strips recursive $ref/$defs from cua, Notion MCP, and bu
     })
   }
   await mountAgentLoopTestHarness(root)
-  await host.agentCreated('a')
-  rt.hasBotCapabilityTool = (id, name) => id === 'a' && ['cua', 'mcp__notion__notion-query-data-sources', 'read_plain_probe'].includes(name)
-  const agent = await createTestAgent(root, SessionId('a'), { provider: 'schema-test', model: 'gemini-4' })
+  await host.agentCreated('b')
+  rt.hasBotCapabilityTool = (id, name) => id === 'b' && ['cua', 'mcp__notion__notion-query-data-sources', 'read_plain_probe'].includes(name)
+  const agent = await createTestAgent(root, SessionId('b'), { provider: 'schema-test', model: 'gemini-4' })
   const idle = new Promise(resolve => {
     const off = root.on('agent/status', ({ agent: subject, status }) => { if (subject === agent && status === 'idle') { off(); resolve() } })
   })
@@ -1003,12 +1019,11 @@ test('role and context tool pruning adapts across groupless/group, Main/Worker, 
   assert.equal(scopedNames(host, 'b').includes('drop_pack'), false)
   await rt.changeCapabilityAttachment('detach', { name: 'guide' }, 'b')
 
-  // 7) Promoting Worker to Main Bot via set-main unlocks team-admin tools cleanly.
-  assert.equal((await host.call('set-main', { id: 'b', main: true })).ok, true)
+  // 7) Promoting Worker via set-main is refused; team-admin tools stay hidden.
+  assert.equal((await host.call('set-main', { id: 'b', main: true })).ok, false)
   for (const name of ['create_bot', 'stop_bot', 'create_group']) {
-    assert.equal(scopedNames(host, 'b').includes(name), true, `Promoted Worker must unlock ${name}`)
+    assert.equal(scopedNames(host, 'b').includes(name), false, `Worker must stay non-Main and hide ${name}`)
   }
-  assert.equal(scopedNames(host, 'b').includes('delete_group'), false, 'Promoted Main Bot still hides delete_group when 0 groups exist')
 })
 
 test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team + global) while keeping defense-in-depth guards, and mid-turn state changes preserve KV cache until turn end', async (t) => {

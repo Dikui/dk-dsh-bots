@@ -80,7 +80,7 @@ test('without a filter list_bots lists the whole team and every group the caller
   t.after(stop)
   assert.equal(await list({}, 'c'), [
     'Bots:',
-    '- Chief (Boss, Main Bot)\n  now: idle',
+    '- Chief (Boss, Main Bot)\n  capabilities: permission review\n  now: idle',
     '- Writer (Write)\n  now: idle',
     '- Editor (Edit, you)',
     '- Diary (Notes) — Keep the diary of the user.\n  now: idle',
@@ -103,7 +103,7 @@ test('bot lists only that Bot and the groups it is in that the caller can see', 
   const chief = await list({ bot: '@writer' }, 'a')
   assert.match(chief, /- "Ops" — /)
   assert.match(chief, /- "Desk" — /)
-  assert.equal(await list({ bot: 'Chief' }, 'c'), 'Bots:\n- Chief (Boss, Main Bot)\n  now: idle\n\nGroup chats: Chief is in none you can see.')
+  assert.equal(await list({ bot: 'Chief' }, 'c'), 'Bots:\n- Chief (Boss, Main Bot)\n  capabilities: permission review\n  now: idle\n\nGroup chats: Chief is in none you can see.')
 })
 
 test('group lists only its members and that group', async (t) => {
