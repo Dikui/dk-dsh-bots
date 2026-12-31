@@ -790,7 +790,7 @@ const SHELL_MAIL_VERBS = new Set(['sendmail', 'mail', 'mailx', 'mutt', 'msmtp'])
 const SHELL_NETWORK_SEND_VERBS = new Set(['curl', 'wget', 'http', 'https', 'iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod'])
 const WEBHOOK_OR_IM_URL_RE = /(?:hooks\.slack\.com|discord(?:app)?\.com\/api\/webhooks|open\.feishu\.cn\/open-apis\/bot\/v2\/hook|oapi\.dingtalk\.com\/robot\/send|qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send|api\.telegram\.org\/bot|api\.sendgrid\.com|api\.mailgun\.net|api\.resend\.com|api\.postmarkapp\.com|\/webhooks?(?:[/?#]|$)|\/hooks?(?:[/?#]|$)|^smtps?:\/\/|^mailto:)/i
 const PROTECTED_BRANCH_RE = /^(?:refs\/(?:heads|remotes\/[^/]+)\/|origin\/|upstream\/)?(?:main|master|release(?:\/.*)?)$/
-const INLINE_CODE_WRITE_RE = /\b(?:writeFile|appendFile|rmSync|rmdir|unlink|chmod|chown|open\s*\(|write_text|write_bytes|os\.remove|os\.unlink|os\.chmod|os\.chown|shutil\.rmtree|fs\.remove|File\.write|File\.delete)\b/
+const INLINE_CODE_WRITE_RE = /\b(?:writeFile(?:Sync)?|appendFile(?:Sync)?|rm(?:Sync)?|rmdir(?:Sync)?|unlink(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|copyFile(?:Sync)?|rename(?:Sync)?|open\s*\(|write_text|write_bytes|os\.remove|os\.unlink|os\.chmod|os\.chown|shutil\.rmtree|fs\.remove|File\.write|File\.delete)\b/
 const INLINE_CODE_PROTECTED_RE = /(?:(?:\.ssh|\.aws|\.gnupg|\.config[\\/]gcloud|\.kube|\.docker|\.config[\\/]gh|\.azure|\.config[\\/]helm|\.config[\\/]op|\.password-store|\.npmrc|\.netrc|\.git-credentials|\.pypirc|\.cargo[\\/]credentials(?:\.toml)?|\.gem[\\/]credentials|\.composer[\\/]auth\.json|\.dsh|dk-dsh-bots|state\.json|secrets\.(?:json|enc|key)|coordination\.sqlite)|id_rsa|id_dsa|id_ecdsa|id_ed25519|\.(?:pem|key|p12|pfx)|(?:^|[/\\"'\s])\.env(?:\.(?!example\b|sample\b|template\b)[a-z0-9_-]+)?(?=$|["'\s;,)]))/i
 
 const INTERNAL_EXEMPT_TOOLS = new Set([
@@ -917,6 +917,56 @@ function currentGitBranch(cwd) {
   return undefined
 }
 
+function inlineCodeHitsProtectedPath(code, trailingArgs, { candidateCwds, rt }) {
+  const { exemptWorkspaces } = hostDataRootsOf(rt)
+  const litRe = /'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\])*)`/g
+  const hasProtectedLit = (value) => {
+    if (typeof value !== 'string' || value.trim() === '') return false
+    if (!/[\\/.]/.test(value) && !isSensitiveCredentialBasename(value)) return false
+    return candidateCwds.some(cwd => isProtectedPath(value, { cwd, rt })) || isProtectedPath(value, { rt })
+  }
+  const isExemptLiteral = (value) => {
+    if (typeof value !== 'string' || value.trim() === '' || value.includes('..') || /[$`]/.test(value)) return false
+    const expanded = expandPathVars(value, rt)
+    const candidates = []
+    if (isAbsolute(expanded)) {
+      candidates.push(resolve(expanded))
+      const real = realBeyondSync(resolve(expanded))
+      if (real) candidates.push(real)
+    } else {
+      for (const cwd of candidateCwds) {
+        const joined = resolve(cwd, expanded)
+        candidates.push(joined)
+        const real = realBeyondSync(joined)
+        if (real) candidates.push(real)
+      }
+    }
+    if (candidates.length === 0) return false
+    if (candidateCwds.some(cwd => isProtectedPath(value, { cwd, rt })) || isProtectedPath(value, { rt })) return false
+    return candidates.some(candidate => exemptWorkspaces.some(ws => within(candidate, ws)))
+  }
+
+  for (const arg of trailingArgs ?? []) {
+    if (hasProtectedLit(arg)) return true
+  }
+  for (const match of code.matchAll(litRe)) {
+    const isBacktick = match[3] !== undefined
+    const raw = match[1] ?? match[2] ?? match[3] ?? ''
+    if (isBacktick && raw.includes('${')) continue
+    if (hasProtectedLit(raw)) return true
+  }
+
+  const sanitized = /\.\./.test(code)
+    ? code
+    : code.replace(litRe, (full, single, dbl, tick) => {
+      if (tick !== undefined && tick.includes('${')) return full
+      const raw = single ?? dbl ?? tick ?? ''
+      if (isExemptLiteral(raw)) return full[0] + '__EXEMPT_WS__' + full[0]
+      return full
+    })
+  return INLINE_CODE_PROTECTED_RE.test(sanitized)
+}
+
 function shellWritesProtectedPath(cmd, segment, { candidateCwds, rt }) {
   for (const out of segment.outputRedirections ?? []) {
     const target = String(out?.target ?? '').trim()
@@ -957,8 +1007,8 @@ function shellWritesProtectedPath(cmd, segment, { candidateCwds, rt }) {
   if (['node', 'python', 'python3', 'ruby', 'perl'].includes(name)) {
     const evalIdx = rest.findIndex(tok => /^-(?:e|c)$|^--eval$/.test(tok))
     const code = evalIdx >= 0 ? rest[evalIdx + 1] : undefined
-    if (typeof code === 'string' && INLINE_CODE_WRITE_RE.test(code) && INLINE_CODE_PROTECTED_RE.test(code)) {
-      return true
+    if (typeof code === 'string' && INLINE_CODE_WRITE_RE.test(code)) {
+      return inlineCodeHitsProtectedPath(code, rest.slice(evalIdx + 2), { candidateCwds, rt })
     }
   }
   return false

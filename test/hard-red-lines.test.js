@@ -657,3 +657,32 @@ test('gpt63 regressions: recursive root/home delete without -f, file write tools
     assert.equal(hit?.reasonCode, 'evidence-incomplete', JSON.stringify(opts))
   }
 })
+
+test('inline script protected-path check exempts default team workspace while blocking real host data and escapes', (t) => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsb-redlines-dsh-')))
+  const dshHome = join(root, '.dsh')
+  const botHome = join(dshHome, 'dk-dsh-bots')
+  const ws = join(botHome, 'workspace')
+  mkdirSync(join(ws, 'staging', 'ingest'), { recursive: true })
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }))
+  const rt = { home: botHome, dshHome, state: { teamWorkDir: ws } }
+
+  // Exempt default team workspace writes pass silently.
+  for (const command of [
+    `node -e "fs.writeFileSync('${join(ws, 'staging', 'ingest', 'a.md')}', 'hi')"`,
+    `python3 -c "open('${join(ws, 'notes.md')}', 'w').write('ok')"`,
+  ]) {
+    assert.equal(evaluateHardRedLine(rt, { toolName: 'bash', args: { command }, cwd: ws }), null, command)
+  }
+
+  // Real host data, traversal escapes, .env, and concatenated parent escapes stay blocked.
+  for (const command of [
+    `node -e "fs.writeFileSync('${join(botHome, 'state.json')}', '{}')"`,
+    `node -e "fs.writeFileSync('${ws}/../state.json', '{}')"`,
+    `node -e "fs.writeFileSync('${join(ws, '.env')}', 'A=1')"`,
+    `node -e "const p='${ws}'; fs.writeFileSync(p+'/../other.yml', 'x')"`,
+  ]) {
+    const hit = evaluateHardRedLine(rt, { toolName: 'bash', args: { command }, cwd: ws })
+    assert.equal(hit?.reasonCode, 'red-line-destructive-write', command)
+  }
+})

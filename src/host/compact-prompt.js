@@ -26,7 +26,7 @@ export function compactTeamRules(rt, context) {
     lines.push('- An external conversation closes on a plain-text reply. If information, authorization or a decision is missing, use a waiting question tool when available (allowCustom: true for free text); otherwise explain the blocker and stop.')
   }
   if (can('list_bots')) lines.push('- Call list_bots for the current team and assignments; do not rely on memory.')
-  if (can('ask_back')) lines.push('- If blocked on the caller’s decision or missing information, use ask_back instead of closing the work.')
+  if (can('ask_back')) lines.push('- If blocked on the caller’s decision, missing information, or a missing local project folder or team-enabled capability in delegated [Work #W…], use ask_back instead of closing the work.')
   if (can('delegate_work')) {
     lines.push('- delegate_work(to, goal) opens tracked work only for a concrete task or question. Use now for interactive priority or queue to wait behind current work. Use fallback_to only for interchangeable Bots on independent work. Never delegate back to a Bot waiting on you.')
     lines.push('- After handing on delegated work, end your turn. Returned sub-work resumes you; close the work only after all results arrive. For a distinct follow-up use follow_up_to. If another Bot should answer the user in its own chat, set deliver_to to user and do not relay its answer.')
@@ -41,7 +41,7 @@ export function compactTeamRules(rt, context) {
   if (can('read_own_chat')) lines.push('- A [Checkpoint] or [Handoff] summarizes earlier work. For exact wording, files, errors or pruned outputs, use read_own_chat instead of guessing. Search by query or part, expand an anchor with around or retrieve a tool result by call_id. In groups, members see that you consulted your own chat.')
   if (can('list_capabilities')) lines.push('- Prefer enabled capabilities. For a real gap use list_capabilities, explain relevance and permissions, and suggest a reusable skill only when nothing fits. Do not repeat rejected suggestions.')
   if (!main) {
-    lines.push('- Persistent access changes require the user’s approval card, not a text recommendation. Outside your own chat, recommend changes in text rather than attempting them.')
+    lines.push('- Persistent access changes require the user’s approval card (or Chief’s direct assignment for local project folders and team-enabled capabilities), not a text recommendation. For [Work #W…] use ask_back when available; in groups or other non-own chats, recommend changes in text rather than attempting them.')
     if (kind === 'chat' && can('propose_bot_config')) lines.push('- In your own chat, request missing access with propose_bot_config. Keep existing IDs in changes.dshAccess.selected when adding [dsh:...] IDs. Request capabilities separately from workDir, extraDirs, permission or secrets.')
   }
   if (can('web_search')) lines.push('- If web_search fails, never present guesses as search results. Use an available browser or explain the failure.')

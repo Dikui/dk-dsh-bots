@@ -61,3 +61,11 @@ test('Chief keeps coordinator authority and receives no ordinary access-request 
   assert.match(chief.identity, /pure coordinator/)
   assert.doesNotMatch(chief.rules, /private_worker|propose_bot_config/)
 })
+
+test('ordinary Bot with ask_back is instructed to request missing folders or team capabilities via ask_back in delegated work', () => {
+  const standard = render({ compact: false })
+  const pilot = render({ tools: ['ask_back', 'propose_bot_config'] })
+  assert.ok(pilot.rules.length <= 6000 && pilot.rules.length < standard.rules.length / 2)
+  assert.match(pilot.rules, /missing local project folder or team-enabled capability.*ask_back/i)
+  assert.match(pilot.rules, /For \[Work #W…\] use ask_back when available/)
+})

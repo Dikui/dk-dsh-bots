@@ -66,7 +66,7 @@ import { foregroundAddress, ownChatSessions } from './threads.js'
 import { captureMentionRefs, mentionSpans } from '../shared/mentions.js'
 import { delegationAdmissionRefusal } from './sharing-policy.js'
 import { REVIEW_TIMEOUT_MS, reviewChiefDmScope } from './approval-review.js'
-import { isDelegationCandidateVisible, rankBotsForQuery, renderBotCardDetails, scopedDeliveredCalls } from './bot-capability-card.js'
+import { isDelegationCandidateVisible, rankBotsForQuery, readLiveCapabilitySurface, renderBotCardDetails, scopedDeliveredCalls } from './bot-capability-card.js'
 import { stripToolCallTags } from '../shared/assistant-text.js'
 import { inlineToolSchemaRefs, plainToolSchema } from './tool-schema.js'
 import { resolveViewInput, showViewDescription, showViewParameters, viewCardText } from '../deep-view/core.js'
@@ -560,7 +560,7 @@ export function install(rt) {
     return ids
   }
 
-  const botLine = (bot, self, extCtx, threadBotIds) => {
+  const botLine = (bot, self, extCtx, threadBotIds, liveSurface) => {
     const model = bot.appliedModel ?? bot.model
     const section = sectionNameOf(bot.sectionId)
     const tags = [bot.role, section ? `section "${section}"` : '', model ? `model ${model}` : '', bot.workDir ? `works in ${bot.workDir}` : '', bot.extraDirs?.length ? `also works in ${bot.extraDirs.join(', ')}` : '', rt.isMain(bot.id) ? 'Main Bot' : '', bot.id === self ? 'you' : ''].filter(Boolean).join(', ')
@@ -570,6 +570,7 @@ export function install(rt) {
       isExternal: extCtx?.isExternal === true,
       externalRootWorkId: extCtx?.rootWorkId,
       threadBotIds,
+      liveSurface,
     })
     const detailBlock = details ? `\n${details}` : ''
     const now = bot.id === self ? '' : `\n  now: ${rt.statusOf(bot.id, extCtx?.isExternal ? { isExternal: true, externalRootWorkId: extCtx.rootWorkId } : undefined)}`
@@ -591,6 +592,7 @@ export function install(rt) {
         roomId: scopeCtx.roomId,
         sessionId: scopeCtx.sessionId,
         threadBotIds,
+        liveSurface: scopeCtx.liveSurface,
       })
       if (matches.length === 0) {
         return { error: `No matching Bots found for "${query}". Available Bots: ${eligible.map(candidate => candidate.name).join(', ') || 'none'}.` }
@@ -653,11 +655,12 @@ export function install(rt) {
       // bare-Bot output expected by legacy callers/tests.
       const displayThreadBotIds = threadBotIds
       const callerRoomId = extCtx.isExternal ? undefined : (exec.agent?.id ? rt.groupOwners?.get?.(exec.agent.id)?.roomId : undefined)
-      const { bots, rooms, none, hint, error } = listScope(args, self, extCtx, threadBotIds, { roomId: callerRoomId, sessionId: exec.agent?.id })
+      const liveSurface = await readLiveCapabilitySurface(rt)
+      const { bots, rooms, none, hint, error } = listScope(args, self, extCtx, threadBotIds, { roomId: callerRoomId, sessionId: exec.agent?.id, liveSurface })
       if (error !== undefined) return error
       const lines = [
         'Bots:',
-        ...bots.map(bot => botLine(bot, self, extCtx, displayThreadBotIds)),
+        ...bots.map(bot => botLine(bot, self, extCtx, displayThreadBotIds, liveSurface)),
         '',
         rooms.length === 0 ? none : 'Group chats:',
         ...rooms.map(room => roomLine(room, self, extCtx)),

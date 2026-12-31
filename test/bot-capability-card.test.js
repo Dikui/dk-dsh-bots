@@ -663,3 +663,83 @@ test('external MCP gateway list_bots only exposes externalAccess non-Main Bots w
     assert.equal(serialized.includes(secret), false, `external MCP leaked ${secret}`)
   }
 })
+
+test('list_bots filters unloaded tools and user-only skills without mutating persisted grants', async (t) => {
+  const initial = {
+    version: 1,
+    mainBotIds: ['chief'],
+    bots: {
+      chief: { id: 'chief', name: 'Chief', role: 'Boss', sessionId: 'chief', createdAt: 1 },
+      assets: {
+        id: 'assets',
+        name: 'VaultKeeper',
+        role: 'Curator',
+        sessionId: 'assets',
+        createdAt: 2,
+        dshAccess: {
+          mode: 'restrict',
+          skills: true,
+          selected: [
+            'dsh:tool:open_assets',
+            'dsh:tool:asset_plan',
+            'dsh:tool:unloaded_tool',
+            'dsh:skill:manual-guide',
+            'dsh:skill:active-skill',
+          ],
+        },
+      },
+    },
+    rooms: {},
+    agents: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+    views: {},
+    prefs: {},
+    revision: 0,
+  }
+  const { rt, list, stop } = await startRuntime(initial)
+  t.after(stop)
+  const layerGroup = {
+    getAll: () => [{ name: 'asset_plan', description: 'Plan asset changes' }],
+  }
+  const origGet = rt.ctx.get
+  const liveToolsSvc = {
+    getAll: () => [{ name: 'open_assets', description: 'Open assets' }],
+    layers: {
+      global: { tools: new Map([['open_assets', { name: 'open_assets' }]]), includes: new Map([['assets', layerGroup]]) },
+      chainLayers: () => [],
+      peek: () => undefined,
+    },
+  }
+  const liveSkillsSvc = {
+    list: async () => [
+      { name: 'manual-guide', invocation: { modelInvocable: false, userInvocable: true } },
+      { name: 'active-skill', invocation: { modelInvocable: true, userInvocable: true } },
+    ],
+  }
+  rt.ctx.get = name => (name === 'tools' ? liveToolsSvc : name === 'skills' ? liveSkillsSvc : origGet(name))
+  rt.ctx.reflect = { get: rt.ctx.get }
+
+  const listed = await list({}, 'chief')
+  assert.match(listed, /tools: open_assets, asset_plan/)
+  assert.match(listed, /skills: active-skill/)
+  assert.doesNotMatch(listed, /unloaded_tool/)
+  assert.doesNotMatch(listed, /manual-guide/)
+
+  const byMissingTool = await list({ query: 'unloaded_tool' }, 'chief')
+  assert.match(byMissingTool, /^No matching Bots found/)
+  const byManualSkill = await list({ query: 'manual-guide' }, 'chief')
+  assert.match(byManualSkill, /^No matching Bots found/)
+  const byLiveSkill = await list({ query: 'active-skill' }, 'chief')
+  assert.match(byLiveSkill, /VaultKeeper/)
+
+  // Persisted grants remain untouched.
+  assert.deepEqual(rt.state.bots.assets.dshAccess.selected, [
+    'dsh:tool:open_assets',
+    'dsh:tool:asset_plan',
+    'dsh:tool:unloaded_tool',
+    'dsh:skill:manual-guide',
+    'dsh:skill:active-skill',
+  ])
+})

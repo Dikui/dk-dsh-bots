@@ -5,6 +5,9 @@ import {
   effectiveDshAccess,
   matchesDshDeny,
   matchesToolPattern,
+  readBotToolDefs,
+  readDshGlobalSkills,
+  readHostToolDefs,
   teamDisabledMcpServersOf,
   teamDisabledSkillsOf,
   teamDisabledToolsOf,
@@ -12,6 +15,8 @@ import {
 import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
 import { isDisallowedDshToolGrantName } from './grant-id.js'
 import { parseGrantId } from './grant-records.js'
+import { serviceOf } from './services.js'
+import { readScopedIncludedToolDefs } from './dsh-tools-compat.js'
 import { isExternalWork, isolatedCallContext } from './sharing-policy.js'
 
 const HEADER_INSTRUCTION_SLICE = 120
@@ -109,16 +114,64 @@ export function isDelegationCandidateVisible(rt, callerId, targetBot, extCtx) {
   return true
 }
 
+export async function readLiveCapabilitySurface(rt) {
+  const toolsSvc = serviceOf(rt?.ctx, 'tools')
+  const presets = serviceOf(rt?.ctx, 'agentPresets')
+  const teamNames = new Set((Array.isArray(rt?.teamTools) ? rt.teamTools : []).map(d => d?.name).filter(Boolean))
+  const hostDefs = readHostToolDefs(rt)
+  const hasNonTeamHostDefs = hostDefs.some(d => typeof d?.name === 'string' && d.name !== '' && !teamNames.has(d.name))
+  const hasLiveToolCatalog = presets !== undefined
+    || typeof toolsSvc?.get === 'function'
+    || typeof toolsSvc?.definitions === 'function'
+    || typeof toolsSvc?.names === 'function'
+    || toolsSvc?.layers !== undefined
+    || hasNonTeamHostDefs
+
+  let liveTools
+  if (hasLiveToolCatalog) {
+    const defs = await readBotToolDefs(rt)
+    const layerDefs = presets === undefined && toolsSvc?.layers !== undefined
+      ? readScopedIncludedToolDefs(toolsSvc, undefined, hostDefs)
+      : hostDefs
+    liveTools = new Set(
+      [...defs, ...(presets === undefined ? layerDefs : [])]
+        .map(d => d?.name)
+        .filter(n => typeof n === 'string' && n !== ''),
+    )
+  }
+
+  let liveModelSkills
+  if (typeof serviceOf(rt?.ctx, 'skills')?.list === 'function') {
+    const listed = await readDshGlobalSkills(rt)
+    liveModelSkills = new Set(
+      listed
+        .filter(entry => entry?.invocation?.modelInvocable !== false && typeof entry?.name === 'string' && entry.name.trim() !== '')
+        .map(entry => entry.name.trim()),
+    )
+  }
+
+  return { liveTools, liveModelSkills }
+}
+
 /**
  * Build an internal live capability card from current runtime grants, shared
  * capabilities/packs, explicit permission preset, folders, multi-line
  * instructions fallback, and thread affinity.
  */
-export function buildBotCapabilityCard(rt, bot, { selfId, isExternal, externalRootWorkId, threadBotIds } = {}) {
+export function buildBotCapabilityCard(rt, bot, { selfId, isExternal, externalRootWorkId, threadBotIds, liveSurface } = {}) {
   const access = effectiveDshAccess(rt, bot)
   const disabledTools = teamDisabledToolsOf(rt)
   const disabledSkills = teamDisabledSkillsOf(rt)
   const disabledMcpServers = teamDisabledMcpServersOf(rt)
+  const hasLiveTool = (name) => {
+    if (!(liveSurface?.liveTools instanceof Set)) return true
+    if (liveSurface.liveTools.has(name)) return true
+    if (typeof rt?.toolSources === 'function') {
+      const found = rt.toolSources(name)
+      if (Array.isArray(found) ? found.length > 0 : Boolean(found)) return true
+    }
+    return false
+  }
 
   const tools = new Set()
   const skills = new Set()
@@ -131,15 +184,24 @@ export function buildBotCapabilityCard(rt, bot, { selfId, isExternal, externalRo
       if (isDisallowedDshToolGrantName(parsed.name) || parsed.name.startsWith('schedule_')) continue
       if (disabledTools.has(parsed.name)) continue
       if (dshDenied(rt, access, parsed.raw, parsed.name)) continue
+      if (!hasLiveTool(parsed.name)) continue
       tools.add(parsed.name)
     } else if (parsed.kind === 'skill') {
       if (access.skills === false) continue
       if (disabledSkills.has(parsed.name)) continue
       if (dshDenied(rt, access, parsed.raw, 'skill')) continue
+      if (liveSurface?.liveModelSkills instanceof Set && !liveSurface.liveModelSkills.has(parsed.name)) continue
       skills.add(parsed.name)
     } else if (parsed.kind === 'mcp') {
       if (disabledMcpServers.has(parsed.name)) continue
       if (dshDenied(rt, access, parsed.raw, parsed.tool ?? `mcp__${parsed.name}__`)) continue
+      if (liveSurface?.liveTools instanceof Set) {
+        if (parsed.tool !== undefined) {
+          if (!hasLiveTool(parsed.tool)) continue
+        } else if (![...liveSurface.liveTools].some(n => n.startsWith(`mcp__${parsed.name}__`))) {
+          continue
+        }
+      }
       let entry = mcpServers.get(parsed.name)
       if (!entry) {
         entry = { server: parsed.name, tools: new Set() }
