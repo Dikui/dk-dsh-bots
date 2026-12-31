@@ -1470,6 +1470,7 @@ export function evaluatePromptSection(rt, sessionId, sectionName, opts = {}) {
     if (
       sectionName === 'bot-skills'
       && !hasSelectedSkills
+      && !(isChiefBot(rt, resolved.botId) && typeof serviceOf(rt?.ctx, 'skills')?.list === 'function')
       && !hasBotOwnSkills(rt, sessionId, { resolved })
     ) {
       return false

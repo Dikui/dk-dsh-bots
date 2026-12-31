@@ -433,7 +433,7 @@ const oneLine = (text, max) => String(text ?? '').replace(/\s+/g, ' ').trim().sl
 export function install(rt) {
   const { ctx, state } = rt
   installBuiltinPacks(rt)
-  installBotSkills(rt)
+  const withBotSkillGestures = installBotSkills(rt)
 
   const hasCoordDb = () => rt.coordDb != null && !rt.coordDb.isClosed?.()
   const writableCoordDb = () => hasCoordDb() && rt.coordDb.readonly !== true && rt.readOnly?.() === undefined
@@ -5487,10 +5487,18 @@ export function install(rt) {
     }
   })
 
-  ctx.on('agent/pre-step', async function flushToolMasks(_payload, next) {
+  ctx.on('agent/pre-step', async function flushToolMasks(payload, next) {
     flushPendingToolMasks()
-    return next()
-  })
+    const { agent } = payload
+    const id = agent?.session?.id ?? agent?.id
+    if (!rt.isBotSession(id) && !isRoomRelaySession(id)) return next()
+    // The preset publishes its own durable catalog even when its tool is
+    // shadowed. Keep the Bot's filtered section, before step messages commit.
+    const decision = await withBotSkillGestures(payload, next)
+    if (decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision
+    const messages = decision.messages.filter(message => message?.source?.kind !== 'skill-catalog')
+    return messages.length === decision.messages.length ? decision : { ...decision, messages }
+  }, { prepend: true })
 
   const addToolName = (set, item) => {
     const name = typeof item === 'string' ? item : item?.name
@@ -5704,10 +5712,39 @@ export function install(rt) {
 
   const plainSchemas = new WeakMap()
   const resolvedSchemas = new WeakMap()
+  // DSH appends prompt deltas. Do not resend superseded skill names or an
+  // old native catalog. Keep the session log and other section indices intact.
+  function projectSkillHistory(id, messages) {
+    if (!Array.isArray(messages)) return messages
+    let projected
+    let seen = false
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i]
+      if (message.source?.kind === 'skill-catalog') {
+        projected ??= messages.slice()
+        projected.splice(i, 1)
+        continue
+      }
+      if (message.source?.kind !== 'system-prompt') continue
+      const section = message.source.sections?.find(s => s.name === 'bot-skills')
+      if (!section) continue
+      const keep = !seen && evaluatePromptSection(rt, id, 'bot-skills')
+      seen = true
+      if (keep || !message.content[section.contentIndex]?.text) continue
+      const content = message.content.slice()
+      content[section.contentIndex] = { type: 'text', text: '' }
+      projected ??= messages.slice()
+      projected[i] = { ...message, content }
+    }
+    return projected ?? messages
+  }
   ctx.on('llm/stream', function plainConnectorSchemas(options, next) {
     if (!rt.isBotSession(options.sessionId) && !isRoomRelaySession(options.sessionId)) return next()
     flushPendingToolMasks()
-    if (rt.isCacheAffinityRewritten?.(options) || !Array.isArray(options.tools)) return next()
+    if (rt.isCacheAffinityRewritten?.(options)) return next()
+    const messages = projectSkillHistory(options.sessionId, options.messages)
+    if (messages !== options.messages) return ctx.llm.stream(carryPrefixReusableCompaction(options, { ...options, messages }))
+    if (!Array.isArray(options.tools)) return next()
     // A connector can be switched off after the Agent captured its tools.
     const held = scoped.get(options.sessionId)
     const isRelay = isRoomRelaySession(options.sessionId)

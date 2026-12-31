@@ -1,4 +1,5 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { BUNDLED_SKILL_RANK, isSkillName, renderSkillContent } from '@deepseek-ai/dsh-skill'
 import {
   effectiveDshAccess as effectiveHostAccess,
@@ -11,6 +12,23 @@ import { botCapabilitySkillDecision } from './extension-grants.js'
 import { serviceOf } from './services.js'
 
 const RUNTIME_SKILL_RANK = 250
+const GESTURE_MASK = 'ds-bot-denied-gestures'
+
+// The preset scans whitespace-delimited /name tokens in direct user text
+// only. Never rewrite the claimed batch: other listeners need the originals.
+function gestureNames(messages = []) {
+  const names = new Set()
+  for (const message of messages) {
+    if (message?.source?.kind !== 'user' || !Array.isArray(message.content)) continue
+    for (const block of message.content) {
+      if (block?.type !== 'text' || typeof block.text !== 'string' || !block.text.includes('/')) continue
+      for (const [, name] of block.text.matchAll(/(?:^|\s)\/(\S+)/g)) {
+        if (isSkillName(name)) names.add(name)
+      }
+    }
+  }
+  return names
+}
 
 function normalizeResourceBase(base) {
   if (!base || typeof base !== 'object') return undefined
@@ -108,21 +126,19 @@ export function installBotSkills(rt) {
   // Host skills (DSH global/bundled skills) are gated by team disable lists
   // and, when `dshAccess.selected` exists, only by the explicit selection.
   // Bot-owned capability skills never go through this gate.
-  const isHostSkillAllowed = (id, name) => {
-    if (typeof name !== 'string' || name === '') return false
-    if (teamDisabledSkillsOf(rt).has(name)) return false
+  const hostSkillFilter = id => {
+    const disabled = teamDisabledSkillsOf(rt)
     const access = dshAccessOf(id)
-    if (access.skills === false) return false
-    if (isChiefBot(rt, rt.selfOf?.(id))) return true
-    if (Array.isArray(access.selected)) return selectedSkillNamesOf(access).has(name)
-    return true
+    const selected = !isChiefBot(rt, rt.selfOf?.(id)) && Array.isArray(access.selected) ? selectedSkillNamesOf(access) : undefined
+    return name => typeof name === 'string' && name !== '' && !disabled.has(name)
+      && access.skills !== false && (selected === undefined || selected.has(name))
   }
   // Skills from Bot-layer providers (shared Bot plugins, goal helpers) are not
   // DSH host skills: selection and team-disabled host skills never hide them.
   const isBotLayerProvider = provider => typeof provider === 'string'
     && providers.some(entry => entry.providerName === provider)
   const isBotLayerSkill = name => providers.some(entry => entry.entries?.has(name))
-  const isAllowedScopedSkill = (id, item) => {
+  const isAllowedScopedSkill = (id, item, hostAllowed = hostSkillFilter(id)) => {
     if (!item || typeof item.name !== 'string') return false
     // Bot-owned capability skills are discovery only: a listing never authorizes
     // a skill whose member grant is missing, changed or revoked.
@@ -138,7 +154,7 @@ export function installBotSkills(rt) {
       if (isOwnCapabilitySkill(id, item.name)) return botCapabilitySkillDecision(rt, id, item.name) === true
       if (isBotLayerSkill(item.name)) return true
     }
-    return isHostSkillAllowed(id, item.name)
+    return hostAllowed(item.name)
   }
   // Whether the skill surface is switched on at all for this Bot. Host rules
   // (evaluateTool) only decide host skills; a Bot-owned capability skill with
@@ -296,11 +312,19 @@ export function installBotSkills(rt) {
     try {
       const list = await skillsSvc.list({ scope: agent })
       if (!Array.isArray(list)) return
-      const mapped = list
-        .filter(item => item?.invocation?.modelInvocable !== false && isAllowedScopedSkill(id, item))
-        .map(item => ({ name: item.name, description: item.description, source: item.source ?? 'runtime' }))
-      if (scopes.has(id) && isSkillsEnabled(id)) scopedSkillCache.set(id, mapped)
+      const hostAllowed = hostSkillFilter(id)
+      const mapped = list.filter(item => item?.invocation?.modelInvocable !== false && isAllowedScopedSkill(id, item, hostAllowed))
+      if (scopes.get(id)?.agent === agent && isSkillsEnabled(id)) scopedSkillCache.set(id, mapped)
     } catch { /* keep fallback catalog on transient listing errors */ }
+  }
+
+  // A failed refresh may leave old summaries, never old permissions. Retain
+  // the provider identity until rechecking the current grants at publication.
+  const visibleScopedSkills = id => {
+    const hostAllowed = hostSkillFilter(id)
+    return scopedSkillCache.get(id)
+      .filter(item => isAllowedScopedSkill(id, item, hostAllowed))
+      .map(({ name, description, source }) => ({ name, description, source: source ?? 'runtime' }))
   }
 
   const syncBotSkillsScope = async (agent, opts = {}, thirdArg) => {
@@ -486,9 +510,9 @@ export function installBotSkills(rt) {
     }
     return entries
   }
-  const listOwn = id => [...catalog(id).values()].map(({ candidate }) => ({
-    name: candidate.name, description: candidate.description, source: candidate.source ?? 'runtime',
-  }))
+  const listOwn = id => [...catalog(id).values()]
+    .filter(({ candidate }) => candidate.invocation?.modelInvocable !== false)
+    .map(({ candidate }) => ({ name: candidate.name, description: candidate.description, source: candidate.source ?? 'runtime' }))
   const wait = () => Promise.all(providers.map(provider => provider.ready))
   rt.listBotSkills = async id => {
     if (!isSkillsEnabled(id)) return []
@@ -496,7 +520,7 @@ export function installBotSkills(rt) {
     const scope = scopes.get(id)
     if (inheritsGlobalSkills(id) && scope?.childSkills && !usesNativeSkillTool(id)) {
       await refreshScopedCatalog(id, scope.agent, scope.childSkills)
-      if (scopedSkillCache.has(id)) return scopedSkillCache.get(id)
+      if (scopedSkillCache.has(id)) return visibleScopedSkills(id)
     }
     return listOwn(id)
   }
@@ -519,7 +543,7 @@ export function installBotSkills(rt) {
       if (!isSkillsEnabled(id)) return ''
       if (inheritsGlobalSkills(id) && usesNativeSkillTool(id) && hasSkillsRegistry(rt.ctx)) return ''
       const skills = inheritsGlobalSkills(id) && scopedSkillCache.has(id)
-        ? scopedSkillCache.get(id)
+        ? visibleScopedSkills(id)
         : listOwn(id)
       return skills.length ? ['# Bot skills', 'Call skill with an exact name when applicable.', ...skills.map(({ name, description }) => `- ${name}: ${description}`)].join('\n') : ''
     },
@@ -543,26 +567,83 @@ export function installBotSkills(rt) {
         if (botCapabilitySkillDecision(rt, id, name) !== true) {
           throw new Error(`Skill "${name}" is not authorized for this Bot.`)
         }
-        if (!ownSkill) throw new Error('Skill is not available to this Bot.')
+        if (!ownSkill || ownSkill.invocation?.modelInvocable === false) throw new Error('Skill is not available to this Bot.')
         const base = ownSkill.resourceBase?.path
         return base ? `Skill directory: ${base}\n\n${ownSkill.content}` : ownSkill.content
       }
       if (!isSkillsEnabled(id)) throw new Error('Skill is not available to this Bot.')
       await wait()
       // Unauthorized host skills are rejected before any provider lookup.
-      if (!isHostSkillAllowed(id, name) && !isBotLayerSkill(name)) throw new Error('Skill is not available to this Bot.')
+      if (!hostSkillFilter(id)(name) && !isBotLayerSkill(name)) throw new Error('Skill is not available to this Bot.')
       const scope = scopes.get(id)
       const skillsSvc = inheritsGlobalSkills(id)
         ? (scope?.childSkills ?? serviceOf(rt.ctx, 'skills'))
         : undefined
       if (skillsSvc && typeof skillsSvc.get === 'function') {
-        const loaded = await skillsSvc.get(name, { scope: exec.agent, signal: exec.signal })
-        if (loaded) return renderSkillContent(loaded)
+        const lookup = { scope: exec.agent, signal: exec.signal }
+        const summary = (await skillsSvc.list(lookup)).find(item => item.name === name)
+        if (!summary || summary.invocation?.modelInvocable === false || !isAllowedScopedSkill(id, summary)) {
+          throw new Error('Skill is not available to this Bot.')
+        }
+        const loaded = await skillsSvc.get(name, lookup)
+        if (loaded && loaded.invocation?.modelInvocable !== false && isAllowedScopedSkill(id, loaded)) return renderSkillContent(loaded)
+        throw new Error('Skill is not available to this Bot.')
       }
-      const skill = await catalog(id).get(name)?.get()
-      if (!skill) throw new Error('Skill is not available to this Bot.')
+      const entry = catalog(id).get(name)
+      if (entry?.candidate.invocation?.modelInvocable === false) throw new Error('Skill is not available to this Bot.')
+      const skill = await entry?.get()
+      if (!skill || skill.invocation?.modelInvocable === false) throw new Error('Skill is not available to this Bot.')
       const base = skill.resourceBase?.path
       return base ? `Skill directory: ${base}\n\n${skill.content}` : skill.content
     },
   }))
+
+  // Native /name loads bypass tool guards. Shadow denied names in the exact
+  // Agent layer only while the preset processes this batch, including when
+  // no Bot skill tool or capability provider is mounted.
+  return async function withBotSkillGestures({ agent, messages, signal }, next) {
+    const names = gestureNames(messages)
+    if (!names.size) return next()
+    const skills = serviceOf(agent.ctx, 'skills')
+    const directory = serviceOf(agent.ctx, 'workingDirectory')
+    if (!skills || !directory) return next()
+    if (scopeOf(agent.ctx) !== agent) throw new Error('Cannot isolate Bot skill gestures.')
+    const id = agent.session.id
+    const host = directory.host(agent.session)
+    const lookup = host === undefined
+      ? { scope: agent, signal, cwd: await directory.ensure(agent, signal) }
+      : { scope: agent, signal, cwd: host.cwd, host: host.id, hostIsOnlyMachine: serviceOf(agent.ctx, 'execHostPolicy')?.canSwitchHosts(agent.session) === false }
+    if (isSkillsEnabled(id)) {
+      const { skills: summaries } = await skills.snapshot(lookup)
+      for (const item of summaries) {
+        if (!names.has(item.name) || !item.invocation.userInvocable || !isAllowedScopedSkill(id, item)) continue
+        if (item.provider !== 'ds-bot-capabilities' && rt.botCapabilitySkillMember?.(id, item.name) !== undefined) continue
+        if (isGlobalSkillsDisabled(id) && item.provider !== 'ds-bot-capabilities') continue
+        names.delete(item.name)
+      }
+    }
+    if (!names.size) return next()
+    const dispose = skills.registerProvider(() => ({
+      name: GESTURE_MASK,
+      async list() {
+        return [...names].map(name => ({
+          name, description: name, provider: GESTURE_MASK, source: 'runtime', locator: name,
+          rank: RUNTIME_SKILL_RANK, invocation: { userInvocable: false, modelInvocable: false },
+        }))
+      },
+      async get() { return undefined },
+    }))
+    try {
+      // Scope, not rank, shadows the host and preset. Fail closed if another
+      // provider in this Agent's own layer prevents the mask from winning.
+      const { skills: winners } = await skills.snapshot(lookup)
+      const masked = new Set(winners.filter(item => item.provider === GESTURE_MASK).map(item => item.name))
+      if ([...names].some(name => !masked.has(name))) {
+        throw new Error('Cannot isolate Bot skill gestures.')
+      }
+      return await next()
+    } finally {
+      dispose()
+    }
+  }
 }

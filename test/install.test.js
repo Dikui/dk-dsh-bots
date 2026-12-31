@@ -122,7 +122,7 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'on tools/execute',
     'on tools/execute',
     'on agent/created',
-    'on agent/pre-step',
+    'on agent/pre-step (prepend)',
     'on system-prompt/assemble',
     'on session/event',
     'on agent/disposed',
