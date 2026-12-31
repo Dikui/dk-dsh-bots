@@ -9263,8 +9263,9 @@ export function install(rt) {
     if (bot === undefined || !presetSessionsOf(bot).includes(agent.id)) return
     const presets = ctx.get?.('agentPresets')
     if (typeof presets?.presetForSession !== 'function') return
-    const wanted = rt.botPresetOf?.(bot)
-    if (!wanted || presets.presetForSession(agent.session) === wanted.id) return
+    const recorded = presets.presetForSession(agent.session)
+    const wanted = rt.botPresetOf?.(bot, recorded)
+    if (!wanted || recorded === wanted.id) return
     startSwitch(agent, { preset: true })
     return true
   }

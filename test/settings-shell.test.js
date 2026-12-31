@@ -125,10 +125,27 @@ test('the fork never takes over native settings child slots, including new DSH g
 })
 
 test('the fork leaves the DSH settings shell row owned by dsh-web-app', () => {
-  // Validate the complete patch, including nested operations: no override,
-  // replacement, removal, or extra registration is allowed in this fork.
-  const ours = parse(readFileSync(`${plugin}/cordis.patch.yml`, 'utf8'))
-  assert.deepEqual(ours, [{ insert: [{ id: 'dk-dsh-bots', name: 'dk-dsh-bots' }] }])
+  // No overrides, removals or host registrations beyond Bots and its disabled preset.
+  const ours = parse(readFileSync(`${plugin}/cordis.patch.yml`, 'utf8'), {
+    customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: value => ({ __jsExpr: value }) }],
+  })
+  const { plugins, description, order } = ours[0].insert[1].config
+  assert.deepEqual(ours, [{ insert: [
+    { id: 'dk-dsh-bots', name: 'dk-dsh-bots' },
+    { id: 'preset-bots', name: '@deepseek-ai/dsh-agent-preset', disabled: true,
+      config: { id: 'bots', name: 'bots', description, order, plugins } },
+  ] }])
+  assert.deepEqual(plugins.map(p => p.id), [
+    'agent-instructions', 'time-context', 'tool-bash', 'tool-pwsh', 'tool-fs', 'tool-fs-search',
+    'tool-jobs', 'tool-schedule', 'skill-filesystem', 'tool-skill', 'compaction', 'tool-web', 'present', 'tool-document',
+  ])
+  const compact = plugins.find(p => p.id === 'compaction')
+  assert.deepEqual(compact.isolate, { compaction: true, toolResultPruner: true })
+  assert.deepEqual(compact.config.map(p => p.name), ['@deepseek-ai/dsh-compaction-basic', '@deepseek-ai/dsh-compaction-tool-result-pruner'])
+  for (const row of plugins) {
+    const expected = row.id === 'present' ? 'tool-present' : row.id
+    assert.equal(row.name, row === compact ? 'cordis:group' : `@deepseek-ai/dsh-${expected}`)
+  }
 })
 
 // The dialog with DSH's ledger: renderSlot answers with a marker naming what it drew.

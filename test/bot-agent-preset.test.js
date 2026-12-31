@@ -6,9 +6,8 @@ import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 
-// Bots are Standard-only. Old picker inputs are ignored rather than rejected on
-// user paths, stored Bots always name Standard, and only Standard is offered,
-// probed, or accepted when a profile serves an Agent preset registry.
+// The legacy picker is Standard-only. Old inputs are ignored rather than rejected on
+// user paths. The host-only pilot changes the session, not the stored Bot.
 
 const TEAM = {
   version: 1,
@@ -30,7 +29,7 @@ const ROSTER = [{ id: 'standard', name: 'Standard', description: 'Everyday work'
 
 let rt
 
-function start({ presets = ROSTER, team = TEAM, home: reuse } = {}) {
+function start({ presets = ROSTER, team = TEAM, home: reuse, compactBotIds } = {}) {
   const home = reuse ?? mkdtempSync(join(tmpdir(), 'ds-bot-bot-preset-'))
   if (reuse === undefined) writeFileSync(join(home, 'state.json'), JSON.stringify(team))
   const services = {}
@@ -131,7 +130,7 @@ function start({ presets = ROSTER, team = TEAM, home: reuse } = {}) {
     route = options
     return register(options)
   }
-  rt = createRuntime(ctx, { home })
+  rt = createRuntime(ctx, { home, compactBotIds })
   const call = async (endpoint, payload = {}) => (await route.fetch(new Request('http://localhost/api/bot', {
     method: 'POST', body: JSON.stringify({ endpoint, payload }),
   }))).json()
@@ -478,6 +477,64 @@ test('without a registry legacy creation stores Standard and sends no preset fie
   assert.ok(sessionId)
   assert.equal(Object.hasOwn(host.created.at(-1), 'agentPreset'), false)
 })
+
+const withPilot = [...ROSTER, { id: 'bots', name: 'bots' }]
+
+test('pilot IDs select only new parts of the matching Bot, not a picker input or room relay', async t => {
+  const host = start({ team: ownedPresetTeam(), presets: withPilot, compactBotIds: ['writer'] })
+  t.after(host.stop)
+  await host.call('state')
+  const writer = host.rt.botOf('writer')
+  await host.rt.createSession('Writer', { bot: writer })
+  assert.equal(host.created.at(-1).agentPreset, 'bots')
+  assert.equal(host.rt.botPresetOf(writer, 'standard').id, 'standard')
+  await host.rt.createSession('Room')
+  assert.equal(host.created.at(-1).agentPreset, 'standard')
+  await host.rt.createSession('Chief', { bot: host.rt.botOf('chief') })
+  assert.equal(host.created.at(-1).agentPreset, 'standard')
+  await host.rt.createBot({ name: 'Other', agentPreset: 'bots' })
+  assert.equal(host.created.at(-1).agentPreset, 'standard')
+  assert.deepEqual((await host.rt.agentPresetRows()).map(row => row.id), ['standard'])
+})
+
+test('joining the pilot preserves a recorded Standard session on cold resume and fork', async t => {
+  const host = start({ team: ownedPresetTeam(), presets: withPilot, compactBotIds: ['writer'] })
+  t.after(host.stop)
+  const owned = installOwnedPresetHarness(host, dormantPresetRecords(host, 'standard'))
+  await host.call('state')
+  await host.rt.resolveAgent('writer')
+  assert.equal(owned.mounts.at(-1), 'standard')
+  const forked = await host.rt.forkManagedSession({ sessionId: 'writer' })
+  assert.equal(owned.presetOf(owned.records.get(forked.sessionId)), 'standard')
+  assert.equal(host.rt.botPresetOf(host.rt.botOf('writer')).id, 'bots')
+})
+
+test('pilot rollback affects the next part, not the recorded Bot session or its fork', async t => {
+  const host = start({ team: ownedPresetTeam(), presets: withPilot })
+  t.after(host.stop)
+  const owned = installOwnedPresetHarness(host, dormantPresetRecords(host, 'bots'))
+  await host.call('state')
+  await host.rt.resolveAgent('writer')
+  assert.equal(owned.mounts.at(-1), 'bots')
+  const forked = await host.rt.forkManagedSession({ sessionId: 'writer' })
+  assert.equal(owned.presetOf(owned.records.get(forked.sessionId)), 'bots')
+  assert.equal(host.rt.botPresetOf(host.rt.botOf('writer')).id, 'standard')
+  assert.equal(await host.rt.resolveOwnedPreset('room', 'bots'), 'standard')
+})
+
+for (const issue of ['no registry', 'missing', 'broken', 'no identity', 'unverifiable']) {
+  test(`compact parts refuse fallback to Standard: ${issue}`, async t => {
+    const presets = issue === 'no registry' ? null : issue === 'missing' ? ROSTER
+      : issue === 'broken' ? [...ROSTER, { id: 'bots', broken: 'dependency missing' }] : withPilot
+    const host = start({ team: ownedPresetTeam(), presets, compactBotIds: ['writer'] })
+    t.after(host.stop)
+    if (issue === 'no identity') host.complete.add('bots')
+    if (issue === 'unverifiable') delete host.presetService.acquireScope
+    await host.call('state')
+    await assert.rejects(host.rt.createSession('Writer', { bot: host.rt.botOf('writer') }), /preset "bots"/)
+    assert.equal(host.created.length, 0)
+  })
+}
 
 test('cold resumes and forks of managed team Sessions force Standard over old valid picks', async (t) => {
   const host = start({ team: ownedPresetTeam(), presets: ROSTER })

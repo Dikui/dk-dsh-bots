@@ -1213,7 +1213,7 @@ export function install(rt) {
         const subThreadId = created.externalThreadId ?? `sub:${created.workId}`
         let subSessionId
         if (typeof rt.createSession === 'function') {
-          subSessionId = await rt.createSession(`${target.name} (ext sub)`, { dir: target.workDir })
+          subSessionId = await rt.createSession(`${target.name} (ext sub)`, { dir: target.workDir, bot: target })
           const now = Date.now()
           const extSessions = (state.externalSessions && typeof state.externalSessions === 'object')
             ? state.externalSessions

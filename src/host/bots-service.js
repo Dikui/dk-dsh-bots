@@ -872,7 +872,7 @@ export function createRtBackend(rt) {
     if (found) return publicThreadView(found)
     const newThreadId = (typeof threadId === 'string' && threadId.trim() !== '') ? threadId.trim() : `thr_${randomUUID()}`
     const sessionId = typeof rt.createSession === 'function'
-      ? await rt.createSession(`${bot.name} (${cleanCallerId}:${cleanKey})`, { dir: bot.workDir })
+      ? await rt.createSession(`${bot.name} (${cleanCallerId}:${cleanKey})`, { dir: bot.workDir, bot })
       : `ext_ses_${randomUUID()}`
     const now = Date.now()
     const entry = {

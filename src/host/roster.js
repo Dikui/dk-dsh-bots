@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { agentAvatar } from '../shared/agent-routes.js'
 import { cleanAvatarImage } from './avatar.js'
-import { BOT_AGENT_PRESET, ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOTICE_MAX, ROOM_TODO_MAX, ROOM_TODO_TEXT_MAX, ROLE_MAX, SECTION_COLORS, SECTION_NAME_MAX } from './constants.js'
+import { BOT_AGENT_PRESET, COMPACT_BOT_PRESET, ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOTICE_MAX, ROOM_TODO_MAX, ROOM_TODO_TEXT_MAX, ROLE_MAX, SECTION_COLORS, SECTION_NAME_MAX } from './constants.js'
 import { currentColor, isColor, normalize, unquote } from './text.js'
 import { comparePinOrder, reorderIdList } from '../shared/conversation-order.js'
 import { nameProblem } from '../shared/mentions.js'
@@ -213,24 +213,32 @@ export function install(rt) {
   }
 
   const standardPreset = { id: BOT_AGENT_PRESET, name: 'Standard' }
-  // Keep the legacy catalog endpoint read-only. Never probe unrelated presets.
-  async function agentPresetRows({ fit = false } = {}) {
+  const compactPreset = { id: COMPACT_BOT_PRESET, name: COMPACT_BOT_PRESET }
+  // The pilot is a host decision, not a Bot-editable grant or a profile default.
+  const pilotIds = new Set(Array.isArray(rt.config?.compactBotIds) ? rt.config.compactBotIds : [])
+  async function presetRows(preset, fit) {
     const presets = ctx.get?.('agentPresets')
     if (!presets) return []
-    const row = (await presets.list()).find(entry => entry?.id === standardPreset.id)
+    const row = (await presets.list()).find(entry => entry?.id === preset.id)
     if (!row) return []
-    const entry = { ...standardPreset }
+    const entry = { ...preset }
     if (typeof row.name === 'string' && row.name) entry.name = row.name
     if (typeof row.description === 'string' && row.description) entry.description = row.description
     if (row.broken !== undefined) entry.broken = String(row.broken)
     else if (fit) {
-      const check = await presetFits(standardPreset.id)
+      const check = await presetFits(preset.id)
       if (!check.fits) entry.broken = check.reason
+      else if (preset === compactPreset && check.unverified) entry.broken = 'Unable to verify the DK Bots prompt scope'
     }
     return [entry]
   }
 
-  // A custom composition registered as Standard must still keep Bot identity.
+  // The legacy picker never exposes the pilot or probes unrelated presets.
+  function agentPresetRows({ fit = false } = {}) {
+    return presetRows(standardPreset, fit)
+  }
+
+  // Both compositions must keep Bot identity.
   const BOT_IDENTITY_SECTION = 'bot-identity'
   async function presetFits(id) {
     const presets = ctx.get?.('agentPresets')
@@ -265,30 +273,41 @@ export function install(rt) {
 
   // Hosts without a preset service have only their native execution path.
   // On hosts with presets, never silently substitute the profile default.
-  async function requireStandardPreset() {
-    if (!ctx.get?.('agentPresets')) return undefined
-    const [row] = await agentPresetRows({ fit: true })
-    if (!row) throw new Error('The agent preset "standard" is not available in this DeepSeek Harness.')
-    if (row.broken !== undefined) throw new Error(`The agent preset "standard" cannot run: ${row.broken}`)
-    return standardPreset.id
+  async function requireBotPreset(id) {
+    const preset = id === COMPACT_BOT_PRESET ? compactPreset : standardPreset
+    if (!ctx.get?.('agentPresets') && preset === standardPreset) return undefined
+    const [row] = await presetRows(preset, true)
+    if (!row) throw new Error(`The agent preset "${preset.id}" is not available in this DeepSeek Harness.`)
+    if (row.broken !== undefined) throw new Error(`The agent preset "${preset.id}" cannot run: ${row.broken}`)
+    return preset.id
   }
 
-  function botPresetOf(bot) {
+  function botPresetOf(bot, recorded) {
     if (rt.isLocalAgentRef?.(bot?.model ?? bot?.appliedModel) === true) return undefined
-    return { id: standardPreset.id, usable: true }
+    // Changing the pilot set must not force a part switch on an idle turn.
+    if (recorded === BOT_AGENT_PRESET || recorded === COMPACT_BOT_PRESET) return { id: recorded, usable: true }
+    const pilot = typeof bot?.id === 'string' && pilotIds.has(bot.id)
+    return { id: pilot ? COMPACT_BOT_PRESET : BOT_AGENT_PRESET, usable: true }
   }
 
-  async function resolveOwnedPreset(sessionId) {
-    if (rt.isTeamSession?.(sessionId)) return requireStandardPreset()
+  async function resolveOwnedPreset(sessionId, recorded) {
+    if (!rt.isTeamSession?.(sessionId)) return
+    // Cold resumes and forks keep the recorded composition, never a profile pick.
+    return requireBotPreset(rt.selfOf(sessionId) !== undefined ? recorded : BOT_AGENT_PRESET)
+  }
+
+  function isCompactBotSession(agent) {
+    if (!agent?.ctx || !rt.isBotSession(agent.session?.id ?? agent.id)) return false
+    return ctx.get?.('agentPresets')?.composedPreset?.(agent.ctx) === COMPACT_BOT_PRESET
   }
 
   // An isolated Bot uses only cwd, even when the same path is a native project.
-  async function createSession(title, { dir } = {}) {
+  async function createSession(title, { dir, bot } = {}) {
     // A Bot's tools run here too; while another dsh holds the team, a new Session would
     // belong to no saved Bot.
     const readOnly = rt.readOnly()
     if (readOnly !== undefined) throw new Error(readOnly)
-    const id = await requireStandardPreset()
+    const id = await requireBotPreset(botPresetOf(bot)?.id)
     const preset = id === undefined ? {} : { agentPreset: id }
     const usable = dir !== undefined && await rt.isFolder(dir)
     if (dir !== undefined && !usable) rt.warn('ds-bot: the working folder %s is gone; %s starts in the team workspace', dir, title)
@@ -2266,7 +2285,7 @@ export function install(rt) {
       }
     },
     ensureWorkspace, keepTeamFolder, createSession, createBot, duplicateBot, updateBot, updateBotUnlocked, withBotLock, setFlags,
-    agentPresetRows, agentPresetFits: presetFits, botPresetOf, resolveOwnedPreset,
+    agentPresetRows, agentPresetFits: presetFits, botPresetOf, resolveOwnedPreset, isCompactBotSession,
     saveSection, reorderSections, reorderPinned, deleteSection,
     roomBusy, autoRoomName, retitleRoom, createRoom, updateRoom, deleteRoom, deletingBots: deleting, deletingRooms,
     addRoomTodo, setRoomTodoDone, removeRoomTodo, clearDoneRoomTodos,

@@ -332,8 +332,14 @@ export function install(rt) {
     }
   }
 
+  function recordedPreset(source, sessionId) {
+    // A Bot header can predate the projection. Leave native session defaults alone.
+    return source.projections?.values?.agentPreset ?? (rt.isTeamSession?.(sessionId) ? source.header?.agentPreset : undefined)
+  }
+
   async function composeAgent(presetId, { sessionId } = {}) {
     const installSelection = await loadInstallModelSelection()
+    const required = sessionId === undefined ? presetId : await rt.resolveOwnedPreset?.(sessionId, presetId)
     const presets = service('agentPresets')
     if (presets === undefined) {
       return {
@@ -341,7 +347,6 @@ export function install(rt) {
       }
     }
     // A saved preset can still be valid in DSH but is no longer a Bot option.
-    const required = sessionId === undefined ? presetId : await rt.resolveOwnedPreset?.(sessionId)
     const resolved = await presets.resolve(required ?? presetId)
     if (required !== undefined && (resolved.id !== required || resolved.broken !== undefined)) {
       throw new Error(`Cannot mount ${required}: ${resolved.broken ?? 'unexpected preset'}`)
@@ -715,7 +720,7 @@ export function install(rt) {
         throw Object.assign(new Error(`session "${sessionId}" is a subagent session; use subagent delivery`), { code: 'session/subagent-owned' })
       }
       throwIfActivationCancelled(signal, sessionId)
-      const presetId = observation.projections?.values?.agentPreset ?? undefined
+      const presetId = recordedPreset(observation, sessionId)
       const recordedSelection = recordedModelSelection(observation.projections?.values?.modelSelection, observation.events)
       const composition = await composeAgent(presetId, { sessionId })
       throwIfActivationCancelled(signal, sessionId)
@@ -1066,7 +1071,7 @@ export function install(rt) {
       // Derive the forked child's initial route solely from the seeded event prefix
       // written to the child so historical forks never inherit a provider chosen after `atSeq`.
       const recordedSelection = recordedModelSelection(undefined, seed)
-      const composition = await composeAgent(source.projections?.values?.agentPreset ?? undefined, { sessionId: fromSessionId })
+      const composition = await composeAgent(recordedPreset(source, fromSessionId), { sessionId: fromSessionId })
       assertActiveContext()
       const childId = `session-${randomUUID()}`
       const handle = await runWithoutInitiator(agents, async () => dataFork ? agents.createFromData(await source.data.fork(childId, {

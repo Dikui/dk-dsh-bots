@@ -1,5 +1,4 @@
-// Prompt: one section whose text depends only on the rendering Session's own Bot
-// record, so the prefix stays byte-stable across turns and roster changes.
+import { compactTeamRules } from './compact-prompt.js'
 
 const TEAM_RULES = [
   '## How your Bot team works',
@@ -54,12 +53,14 @@ const MAIN_RULES = [
 export function install(rt) {
   const { ctx } = rt
 
-  // Static team-wide rules sit ahead of DSH static tool sections (800..10200) so
-  // Main Bots and Worker Bots share one byte-identical prefix through DSH's static tail.
-  const rulesFor = (id) => {
+  // Standard keeps the existing shared prefix. Pilot rules are selected by
+  // the real mounted composition, not by a requested or future preset.
+  const rulesFor = (context) => {
+    const id = context?.agent?.id
     const self = rt.selfOf(id)
     const bot = rt.botOf(self)
-    return bot === undefined ? '' : TEAM_RULES
+    if (bot === undefined) return ''
+    return rt.isCompactBotSession?.(context?.agent) ? compactTeamRules(rt, context) : TEAM_RULES
   }
 
   // Per-Bot identity (and Main Bot authority rules) sits after DSH static sections (>10200)
@@ -93,7 +94,7 @@ export function install(rt) {
       name: 'bot-team-rules',
       order: 640,
       interpolate: false,
-      text: context => rulesFor(context?.agent?.id),
+      text: rulesFor,
     })
     const offIdentity = ctx.systemPrompt.section({
       name: 'bot-identity',

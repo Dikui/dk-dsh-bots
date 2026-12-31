@@ -1,11 +1,12 @@
 // Bot skill injection #01: test the real Standard skill row, not a lookalike tool.
 // From the repository root (the default dev harness is rc.1):
 // export DSH_HARNESS=$(mktemp -d)
-// node -e "let p=require('./dev/harness/package.json'); for(const n of ['tool-skill','skill','agent-preset']) p.dependencies['@deepseek-ai/dsh-'+n]='0.4.0-rc.2'; require('node:fs').writeFileSync(process.env.DSH_HARNESS+'/package.json',JSON.stringify(p).replaceAll('0.4.0-rc.1','0.4.0-rc.2'))"
+// node -e "let p=require('./dev/harness/package.json'); for(const n of ['tool-skill','skill','agent-preset','agent-instructions','tool-fs','tool-fs-search','skill-filesystem','tool-present','tool-document']) p.dependencies['@deepseek-ai/dsh-'+n]='0.4.0-rc.2'; require('node:fs').writeFileSync(process.env.DSH_HARNESS+'/package.json',JSON.stringify(p).replaceAll('0.4.0-rc.1','0.4.0-rc.2'))"
 // npm install --prefix "$DSH_HARNESS" --ignore-scripts --no-fund --no-audit --prefer-online
 // node --import ./test/harness-resolve.mjs --test --test-force-exit test/bot-skill-injection.test.js
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -19,7 +20,7 @@ import { fakeContext } from './fake-ctx.js'
 const skip = resolve(process.env.DSH_HARNESS) === resolve(import.meta.dirname, '../dev/harness') && 'Requires isolated DSH rc.2 + tool-skill (see commands above)'
 const first = 'probe-one'
 const second = 'probe-two'
-async function setup(t, { modelInvocable = true, userInvocable = true } = {}) {
+async function setup(t, { modelInvocable = true, userInvocable = true, pilot = false } = {}) {
   const { Loader } = await import('@deepseek-ai/cordis-plugin-loader')
   const { AgentPresetRegistry } = await import('@deepseek-ai/dsh-agent-preset-registry')
   const home = mkdtempSync(join(tmpdir(), 'bot-skills-'))
@@ -49,6 +50,21 @@ async function setup(t, { modelInvocable = true, userInvocable = true } = {}) {
   await root.plugin(AgentPresetRegistry, { default: 'standard' })
   const presets = root.get('agentPresets')
   await presets.register({ id: 'standard', plugins: [{ id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' }] })
+  if (pilot) {
+    // Use the shipped declaration. Only the outside world (jobs, shell, web and
+    // metering) is stubbed; the loader, scopes and tool registration are real.
+    root.loader.builtins.group = (await import('@deepseek-ai/cordis-plugin-group')).default
+    for (const key of ['shell', 'shellEnv', 'subprocess', 'web', 'tokenMeter']) root.provide(key, {})
+    root.provide('jobs', { attachController() {}, events: { subscribe() {} }, list: () => [] })
+    const { parse } = createRequire(resolve(process.env.DSH_HARNESS, 'package.json'))('yaml')
+    const patch = parse(readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8'), {
+      customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: value => ({ __jsExpr: value }) }],
+    })
+    const definition = patch[0].insert.find(row => row.id === 'preset-bots').config
+    definition.plugins.find(row => row.id === 'skill-filesystem').config.includeDefaultRoots = false
+    await presets.register(definition)
+    assert.equal((await presets.resolve('bots')).broken, undefined)
+  }
   const reads = []
   root.get('skills').registerProvider(() => ({
     name: 'probe',
@@ -72,17 +88,17 @@ async function setup(t, { modelInvocable = true, userInvocable = true } = {}) {
     },
     rooms: {}, exchanges: [], exchangeTurns: {}, questions: {},
   }))
-  const rt = createRuntime(root, { home, github: false, memory: false, diagnosticsFile: false })
+  const rt = createRuntime(root, { home, github: false, memory: false, diagnosticsFile: false, compactBotIds: pilot ? ['member'] : [] })
   rt.botModelServices.llm.registerAdapter(['mock'], new Adapter())
   await rt.load()
-  const create = async sessionId => {
+  const create = async (sessionId, agentPreset = 'standard') => {
     const selection = { provider: 'mock', model: 'm' }
     const { agent } = await root.agents.create({
-      sessionId, meta: { cwd: rt.isBotSession(sessionId) ? await rt.keepTeamFolder() : home, agentPreset: 'standard' },
+      sessionId, meta: { cwd: rt.isBotSession(sessionId) ? await rt.keepTeamFolder() : home, agentPreset },
       agentOptions: rt.isBotSession(sessionId) ? rt.botModelServices.encodeSelection(selection) : selection,
-      setup: async ctx => { await presets.mount(ctx, 'standard') },
+      setup: async ctx => { await presets.mount(ctx, agentPreset) },
     })
-    assert.equal(presets.composedPreset(agent.ctx), 'standard')
+    assert.equal(presets.composedPreset(agent.ctx), agentPreset)
     return agent
   }
   const turn = async (agent, text) => {
@@ -103,8 +119,42 @@ async function setup(t, { modelInvocable = true, userInvocable = true } = {}) {
     const names = [...bot, ...native.map(e => e.name).filter(n => n.startsWith('probe-'))].sort()
     return { names, body: textOf('skill-invocation'), user: textOf('user'), skill: tools.some(tool => tool.name === 'skill') }
   }
-  return { create, turn, rt, reads, root }
+  return { create, turn, rt, reads, root, calls }
 }
+
+test('bots preset keeps grants and drops the coding persona at the model adapter', { skip }, async t => {
+  const { create, turn, rt, calls } = await setup(t, { pilot: true })
+  const member = rt.botOf('member')
+  member.dshAccess.selected.push('dsh:tool:read')
+  const preset = await rt.resolveOwnedPreset('member', rt.botPresetOf(member).id)
+  assert.equal(preset, 'bots')
+  const agent = await create('member', preset)
+  assert.equal(rt.isCompactBotSession(agent), true)
+  assert.deepEqual((await turn(agent, 'Summarize your scope.')).names, [first])
+  const sent = calls.at(-1)
+  const tools = new Set(sent.tools.map(tool => tool.name))
+  assert.ok(tools.has('read'))
+  for (const name of ['bash', 'write', 'subagent', 'ask_user_question', 'create_bot']) assert.ok(!tools.has(name), name)
+  const prompt = [sent.system, ...sent.messages.filter(m => m.source?.kind === 'system-prompt').flatMap(m => m.content.map(c => c.text))].join('\n')
+  assert.doesNotMatch(prompt, /You are a coding agent/)
+  assert.match(prompt, /You are Member/)
+  assert.ok(prompt.includes('How your Bot team works'))
+  assert.match(prompt, /Respect the user’s scope/)
+  assert.ok(tools.has('delegate_work'))
+  assert.match(prompt, /delegate_work\(to, goal\)/)
+  assert.doesNotMatch(prompt, /An external conversation closes/)
+  member.dshAccess.selected = []
+  await rt.syncBotSkillsScope(agent, { awaitReady: true })
+  assert.deepEqual((await turn(agent, 'After revocation.')).names, [])
+  assert.ok(!calls.at(-1).tools.some(tool => tool.name === 'read'))
+
+  const chief = await create('chief', 'bots')
+  assert.deepEqual((await turn(chief, 'Summarize your scope.')).names, [first, second])
+  assert.ok(!calls.at(-1).tools.some(tool => ['bash', 'write', 'edit', 'apply_patch'].includes(tool.name)))
+  const ordinary = await create('regular')
+  assert.equal(rt.isCompactBotSession(ordinary), false)
+  assert.deepEqual((await turn(ordinary, 'Summarize your scope.')).names, [first, second])
+})
 
 test('Standard sessions retain their native catalog and user gestures', { skip }, async t => {
   const { create, turn, reads } = await setup(t)

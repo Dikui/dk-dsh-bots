@@ -728,6 +728,8 @@ export interface HostRuntime {
   isCheckingContext: any
   /** @owner src/host/session-pool.js */
   isCheckingIdleActivity: any
+  /** @owner src/host/roster.js */
+  isCompactBotSession: any
   /** @owner src/host/parts.js */
   isCompactingPart: any
   /** @owner src/host/session-recovery.js */

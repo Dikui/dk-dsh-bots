@@ -5,6 +5,7 @@ import { isPassSentinelText } from '../shared/assistant-text.js'
 export { isPassSentinelText }
 
 export const BOT_AGENT_PRESET = 'standard'
+export const COMPACT_BOT_PRESET = 'bots'
 
 // Classic avatar inks, offered as Bot colors.
 export const COLORS = ['deepseek', 'blue', 'violet', 'orange', 'green', 'magenta', 'cyan', 'red', 'yellow', 'brown', 'gray', 'black', 'aurora']
