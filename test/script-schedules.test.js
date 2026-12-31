@@ -97,8 +97,12 @@ function setupHost(t, { ptcRuntime, tools = [], approvalDecision = 'allowed-once
       list: () => [...agentsMap.values()],
     },
     ...(ptcRuntime ? { ptcRuntime } : {}),
+    // The host reapplies the review preset before each scheduled tool call.
+    sandboxPolicy: { resolve: () => ({ mode: 'workspace-write', workspaceRoot: home }) },
     ...(approvalDecision === null ? {} : {
       approval: {
+        setPolicy(_agent, policy) { assert.equal(policy, 'ask') },
+        overrideOf() { return undefined },
         async request(req) {
           approvalRequests.push(req)
           return typeof approvalDecision === 'function' ? approvalDecision(req) : approvalDecision
@@ -107,6 +111,11 @@ function setupHost(t, { ptcRuntime, tools = [], approvalDecision = 'allowed-once
     }),
   }
   const ctx = fakeContext({ services })
+  // Simulate an isolated host scope. The Bot's actual tools/pre-execute
+  // listeners still check the selected grants on every dispatch.
+  for (const agent of agentsMap.values()) {
+    agent.ctx = { tools: { restrict: () => () => {}, register: () => () => {} } }
+  }
   ctx.tools.definitions = () => tools
   ctx.waterfall = async (...args) => {
     const hasCarrier = typeof args[0] !== 'string'
@@ -238,6 +247,36 @@ function assertDenied(result, messages) {
   assert.equal(messages.length, 0)
 }
 
+test('a scheduled check resolves newly activated tools only within the current Agent and script policy', async t => {
+  const ptcRuntime = await createRealPtcRuntime(t)
+  const active = new WeakSet()
+  let reads = 0
+  const opener = { name: 'open_sample', async execute(_, { agent }) { active.add(agent); return 'ready' } }
+  const query = { name: 'sample_query', async execute(_, { agent }) { reads++; active.delete(agent); return 'ready' } }
+  const blocked = { name: 'write', async execute() { assert.fail('script-denied tool executed') } }
+  const team = structuredClone(TEAM)
+  team.bots.m1.dshAccess = { selected: ['dsh:tool:open_sample', 'dsh:tool:sample_query'] }
+  const { ctx, call, sentMessages } = setupHost(t, { ptcRuntime, team })
+  ctx.tools.definitions = agent => active.has(agent) ? [opener, query, blocked] : [opener]
+  const reply = await call('schedule-test', { target: 'm1', title: 'Scoped check', script: `
+    async function denied(name) {
+      try { await task.callTool({ name, args: {} }); return false }
+      catch (error) { return /unavailable/.test(error.message) }
+    }
+    if (!await denied('sample_query')) throw new Error('visible before activation');
+    await tools.open_sample({});
+    if (!await denied('write')) throw new Error('policy skipped');
+    const result = await task.callTool({ name: 'sample_query', args: {} });
+    if (!await denied('sample_query')) throw new Error('stale binding');
+    return result;
+  ` })
+  assert.equal(reply.ok, true, JSON.stringify(reply))
+  if (nestedDenied) return assertDenied(reply.value.result, sentMessages)
+  assert.equal(reply.value.result.prompt, 'ready', reply.value.result.error)
+  assert.equal(reads, 1)
+  assert.equal(sentMessages.length, 0)
+})
+
 test('real @deepseek-ai/dsh-ptc-runtime-node: 0-token noop, stateful cursor dedup, and [SCHEDULE REMINDER] wake', async (t) => {
   const ptcRuntime = await createRealPtcRuntime(t)
   let ciState = { runId: 'run-100', status: 'success', log: '' }
@@ -251,7 +290,9 @@ test('real @deepseek-ai/dsh-ptc-runtime-node: 0-token noop, stateful cursor dedu
       },
     },
   ]
-  const { home, call, sentMessages } = setupHost(t, { ptcRuntime, tools: fakeTools })
+  const team = structuredClone(TEAM)
+  team.bots.m1.dshAccess = { selected: ['dsh:mcp:github:mcp__github__latest_ci'] }
+  const { home, call, sentMessages } = setupHost(t, { ptcRuntime, tools: fakeTools, team })
 
   const script = `
     const ci = await tools.mcp__github__latest_ci({});
@@ -270,7 +311,7 @@ test('real @deepseek-ai/dsh-ptc-runtime-node: 0-token noop, stateful cursor dedu
   const draftTest = await call('schedule-test', { target: 'm1', title: 'CI Watch', script })
   assert.equal(draftTest.ok, true, JSON.stringify(draftTest))
   if (nestedDenied) return assertDenied(draftTest.value.result, sentMessages)
-  assert.equal(draftTest.value.result.outcome, 'noop')
+  assert.equal(draftTest.value.result.outcome, 'noop', draftTest.value.result.error)
   assert.equal(draftTest.value.result.summary, 'CI green (run-100)')
   assert.equal(sentMessages.length, 0)
 

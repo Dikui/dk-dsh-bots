@@ -699,11 +699,11 @@ export function createScriptSchedules(rt) {
     const listTools = typeof toolsSvc?.definitions === 'function'
       ? () => toolsSvc.definitions(agent)
       : (typeof toolsSvc?.getAll === 'function' ? () => toolsSvc.getAll(agent) : undefined)
-    if (toolsSvc === undefined || listTools === undefined) return {}
+    if (toolsSvc === undefined || listTools === undefined) return { functions: {} }
     const resolveTool = typeof toolsSvc.executable === 'function'
       ? (name, scope, step) => toolsSvc.executable(name, scope, step)
       : (typeof toolsSvc.get === 'function' ? (name, scope) => toolsSvc.get(name, scope) : undefined)
-    const hidden = sessionId === undefined ? undefined : rt.hiddenToolsFor?.(sessionId)
+    const hiddenTools = () => sessionId === undefined ? undefined : rt.hiddenToolsFor?.(sessionId)
     const rawDefs = listTools()
     const hasPtcContainer = Array.isArray(rawDefs) && rawDefs.some(def => def?.name === 'run_code' || def?.name === 'cua_run_code')
     // On DSH 0.3.0 when an agent's active root is PTC (`run_code` / `cua_run_code`),
@@ -714,7 +714,8 @@ export function createScriptSchedules(rt) {
     const useScopedRegistrations = typeof toolsSvc.definitions !== 'function'
       && hasPtcContainer
       && typeof toolsSvc.registrations?.getAll === 'function'
-    const defs = useScopedRegistrations ? toolsSvc.registrations.getAll(agent) : rawDefs
+    const scopedTools = useScopedRegistrations ? () => toolsSvc.registrations.getAll(agent) : listTools
+    const defs = useScopedRegistrations ? scopedTools() : rawDefs
     const effectiveResolve = useScopedRegistrations
       ? (typeof toolsSvc.getRegistration === 'function'
           ? (name, scope) => toolsSvc.getRegistration(name, scope)
@@ -728,79 +729,86 @@ export function createScriptSchedules(rt) {
     let callCount = 0
     const functions = Object.create(null)
 
-    for (const def of defs) {
-      if (!def || typeof def.name !== 'string') continue
-      if (DISALLOWED_SCRIPT_TOOLS.has(def.name)) continue
-      if (isGroup && GROUP_DISALLOWED_SCRIPT_TOOLS.has(def.name)) continue
-      if (hidden?.has(def.name)) continue
-      if (effectiveResolve !== undefined && !effectiveResolve(def.name, agent)) continue
-      const toolName = def.name
-      functions[toolName] = async (rawArgs) => scriptCheckScope.run(true, async () => {
-        if (signal.aborted) throw new Error(`Check timed out or aborted before calling ${toolName}`)
-        callCount += 1
-        if (callCount > MAX_TOOL_CALLS) {
-          throw new Error(`Check script exceeded maximum tool calls (${MAX_TOOL_CALLS})`)
-        }
-        const args = rawArgs === undefined ? {} : toJsonValue(rawArgs, undefined)
-        if (args === undefined || args === null || typeof args !== 'object' || Array.isArray(args)) {
-          throw new Error(`Tool ${toolName} expects a JSON object argument`)
-        }
-        const callId = `${rootCallId}:${callCount}`
-        if (pipeline !== null) {
-          const prepared = await pipeline.prepare({
-            callId,
-            rootCallId,
-            name: toolName,
-            schema: { name: toolName, description: def.description ?? '', parameters: def.parameters ?? {} },
-            arguments: args,
-            ...(agent === undefined ? {} : { agent }),
-            signal,
-          })
-          const dispatched = prepared.kind === 'dispatch'
-            ? await pipeline.dispatch(prepared.exec)
-            : prepared
-          const settled = await pipeline.complete(prepared.exec, dispatched)
-          if (settled.isError) {
-            throw new Error(settled.error?.message || contentToText(settled.content) || `Tool ${toolName} failed`)
-          }
-          if (settled.value !== undefined) return toJsonValue(settled.value, contentToText(settled.content))
-          return contentToText(settled.content)
-        }
-        if (typeof def.execute !== 'function') {
-          throw new Error(`Tool ${toolName} is not executable`)
-        }
-        const exec = {
+    const allowed = (name, hidden) => typeof name === 'string' && name.length > 0
+      && !DISALLOWED_SCRIPT_TOOLS.has(name) && !(isGroup && GROUP_DISALLOWED_SCRIPT_TOOLS.has(name))
+      && !hidden?.has(name)
+    // PTC snapshots binding names at startup. A later activation must resolve
+    // against this Agent's current view, never the unscoped tool directory.
+    const invoke = (toolName, rawArgs) => scriptCheckScope.run(true, async () => {
+      if (signal.aborted) throw new Error(`Check timed out or aborted before calling ${toolName}`)
+      callCount += 1
+      if (callCount > MAX_TOOL_CALLS) {
+        throw new Error(`Check script exceeded maximum tool calls (${MAX_TOOL_CALLS})`)
+      }
+      const def = allowed(toolName, hiddenTools()) && scopedTools().find(item => item?.name === toolName)
+      if (!def || (effectiveResolve && !effectiveResolve(toolName, agent))) {
+        throw new Error('Tool unavailable: check activation and permissions for this session')
+      }
+      const args = rawArgs === undefined ? {} : toJsonValue(rawArgs, undefined)
+      if (args === undefined || args === null || typeof args !== 'object' || Array.isArray(args)) {
+        throw new Error(`Tool ${toolName} expects a JSON object argument`)
+      }
+      const callId = `${rootCallId}:${callCount}`
+      if (pipeline !== null) {
+        const prepared = await pipeline.prepare({
           callId,
           rootCallId,
           name: toolName,
+          schema: { name: toolName, description: def.description ?? '', parameters: def.parameters ?? {} },
           arguments: args,
           ...(agent === undefined ? {} : { agent }),
           signal,
+        })
+        const dispatched = prepared.kind === 'dispatch'
+          ? await pipeline.dispatch(prepared.exec)
+          : prepared
+        const settled = await pipeline.complete(prepared.exec, dispatched)
+        if (settled.isError) {
+          throw new Error(settled.error?.message || contentToText(settled.content) || `Tool ${toolName} failed`)
         }
-        if (typeof ctx.waterfall === 'function') {
-          const carrier = toolsSvc !== undefined && agent !== undefined ? scopeTarget(toolsSvc, agent) : toolsSvc
-          const runWf = (event, payload, terminal) => (
-            carrier !== undefined ? ctx.waterfall(carrier, event, payload, terminal) : ctx.waterfall(event, payload, terminal)
-          )
-          SCRIPT_POLICY_EXECS.add(exec)
-          try {
-            const decision = await runWf('tools/pre-execute', exec, async () => ({ kind: 'allow' }))
-            if (decision?.kind !== 'allow') throw new Error(decision?.reason || `Tool ${toolName} denied`)
-            const executed = await runWf('tools/execute', exec, async () => {
-              const value = await def.execute(args, exec)
-              return { isError: false, value, content: [] }
-            })
-            if (executed?.isError) throw new Error(executed.error?.message || contentToText(executed.content) || `Tool ${toolName} failed`)
-            return toJsonValue(executed?.value, contentToText(executed?.content))
-          } finally {
-            SCRIPT_POLICY_EXECS.delete(exec)
-          }
+        if (settled.value !== undefined) return toJsonValue(settled.value, contentToText(settled.content))
+        return contentToText(settled.content)
+      }
+      if (typeof def.execute !== 'function') {
+        throw new Error(`Tool ${toolName} is not executable`)
+      }
+      const exec = {
+        callId,
+        rootCallId,
+        name: toolName,
+        arguments: args,
+        ...(agent === undefined ? {} : { agent }),
+        signal,
+      }
+      if (typeof ctx.waterfall === 'function') {
+        const carrier = toolsSvc !== undefined && agent !== undefined ? scopeTarget(toolsSvc, agent) : toolsSvc
+        const runWf = (event, payload, terminal) => (
+          carrier !== undefined ? ctx.waterfall(carrier, event, payload, terminal) : ctx.waterfall(event, payload, terminal)
+        )
+        SCRIPT_POLICY_EXECS.add(exec)
+        try {
+          const decision = await runWf('tools/pre-execute', exec, async () => ({ kind: 'allow' }))
+          if (decision?.kind !== 'allow') throw new Error(decision?.reason || `Tool ${toolName} denied`)
+          const executed = await runWf('tools/execute', exec, async () => {
+            const value = await def.execute(args, exec)
+            return { isError: false, value, content: [] }
+          })
+          if (executed?.isError) throw new Error(executed.error?.message || contentToText(executed.content) || `Tool ${toolName} failed`)
+          return toJsonValue(executed?.value, contentToText(executed?.content))
+        } finally {
+          SCRIPT_POLICY_EXECS.delete(exec)
         }
-        const raw = await def.execute(args, exec)
-        return toJsonValue(raw, String(raw ?? ''))
-      })
+      }
+      const raw = await def.execute(args, exec)
+      return toJsonValue(raw, String(raw ?? ''))
+    })
+    const hidden = hiddenTools()
+    for (const def of defs) {
+      if (!allowed(def?.name, hidden) || (effectiveResolve && !effectiveResolve(def.name, agent))) continue
+      const name = def.name
+      functions[name] = args => invoke(name, args)
     }
-    return functions
+    return { functions, callTool: input => invoke(input?.name, input?.args) }
   }
 
   function buildStateBindings(initialState) {
@@ -914,9 +922,10 @@ export function createScriptSchedules(rt) {
           throw new Error(`Could not activate target session ${sessionId ?? ''}`.trim())
         }
         await checkScriptPolicy(script, task.title, agent, controller.signal)
-        const toolFunctions = buildToolBindings(agent, sessionId, isGroup, controller.signal)
+        const { functions: toolFunctions, callTool } = buildToolBindings(agent, sessionId, isGroup, controller.signal)
         const stateBox = buildStateBindings(task.state)
         const taskFunctions = Object.assign(Object.create(null), {
+          ...(callTool ? { callTool } : {}),
           async info() {
             return {
               id: task.id ?? 'draft',
@@ -1638,7 +1647,7 @@ export function createScriptSchedules(rt) {
   if (Array.isArray(rt.teamTools)) rt.teamTools.push(
     defineTool({
       name: 'schedule_script',
-      description: 'Manage zero-token Code Mode check-script scheduled tasks for this chat or group. On each tick, the TypeScript/JS script runs via await tools.<name>(args) and await state.get(key) / state.set({ key, value }) / state.delete(key) / state.keys(); returning null/false/empty finishes silently with 0 tokens, while returning a non-empty prompt string wakes this chat. User approval is requested when creating or changing a script, title, prompt, schedule, timeout, or resuming a task.',
+      description: 'Manage zero-token Code Mode check-script scheduled tasks for this chat or group. Use await tools.<name>(args); for tools activated during the script use await task.callTool({ name, args }) after activation. Use await state.get(key) / state.set({ key, value }) / state.delete(key) / state.keys(); returning null/false/empty finishes silently with 0 tokens, while returning a non-empty prompt string wakes this chat. User approval is requested when creating or changing a script, title, prompt, schedule, timeout, or resuming a task.',
       parameters: {
         action: { type: 'string', enum: ['create', 'list', 'edit', 'delete', 'run'], required: true, description: 'Operation to perform.' },
         id: { type: 'string', description: 'Task id (sc_...), required for edit, delete, and run.' },

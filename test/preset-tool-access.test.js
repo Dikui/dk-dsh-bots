@@ -389,6 +389,36 @@ test('preset-scoped AgentToolRegistry tools are discovered, seeded, and filtered
   assert.deepEqual(fallbackDefs.map(def => def.name), ['read', 'web_search'])
 })
 
+test('activating an inherited tool group does not grant its unselected tools or survive revocation', async t => {
+  const { rt, agent, tools } = await setup(t)
+  const group = new AgentToolRegistry()
+  const definition = name => ({ name, description: name, output, parameters: { type: 'object', properties: {} }, execute: async () => name })
+  group.register(definition('sample_query'))
+  group.register(definition('sample_change'))
+  tools.include(group)
+  tools.register({ ...definition('open_sample'), async execute(_, exec) {
+    group.set(exec.agent, ['sample_query', 'sample_change'])
+    return 'ready'
+  } })
+  await rt.load()
+  const { grantIdentity } = await import('../src/host/grant-records.js')
+  const bot = rt.botOf('b')
+  bot.dshAccess.selected = ['dsh:tool:open_sample', 'dsh:tool:sample_query']
+  bot.grantRecords = bot.dshAccess.selected.map(id => ({ id, kind: 'tool', identity: grantIdentity(rt, id) }))
+  installTools(rt)
+  rt.hideBotUnusedTools(agent)
+  assert.equal(tools.get('sample_query', agent), undefined)
+  await tools.get('open_sample', agent).execute({}, { agent })
+  assert.equal(tools.get('sample_query', agent)?.name, 'sample_query')
+  assert.equal(tools.get('sample_change', agent), undefined)
+  assert.equal(tools.get('sample_query', {}), undefined)
+  bot.dshAccess.selected = ['dsh:tool:open_sample']
+  bot.grantRecords = bot.grantRecords.filter(record => record.id === 'dsh:tool:open_sample')
+  rt.reapplyToolMasks()
+  await tools.get('open_sample', agent).execute({}, { agent })
+  assert.equal(tools.get('sample_query', agent), undefined)
+})
+
 test('preset-scoped AgentToolRegistry late include/activation honors grants, deny, pause, and relay', async t => {
   const { rt, preset, presetKey, agent, tools } = await setup(t)
   const webRegistry = new AgentToolRegistry()
