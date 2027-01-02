@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
-import { MANIFEST_PREFILTER_THRESHOLD, extractMemories, formatMemoryContext, prefilterManifest, runAutoDream } from '../src/host/embedded-memory/src/memory-engine.js'
-import { parseFrontmatter, readMemoryFile, scanMemoryFiles, serializeMemory, setMemoryPinned, writeMemoryFile } from '../src/host/embedded-memory/src/memory-store.js'
-import { createHost, createMemoryService } from '../src/host/embedded-memory/src/service.js'
+import { MANIFEST_PREFILTER_THRESHOLD, MIN_AUTO_HISTORY_BUDGET, extractMemories, formatMemoryContext, formatRecalledMemories, prefilterManifest, runAutoDream } from '../src/host/embedded-memory/src/memory-engine.js'
+import { MAX_COMBINED_INDEX_BYTES, buildIndexContent, combineScopeIndexes, parseFrontmatter, readMemoryFile, readMemoryIndex, scanMemoryFiles, serializeMemory, setMemoryPinned, writeMemoryFile } from '../src/host/embedded-memory/src/memory-store.js'
+import { createHost, createMemoryService, boundExcerptText } from '../src/host/embedded-memory/src/service.js'
 import { fakeContext } from './fake-ctx.js'
 
 const EMBEDDED_ID = 'dk-dsh-mem'
@@ -2256,4 +2256,872 @@ test('Round 10 H1: unicode minus, spaced unary sign, leading-dot decimal, case-s
     })
     assert.deepEqual(readMemoryFile(home, sk, 'feedback_keep.md')?.sources, ['work:x', 'work:z'], `positive control lost sources for ${tc.id}`)
   }
+})
+
+test('combineScopeIndexes enforces combined UTF-8 cap with quota borrowing, leaves disk untouched, and keeps single-scope limits', t => {
+  const { home } = tempHome(t)
+  const nowMs = Date.UTC(2026, 11, 23, 1, 0, 0)
+
+  const smallText = '- [Short](short.md) — tiny entry'
+  const bigLines = Array.from({ length: 160 }, (_, i) => `- [Entry ${i}](e${i}.md) — 中文索引内容重复填充条目编号 ${i} 用于测试多字节裁剪`)
+  const bigText = bigLines.join('\n')
+
+  writeMemoryFile(home, 'bot:b1', {
+    file: 'short.md', name: 'Short', description: 'tiny entry', type: 'project', content: 'Tiny entry.',
+  }, { nowMs })
+  for (let i = 0; i < 5; i++) {
+    writeMemoryFile(home, 'group:r1', {
+      file: `g_${i}.md`, name: `Group ${i}`, description: `组内长描述_${'甲'.repeat(60)}_${i}`, type: 'project', content: `Group detail ${i}`,
+    }, { nowMs: nowMs + i })
+  }
+  const groupIndexBefore = readMemoryIndex(home, 'group:r1').content
+
+  // Default 32,000 byte cap with CJK multi-byte lines across 3 scopes
+  const combinedDefault = combineScopeIndexes([
+    { scopeKey: 'bot:b1', label: 'Own', content: smallText },
+    { scopeKey: 'group:r1', label: 'Group', content: bigText },
+    { scopeKey: 'team:main', label: 'Team', content: bigText },
+  ])
+  assert.ok(combinedDefault.bytes <= MAX_COMBINED_INDEX_BYTES)
+  assert.equal(Buffer.byteLength(combinedDefault.content, 'utf8'), combinedDefault.bytes)
+  assert.equal(combinedDefault.content.includes(smallText), true, 'small scope must fit verbatim')
+
+  // Custom smaller cap: unused quota from small scope is borrowed by large scopes; complete lines only
+  const customCap = 2_400
+  const combinedCustom = combineScopeIndexes([
+    { scopeKey: 'bot:b1', label: 'Own', content: smallText },
+    { scopeKey: 'group:r1', label: 'Group', content: bigText },
+    { scopeKey: 'team:main', label: 'Team', content: bigText },
+  ], { maxBytes: customCap })
+  assert.equal(combinedCustom.truncated, true)
+  assert.ok(combinedCustom.bytes <= customCap, `expected <= ${customCap}, got ${combinedCustom.bytes}`)
+  assert.deepEqual(combinedCustom.truncatedScopes, ['group:r1', 'team:main'])
+  assert.equal(combinedCustom.content.includes(smallText), true)
+  assert.match(combinedCustom.content, /exceeded combined multi-scope limit/)
+  // Every kept bullet line must be complete (ending with 用于测试多字节裁剪)
+  const bulletLines = combinedCustom.content.split('\n').filter(line => line.startsWith('- [Entry '))
+  assert.ok(bulletLines.length >= 2)
+  for (const line of bulletLines) {
+    assert.match(line, /用于测试多字节裁剪$/)
+  }
+
+  // Single scope readMemoryIndex stays unchanged (200 lines / 25,000 bytes)
+  assert.equal(readMemoryIndex(home, 'group:r1').content, groupIndexBefore)
+  const single = combineScopeIndexes([{ scopeKey: 'group:r1', label: 'Group', content: bigText }], { multiScope: false, maxBytes: 32_000 })
+  assert.equal(single.truncated, false)
+  assert.equal(single.content, bigText)
+})
+
+test('formatRecalledMemories and formatMemoryContext prioritize rules, truncate head+tail preserving trailing constraint, omit low-budget items, and enforce joint cap', () => {
+  const nowMs = Date.UTC(2026, 11, 23, 2, 0, 0)
+  const filler = 'BACKGROUND_DETAIL '.repeat(120)
+  const pinnedRule = {
+    selectionId: 'team::feedback_pinned.md',
+    scopeKey: 'team',
+    scopeLabel: 'Team',
+    toolScope: 'team',
+    file: 'feedback_pinned.md',
+    name: 'Pinned rule',
+    type: 'feedback',
+    pinned: true,
+    modifiedMs: nowMs,
+    content: `RULE_START_ANCHOR\n${filler}\nMIDDLE_ONLY_TOKEN_AAA\n${filler}\nNEVER_FORCE_PUSH_MAIN`,
+  }
+  const userRule = {
+    selectionId: 'own::user_pref.md',
+    scopeKey: 'own',
+    scopeLabel: 'Own',
+    file: 'user_pref.md',
+    name: 'User pref',
+    type: 'user',
+    modifiedMs: nowMs,
+    content: 'PREF_CONCISE_ANSWERS',
+  }
+  const projectA = {
+    selectionId: 'group::project_a.md',
+    scopeKey: 'group',
+    scopeLabel: 'Group',
+    file: 'project_a.md',
+    name: 'Project A',
+    type: 'project',
+    modifiedMs: nowMs,
+    content: `PROJ_A_START ${'ALPHA '.repeat(180)} PROJ_A_END`,
+  }
+  const refB = {
+    selectionId: 'own::ref_b.md',
+    scopeKey: 'own',
+    scopeLabel: 'Own',
+    file: 'ref_b.md',
+    name: 'Ref B',
+    type: 'reference',
+    modifiedMs: nowMs,
+    content: `REF_B_BODY ${'BETA '.repeat(180)}`,
+  }
+
+  // Pass project/reference first to verify priority reordering puts pinned/feedback/user ahead in original relative order.
+  const maxTurnRecallChars = 2_000
+  const recall = formatRecalledMemories({
+    selectedMemories: [projectA, pinnedRule, refB, userRule],
+    maxChars: maxTurnRecallChars,
+  })
+  assert.deepEqual(
+    recall.entries.map(e => e.selectionId),
+    ['team::feedback_pinned.md', 'own::user_pref.md', 'group::project_a.md', 'own::ref_b.md'],
+  )
+  assert.match(recall.recalledText, /RULE_START_ANCHOR/)
+  assert.match(recall.recalledText, /NEVER_FORCE_PUSH_MAIN/)
+  assert.equal(recall.recalledText.includes('MIDDLE_ONLY_TOKEN_AAA'), false)
+  assert.match(recall.recalledText, /memory_read\(\{"scope":"team","file":"feedback_pinned\.md"\}\)/)
+  assert.match(recall.recalledText, /PREF_CONCISE_ANSWERS/)
+
+  // Only fully rendered (non-truncated, non-omitted) memories enter surfacedMemories.
+  assert.deepEqual(
+    recall.surfacedMemories.map(m => m.selectionId),
+    ['own::user_pref.md'],
+  )
+  assert.equal(recall.retainedMemoryText.includes('MIDDLE_ONLY_TOKEN_AAA'), false)
+  assert.equal(recall.retainedMemoryText.includes('PREF_CONCISE_ANSWERS'), true)
+
+  // Low-budget non-priority items emit 1-line omission notices containing scope, file, and name.
+  const tightRecall = formatRecalledMemories({
+    selectedMemories: [pinnedRule, userRule, projectA, refB],
+    maxChars: 950,
+  })
+  const omittedRef = tightRecall.entries.find(e => e.selectionId === 'own::ref_b.md')
+  assert.equal(omittedRef?.omitted, true)
+  assert.match(tightRecall.recalledText, /Own: ref_b\.md/)
+  assert.match(tightRecall.recalledText, /Ref B/)
+
+  // Joint budget invariant across recalledText + separator + historyText
+  const formatted = formatMemoryContext({
+    index: { content: '' },
+    selectedMemories: [userRule],
+    historicalExcerpts: [
+      { sessionId: 's1', seq: 1, role: 'user', text: 'HISTORY_ONE '.repeat(50) },
+      { sessionId: 's1', seq: 2, role: 'assistant', text: 'HISTORY_TWO '.repeat(50) },
+    ],
+    includeIndex: false,
+    maxTurnRecallChars: 700,
+  })
+  assert.ok(formatted.text.length <= 700, `joint text length ${formatted.text.length} exceeded 700`)
+  assert.ok(formatted.historyCount >= 1)
+
+  // When remaining budget after recall < MIN_AUTO_HISTORY_BUDGET (200), history is skipped.
+  const noHistoryRoom = formatMemoryContext({
+    index: { content: '' },
+    selectedMemories: [userRule],
+    historicalExcerpts: [{ sessionId: 's1', seq: 1, role: 'user', text: 'should be skipped' }],
+    includeIndex: false,
+    maxTurnRecallChars: formatted.recalledText.length + (MIN_AUTO_HISTORY_BUDGET - 20),
+  })
+  assert.equal(noHistoryRoom.historyText, '')
+  assert.equal(noHistoryRoom.historyCount, 0)
+})
+
+test('createHost enforces combined multi-scope index cap, Coverage Gate uses only retained text, joint recall budget skips history below 200, and surfacedFiles skips truncated/omitted memories', async t => {
+  const { home } = tempHome(t)
+  const nowMs = Date.UTC(2026, 11, 23, 3, 0, 0)
+  const ownDir = join(home, 'own')
+  const groupDir = join(home, 'group')
+  const teamDir = join(home, 'team')
+  const scopes = [
+    { scopeKey: 'bot:b1', label: 'Own', kind: 'bot', storageDir: ownDir },
+    { scopeKey: 'group:r1', label: 'Group', kind: 'group', storageDir: groupDir },
+    { scopeKey: 'team:main', label: 'Team', kind: 'team', storageDir: teamDir },
+  ]
+
+  // Write memories whose indexes exceed a custom maxCombinedIndexBytes of 900 bytes
+  for (let i = 0; i < 8; i++) {
+    writeMemoryFile(home, 'group:r1', {
+      file: `g_${i}.md`, name: `GroupRule${i}`, description: `组规则说明文字填充第${i}条用于测试多域合并上限`, type: 'project',
+      content: `Group item ${i}`,
+    }, { nowMs: nowMs + i, storageDir: groupDir })
+  }
+  const longBody = [
+    'INTRO_LINE_ALPHA',
+    'FILLER_BLOCK '.repeat(80),
+    'MIDDLE_SECRET_IDENT_XYZ987',
+    'FILLER_BLOCK '.repeat(80),
+    'TAIL_MUST_NOT_DROP_RULE',
+  ].join('\n')
+  writeMemoryFile(home, 'bot:b1', {
+    file: 'feedback_long.md', name: 'LongRule', description: 'Contains middle token XYZ987', type: 'feedback',
+    content: longBody,
+  }, { nowMs, storageDir: ownDir })
+  writeMemoryFile(home, 'bot:b1', {
+    file: 'project_short.md', name: 'ShortProject', description: 'Short retained fact KEEP_TOKEN_42', type: 'project',
+    content: 'Short retained fact KEEP_TOKEN_42.',
+  }, { nowMs: nowMs + 1, storageDir: ownDir })
+  writeMemoryFile(home, 'bot:b1', {
+    file: 'user_short.md', name: 'ShortUser', description: 'Short retained user fact KEEP_USER_99', type: 'user',
+    content: 'Short retained user fact KEEP_USER_99.',
+  }, { nowMs: nowMs + 1, storageDir: ownDir })
+
+  let searchCalls = 0
+  const history = {
+    ...fakeHistory({ events: [] }),
+    getSessionShadowCutoff: async () => null,
+    getScopeStats: async () => ({ sessions: 3, events: 10 }),
+    searchHistory: async () => {
+      searchCalls += 1
+      return [{ id: 1, sessionId: 'old-s', seq: 9, role: 'user', text: 'Earlier discussion about XYZ987 and KEEP_TOKEN_42' }]
+    },
+  }
+
+  const selectorSeenIds = []
+  let latestSelectorIds = []
+  const host = createHost({
+    hostId: 'test',
+    dataDir: home,
+    history,
+    maxCombinedIndexBytes: 900,
+    maxTurnRecallChars: 1_500,
+    resolveContext: async () => ({
+      writeScope: scopes[0],
+      readScopes: scopes,
+    }),
+    complete: async ({ messages }) => {
+      const prompt = messages.map(m => m.content.map(c => c.text).join('')).join('\n')
+      latestSelectorIds = [...prompt.matchAll(/^- ([^\s]+) \[/gm)].map(m => m[1])
+      selectorSeenIds.push(latestSelectorIds)
+      return {
+        reply: JSON.stringify({
+          selected_memories: ['bot:b1::feedback_long.md', 'bot:b1::user_short.md'],
+        }),
+      }
+    },
+  })
+  t.after(() => host.dispose())
+
+  // Turn 1: feedback_long.md is truncated to fit 1500 chars while user_short.md fits whole via priority reserve
+  // (leaving < 200 chars for history). Verify multi-scope combined index cap, head+tail preservation,
+  // middle omission, and history skip below 200.
+  const turn1 = await host.prepareTurn({
+    sessionId: 's1',
+    turn: 1,
+    epoch: 0,
+    userText: 'earlier do you remember XYZ987?',
+  })
+  assert.ok(Buffer.byteLength(turn1.residentIndex.replace(/^Auto-memory index[^\n]*\n/, ''), 'utf8') <= 900)
+  assert.match(turn1.recalledText, /INTRO_LINE_ALPHA/)
+  assert.match(turn1.recalledText, /TAIL_MUST_NOT_DROP_RULE/)
+  assert.match(turn1.recalledText, /KEEP_USER_99/)
+  assert.equal(turn1.recalledText.includes('MIDDLE_SECRET_IDENT_XYZ987'), false)
+  assert.ok(1_500 - turn1.recalledText.length < MIN_AUTO_HISTORY_BUDGET)
+  assert.equal(searchCalls, 0, 'history lookup must be skipped when remaining joint budget < 200')
+  assert.equal(turn1.historyText, '')
+
+  // Turn 2: truncated feedback_long.md must STILL be eligible in selector manifest, while fully rendered user_short.md is suppressed.
+  await host.prepareTurn({
+    sessionId: 's1',
+    turn: 2,
+    epoch: 0,
+    userText: 'earlier remind me about KEEP_USER_99',
+  })
+  assert.ok(latestSelectorIds.includes('bot:b1::feedback_long.md'), 'truncated memory must not be marked fully surfaced')
+  assert.equal(latestSelectorIds.includes('bot:b1::user_short.md'), false, 'fully rendered memory must be marked surfaced')
+
+  // Coverage Gate with omitted memory: remaining budget >= 200 after omitting large non-priority memory.
+  // Query references OMIT_ONLY_TOKEN_777 present in omitted memory body + description -> history lookup MUST run.
+  writeMemoryFile(home, 'bot:b1', {
+    file: 'project_omitted.md', name: 'OmittedBig', description: 'Contains OMIT_ONLY_TOKEN_777', type: 'project',
+    content: `OMIT_ONLY_TOKEN_777 ${'PAD '.repeat(300)}`,
+  }, { nowMs: nowMs + 2, storageDir: ownDir })
+  let omitSearchCalls = 0
+  const hostOmit = createHost({
+    hostId: 'test-omit',
+    dataDir: home,
+    history: {
+      ...history,
+      searchHistory: async () => {
+        omitSearchCalls += 1
+        return [{ id: 3, sessionId: 'old-s', seq: 11, role: 'user', text: 'History hit OMIT_ONLY_TOKEN_777' }]
+      },
+    },
+    maxTurnRecallChars: 800,
+    resolveContext: async () => ({
+      writeScope: scopes[0],
+      readScopes: [scopes[0]],
+    }),
+    complete: async () => ({
+      reply: JSON.stringify({ selected_memories: ['project_short.md', 'project_omitted.md'] }),
+    }),
+  })
+  t.after(() => hostOmit.dispose())
+  const omitTurn = await hostOmit.prepareTurn({
+    sessionId: 's-omit',
+    turn: 1,
+    epoch: 0,
+    userText: 'earlier do you remember OMIT_ONLY_TOKEN_777?',
+  })
+  assert.equal(omitTurn.recalledText.includes('OMIT_ONLY_TOKEN_777'), false)
+  assert.match(omitTurn.recalledText, /project_omitted\.md/)
+  assert.equal(omitSearchCalls, 1, 'omitted memory token must not trigger Coverage Gate suppression')
+  assert.ok(omitTurn.historyCount >= 1)
+  const omitJointLen = omitTurn.recalledText.length + (omitTurn.recalledText && omitTurn.historyText ? 2 : 0) + omitTurn.historyText.length
+  assert.ok(omitJointLen <= 800, `joint recall length ${omitJointLen} exceeded 800`)
+
+  // Verify Coverage Gate DOES suppress history when the queried token is present in retained text.
+  let gateSearchCalls = 0
+  const hostGate = createHost({
+    hostId: 'test-gate',
+    dataDir: home,
+    history: {
+      ...history,
+      searchHistory: async () => {
+        gateSearchCalls += 1
+        return [{ id: 2, sessionId: 'old-s', seq: 10, role: 'user', text: 'History hit KEEP_TOKEN_42' }]
+      },
+    },
+    maxTurnRecallChars: 1_500,
+    resolveContext: async () => ({
+      writeScope: scopes[0],
+      readScopes: [scopes[0]],
+    }),
+    complete: async () => ({
+      reply: JSON.stringify({ selected_memories: ['project_short.md'] }),
+    }),
+  })
+  t.after(() => hostGate.dispose())
+  const gateTurn = await hostGate.prepareTurn({
+    sessionId: 's-gate',
+    turn: 1,
+    epoch: 0,
+    userText: 'earlier do you remember KEEP_TOKEN_42?',
+  })
+  assert.equal(gateSearchCalls, 0, 'retained token must suppress redundant cross-session history')
+  assert.equal(gateTurn.historyText, '')
+
+  // Verify createMemoryService(ctx, config) accepts maxTurnRecallChars override,
+  // truncates with scopeKey hint, and skips history when remaining < 200.
+  const svc = createMemoryService(null, {
+    dataDir: join(home, 'svc'),
+    maxCombinedIndexBytes: 900,
+    maxTurnRecallChars: 480,
+    complete: async () => ({ reply: JSON.stringify({ selected_memories: ['project_long.md'] }) }),
+  })
+  t.after(() => svc.dispose())
+  await svc.writeMemory('global', {
+    file: 'project_long.md',
+    name: 'LongProject',
+    type: 'project',
+    description: 'Long retained fact',
+    content: `SVC_HEAD\n${'A'.repeat(1200)}\nTRAILING_RULE_KEEP`,
+  })
+  const svcTurn = await svc.prepareTurnContext({
+    session: { id: 'svc-s1' },
+    turn: 1,
+    step: 1,
+    userText: 'earlier do you remember something?',
+  })
+  assert.ok(svcTurn, 'prepareTurnContext must return formatted turn context')
+  assert.ok(svcTurn.recalledText.length <= 480, `expected <= 480, got ${svcTurn.recalledText.length}`)
+  assert.match(svcTurn.recalledText, /TRAILING_RULE_KEEP/)
+  assert.match(svcTurn.recalledText, /memory_read\(\{"file":"project_long\.md"\}\)/)
+  assert.equal(svcTurn.historyText, '')
+})
+
+test('Coverage Gate ignores filename, workspace, and header metadata plus excised middle (#8)', async t => {
+  const { home } = tempHome(t)
+  const nowMs = Date.UTC(2026, 11, 23, 4, 0, 0)
+  const ownDir = join(home, 'own')
+  const ownScope = { scopeKey: 'bot:b1', label: 'Own', kind: 'bot', toolScope: 'own', storageDir: ownDir }
+
+  // Identifier XYZ987 appears ONLY in filename, name, workspace, and description — never in body.
+  writeMemoryFile(home, 'bot:b1', {
+    file: 'project_XYZ987.md',
+    name: 'XYZ987 Metadata',
+    description: 'Mentions XYZ987 only in metadata',
+    workspace: 'XYZ987',
+    type: 'project',
+    content: 'General deployment checklist.',
+  }, { nowMs, storageDir: ownDir })
+
+  // Verify retainedMemoryText strips metadata headers for both full and truncated entries.
+  const recallMeta = formatRecalledMemories({
+    selectedMemories: [{
+      selectionId: 'project_XYZ987.md',
+      scopeKey: 'bot:b1',
+      scopeLabel: 'Own',
+      toolScope: 'own',
+      file: 'project_XYZ987.md',
+      name: 'XYZ987 Metadata',
+      workspace: 'XYZ987',
+      type: 'project',
+      modifiedMs: nowMs,
+      stale: true,
+      staleWarning: 'Old warning XYZ987',
+      content: 'General deployment checklist.',
+    }],
+    maxChars: 2_000,
+  })
+  assert.equal(recallMeta.retainedMemoryText, 'General deployment checklist.')
+  assert.equal(recallMeta.retainedMemoryText.includes('XYZ987'), false)
+
+  let searchCalls = 0
+  const host = createHost({
+    hostId: 'test-meta-gate',
+    dataDir: home,
+    history: {
+      ...fakeHistory({ events: [] }),
+      getSessionShadowCutoff: async () => null,
+      getScopeStats: async () => ({ sessions: 2, events: 8 }),
+      searchHistory: async () => {
+        searchCalls += 1
+        return [{ id: 1, sessionId: 'old-s', seq: 4, role: 'user', text: 'Archived note mentioning XYZ987' }]
+      },
+    },
+    maxTurnRecallChars: 2_000,
+    resolveContext: async () => ({ writeScope: ownScope, readScopes: [ownScope] }),
+    complete: async () => ({ reply: JSON.stringify({ selected_memories: ['project_XYZ987.md'] }) }),
+  })
+  t.after(() => host.dispose())
+
+  const turn = await host.prepareTurn({
+    sessionId: 's-meta',
+    turn: 1,
+    epoch: 0,
+    userText: 'earlier do you remember XYZ987?',
+  })
+  assert.equal(searchCalls, 1, 'metadata-only XYZ987 must not suppress cross-session history lookup')
+  assert.ok(turn.historyCount >= 1)
+  assert.match(turn.historyText, /Archived note mentioning XYZ987/)
+
+  // Also confirm excised middle of a truncated memory body is excluded from retainedMemoryText.
+  const midFiller = 'FILL '.repeat(220)
+  const recallTrunc = formatRecalledMemories({
+    selectedMemories: [{
+      selectionId: 'feedback_mid.md',
+      scopeKey: 'team',
+      scopeLabel: 'Team memory',
+      toolScope: 'team',
+      file: 'feedback_mid.md',
+      name: 'MidRule XYZ987',
+      type: 'feedback',
+      modifiedMs: nowMs,
+      content: `HEAD_KEEP\n${midFiller}\nMID_EXCISED_XYZ987\n${midFiller}\nTAIL_KEEP`,
+    }],
+    maxChars: 900,
+  })
+  assert.equal(recallTrunc.retainedMemoryText.includes('XYZ987'), false)
+  assert.equal(recallTrunc.retainedMemoryText.includes('MID_EXCISED_XYZ987'), false)
+  assert.match(recallTrunc.retainedMemoryText, /HEAD_KEEP/)
+  assert.match(recallTrunc.retainedMemoryText, /TAIL_KEEP/)
+})
+
+test('multi-scope truncation and omission notices emit valid memory_read JSON hints and obey maxTurnRecallChars (#9)', async t => {
+  const { home } = tempHome(t)
+  const nowMs = Date.UTC(2026, 11, 23, 5, 0, 0)
+  const ownDir = join(home, 'own')
+  const groupDir = join(home, 'group')
+  const teamDir = join(home, 'team')
+  const scopes = [
+    { scopeKey: 'bot:b1', label: 'My Bot', kind: 'bot', toolScope: 'own', storageDir: ownDir },
+    { scopeKey: 'group:r1', label: 'Launch Room', kind: 'group', toolScope: 'group', storageDir: groupDir },
+    { scopeKey: 'team', label: 'Team memory', kind: 'team', toolScope: 'team', storageDir: teamDir },
+  ]
+
+  writeMemoryFile(home, 'team', {
+    file: 'x.md',
+    name: 'Team Big Rule',
+    type: 'feedback',
+    description: 'Large shared rule',
+    content: `TEAM_HEAD\n${'RULE '.repeat(350)}\nTEAM_TAIL`,
+  }, { nowMs, storageDir: teamDir })
+  writeMemoryFile(home, 'group:r1', {
+    file: 'y.md',
+    name: 'Group Big Note',
+    type: 'project',
+    description: 'Large group context',
+    content: `GROUP_HEAD\n${'NOTE '.repeat(350)}\nGROUP_TAIL`,
+  }, { nowMs, storageDir: groupDir })
+
+  const maxTurnRecallChars = 950
+  const host = createHost({
+    hostId: 'test-tool-scope',
+    dataDir: home,
+    history: {
+      ...fakeHistory({ events: [] }),
+      getSessionShadowCutoff: async () => null,
+      getScopeStats: async () => ({ sessions: 2, events: 4 }),
+      searchHistory: async () => [{ id: 1, sessionId: 'old', seq: 2, role: 'user', text: 'History snippet' }],
+    },
+    maxTurnRecallChars,
+    resolveContext: async () => ({ writeScope: scopes[1], readScopes: scopes }),
+    complete: async () => ({ reply: JSON.stringify({ selected_memories: ['team::x.md', 'group:r1::y.md'] }) }),
+  })
+  t.after(() => host.dispose())
+
+  const turn = await host.prepareTurn({
+    sessionId: 's-scope-hints',
+    turn: 1,
+    epoch: 0,
+    userText: 'earlier what did we decide?',
+  })
+  assert.ok(turn.recalledText.includes('memory_read({"scope":"team","file":"x.md"})'), turn.recalledText)
+  assert.ok(turn.recalledText.includes('memory_read({"scope":"group","file":"y.md"})'), turn.recalledText)
+  assert.equal(turn.recalledText.includes('"scope":"Team memory"'), false)
+  assert.equal(turn.recalledText.includes('"scope":"Launch Room"'), false)
+  const jointLen = turn.recalledText.length + (turn.recalledText && turn.historyText ? 2 : 0) + turn.historyText.length
+  assert.ok(jointLen <= maxTurnRecallChars, `expected <= ${maxTurnRecallChars}, got ${jointLen}`)
+})
+
+test('boundExcerptText avoids unpaired UTF-16 surrogates when truncating at emoji boundaries (#17)', () => {
+  const unpairedRe = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+  const text = `${'a'.repeat(59)}😀${'b'.repeat(20)}`
+
+  // maxChars=61 puts slice end (60) directly between the high and low surrogate of '😀'.
+  const cut61 = boundExcerptText(text, 61)
+  assert.ok(cut61.length <= 61)
+  assert.equal(unpairedRe.test(cut61), false, `unpaired surrogate in ${JSON.stringify(cut61)}`)
+  assert.equal(cut61.endsWith('…'), true)
+  assert.equal(cut61, `${'a'.repeat(59)}…`)
+
+  // maxChars=62 fits the entire emoji plus ellipsis cleanly.
+  const cut62 = boundExcerptText(text, 62)
+  assert.equal(cut62, `${'a'.repeat(59)}😀…`)
+  assert.equal(unpairedRe.test(cut62), false)
+
+  // Degenerate tiny limits.
+  assert.equal(boundExcerptText(text, 1), '…')
+  assert.equal(boundExcerptText(text, 0), '')
+})
+
+test('High 4: createHost.clearScope(team) during selectAutomaticHistory discards stale prepareTurn result', async t => {
+  const { home } = tempHome(t)
+  const nowMs = Date.UTC(2026, 11, 24, 1, 0, 0)
+  const ownDir = join(home, 'own')
+  const teamDir = join(home, 'team')
+  const ownScope = { scopeKey: 'bot:b1', label: 'Own', kind: 'bot', toolScope: 'own', storageDir: ownDir }
+  const teamScope = { scopeKey: 'team', label: 'Team memory', kind: 'team', toolScope: 'team', storageDir: teamDir }
+
+  writeMemoryFile(home, 'team', {
+    file: 'feedback_team.md',
+    name: 'Shared Rule',
+    type: 'feedback',
+    description: 'Shared policy before clear',
+    content: 'OLD_TEAM_CONTENT_MARKER',
+  }, { nowMs, storageDir: teamDir })
+
+  let signalEntered
+  let releaseSearch
+  const entered = new Promise((resolve) => { signalEntered = resolve })
+  const gate = new Promise((resolve) => { releaseSearch = resolve })
+  let searchCount = 0
+
+  const host = createHost({
+    hostId: 'test-high4',
+    dataDir: home,
+    history: {
+      ...fakeHistory({ events: [] }),
+      getSessionShadowCutoff: async () => null,
+      getScopeStats: async () => ({ sessions: 2, events: 5 }),
+      searchHistory: async () => {
+        searchCount += 1
+        if (searchCount === 1) {
+          signalEntered()
+          await gate
+        }
+        return [{ id: 1, sessionId: 'old', seq: 1, role: 'user', text: 'Earlier team note' }]
+      },
+    },
+    resolveContext: async () => ({ writeScope: ownScope, readScopes: [ownScope, teamScope] }),
+    complete: async () => ({ reply: JSON.stringify({ selected_memories: ['team::feedback_team.md'] }) }),
+  })
+  t.after(() => host.dispose())
+
+  const inFlight = host.prepareTurn({
+    sessionId: 's-high4',
+    turn: 1,
+    epoch: 0,
+    userText: 'earlier what did we agree on?',
+  })
+  await entered
+  await host.clearScope(teamScope, { source: 'test-clear' })
+  releaseSearch()
+
+  const stale = await inFlight
+  assert.equal(stale, null, 'prepareTurn must return null when a watched scope was cleared mid-flight')
+
+  const next = await host.prepareTurn({
+    sessionId: 's-high4',
+    turn: 2,
+    epoch: 0,
+    userText: 'earlier what did we agree on?',
+  })
+  assert.ok(next)
+  assert.equal(next.residentIndex.includes('OLD_TEAM_CONTENT_MARKER'), false)
+  assert.equal(next.residentIndex.includes('feedback_team.md'), false)
+  assert.equal(next.recalledText.includes('OLD_TEAM_CONTENT_MARKER'), false)
+})
+
+test('Pending 1: overlapping prepareTurn calls across epoch 0 -> 1 discard the older call and preserve epoch 1 state', async t => {
+  const { home } = tempHome(t)
+  const nowMs = Date.UTC(2026, 11, 24, 2, 0, 0)
+  const ownDir = join(home, 'own')
+  const ownScope = { scopeKey: 'bot:b1', label: 'Own', kind: 'bot', toolScope: 'own', storageDir: ownDir }
+
+  writeMemoryFile(home, 'bot:b1', {
+    file: 'project_overlap.md',
+    name: 'Overlap Fact',
+    type: 'project',
+    description: 'Fact tested across overlapping epochs',
+    content: 'OVERLAP_FACT_BODY',
+  }, { nowMs, storageDir: ownDir })
+
+  let signalFirstEntered
+  let releaseFirst
+  const firstEntered = new Promise((resolve) => { signalFirstEntered = resolve })
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve })
+  let callIndex = 0
+  const seenManifests = []
+
+  const host = createHost({
+    hostId: 'test-pending1',
+    dataDir: home,
+    history: fakeHistory({ events: [] }),
+    resolveContext: async () => ({ writeScope: ownScope, readScopes: [ownScope] }),
+    complete: async ({ messages }) => {
+      const idx = callIndex++
+      const prompt = messages.map(m => m.content.map(c => c.text).join('')).join('\n')
+      seenManifests.push([...prompt.matchAll(/^- ([^\s]+) \[/gm)].map(m => m[1]))
+      if (idx === 0) {
+        signalFirstEntered()
+        await firstGate
+      }
+      return { reply: JSON.stringify({ selected_memories: ['project_overlap.md'] }) }
+    },
+  })
+  t.after(() => host.dispose())
+
+  const call0 = host.prepareTurn({
+    sessionId: 's-overlap',
+    turn: 1,
+    epoch: 0,
+    userText: 'Tell me about overlap fact at epoch 0',
+  })
+  await firstEntered
+
+  const res1 = await host.prepareTurn({
+    sessionId: 's-overlap',
+    turn: 2,
+    epoch: 1,
+    userText: 'Tell me about overlap fact at epoch 1',
+  })
+  assert.ok(res1)
+  assert.match(res1.residentIndex, /project_overlap\.md/)
+  assert.match(res1.recalledText, /OVERLAP_FACT_BODY/)
+
+  releaseFirst()
+  const res0 = await call0
+  assert.equal(res0, null, 'older overlapping prepareTurn at epoch 0 must return null')
+
+  // Verify epoch 1 state stayed intact: next epoch 1 turn does NOT re-emit index and treats project_overlap.md as already surfaced.
+  const res2 = await host.prepareTurn({
+    sessionId: 's-overlap',
+    turn: 3,
+    epoch: 1,
+    userText: 'Follow up at epoch 1',
+  })
+  assert.ok(res2)
+  assert.equal(res2.residentIndex, '')
+  assert.equal(res2.recalledText, '')
+  assert.equal(callIndex, 2, 'epoch 1 surfacedFiles must stay intact so selector is not re-run')
+})
+
+test('Medium 10: default 8000 recall budget reserves tail omit notices so trailing memories never disappear silently', () => {
+  const nowMs = Date.UTC(2026, 11, 24, 3, 0, 0)
+  const mem1 = {
+    selectionId: 'own::project_1.md',
+    scopeKey: 'bot:b1',
+    scopeLabel: 'Own',
+    toolScope: 'own',
+    file: 'project_1.md',
+    name: 'Big One',
+    type: 'project',
+    modifiedMs: nowMs,
+    content: 'A'.repeat(7_780),
+  }
+  const mem2Small = {
+    selectionId: 'own::project_2.md',
+    scopeKey: 'bot:b1',
+    scopeLabel: 'Own',
+    toolScope: 'own',
+    file: 'project_2.md',
+    name: 'Small Two',
+    type: 'project',
+    modifiedMs: nowMs,
+    content: 'B'.repeat(30),
+  }
+  const mem3Large = {
+    selectionId: 'team::project_3.md',
+    scopeKey: 'team',
+    scopeLabel: 'Team memory',
+    toolScope: 'team',
+    file: 'project_3.md',
+    name: 'Large Three',
+    type: 'project',
+    modifiedMs: nowMs,
+    content: 'C'.repeat(1_200),
+  }
+
+  const resSmall = formatRecalledMemories({ selectedMemories: [mem1, mem2Small, mem3Large] })
+  assert.ok(resSmall.recalledText.length <= 8_000, `expected <= 8000, got ${resSmall.recalledText.length}`)
+  assert.equal(resSmall.entries[0].truncated, true, 'first large memory must truncate to leave room for tail notices')
+  assert.match(resSmall.entries[0].renderedBlock, /memory_read\(\{"scope":"own","file":"project_1\.md"\}\)/)
+  assert.ok(resSmall.entries[1].renderedBlock.length > 0, 'memory 2 must not disappear silently')
+  assert.ok(resSmall.entries[2].renderedBlock.length > 0, 'memory 3 must not disappear silently')
+  assert.match(resSmall.entries[2].renderedBlock, /memory_read\(\{"scope":"team","file":"project_3\.md"\}\)/)
+
+  const mem2Large = { ...mem2Small, content: 'B'.repeat(900) }
+  const resBothOmit = formatRecalledMemories({ selectedMemories: [mem1, mem2Large, mem3Large] })
+  assert.ok(resBothOmit.recalledText.length <= 8_000)
+  assert.equal(resBothOmit.entries[0].truncated, true)
+  assert.match(resBothOmit.entries[1].renderedBlock, /memory_read\(\{"scope":"own","file":"project_2\.md"\}\)/)
+  assert.match(resBothOmit.entries[2].renderedBlock, /memory_read\(\{"scope":"team","file":"project_3\.md"\}\)/)
+})
+
+test('Low 13: buildIndexContent slices emojis straddling code units 178..179 safely', () => {
+  const prefix = '- [N](a.md) — '
+  const descPadLen = 178 - prefix.length
+  const entry = buildIndexContent([{
+    file: 'a.md',
+    name: 'N',
+    description: `${'x'.repeat(descPadLen)}😀${'y'.repeat(20)}`,
+    modifiedMs: 1,
+  }])
+  assert.ok(entry.length <= 180, `expected <= 180, got ${entry.length}`)
+  assert.equal(entry.endsWith('…'), true)
+  assert.equal(entry.isWellFormed(), true, `unpaired UTF-16 surrogate in ${JSON.stringify(entry)}`)
+})
+
+test('Round-3: write, delete, and setPinned invalidate in-flight prepareTurn on watched scope', async t => {
+  for (const op of ['write', 'delete', 'pin']) {
+    const { home } = tempHome(t)
+    const nowMs = Date.UTC(2026, 11, 24, 4, 0, 0)
+    const ownDir = join(home, 'own')
+    const teamDir = join(home, 'team')
+    const ownScope = { scopeKey: 'bot:b1', label: 'Own', kind: 'bot', toolScope: 'own', storageDir: ownDir }
+    const teamScope = { scopeKey: 'team', label: 'Team memory', kind: 'team', toolScope: 'team', storageDir: teamDir }
+
+    writeMemoryFile(home, 'team', {
+      file: 'feedback_mut.md',
+      name: 'Mut Rule',
+      type: 'feedback',
+      description: 'BEFORE_MUTATION_DESC',
+      content: 'BEFORE_MUTATION_BODY',
+    }, { nowMs, storageDir: teamDir })
+
+    let signalEntered
+    let releaseComplete
+    let first = true
+    const entered = new Promise((resolve) => { signalEntered = resolve })
+    const gate = new Promise((resolve) => { releaseComplete = resolve })
+
+    const host = createHost({
+      hostId: `test-mut-${op}`,
+      dataDir: home,
+      history: fakeHistory({ events: [] }),
+      resolveContext: async () => ({ writeScope: ownScope, readScopes: [ownScope, teamScope] }),
+      complete: async () => {
+        if (first) {
+          first = false
+          signalEntered()
+          await gate
+        }
+        return { reply: JSON.stringify({ selected_memories: ['team::feedback_mut.md'] }) }
+      },
+    })
+    t.after(() => host.dispose())
+
+    const inFlight = host.prepareTurn({
+      sessionId: 's-mut',
+      turn: 1,
+      epoch: 0,
+      userText: 'Tell me about mut rule',
+    })
+    await entered
+    if (op === 'write') {
+      await host.write(teamScope, {
+        file: 'feedback_mut.md',
+        name: 'Mut Rule',
+        type: 'feedback',
+        description: 'AFTER_WRITE_DESC',
+        content: 'AFTER_WRITE_BODY',
+      })
+    } else if (op === 'delete') {
+      await host.delete(teamScope, 'feedback_mut.md')
+    } else {
+      await host.setPinned(teamScope, 'feedback_mut.md', true)
+    }
+    releaseComplete()
+
+    const stale = await inFlight
+    assert.equal(stale, null, `in-flight prepareTurn must return null after ${op} on team scope`)
+
+    const next = await host.prepareTurn({
+      sessionId: 's-mut',
+      turn: 2,
+      epoch: 0,
+      userText: 'Tell me about mut rule again',
+    })
+    assert.ok(next)
+    if (op === 'write') {
+      assert.match(next.residentIndex, /AFTER_WRITE_DESC/)
+      assert.equal(next.residentIndex.includes('BEFORE_MUTATION_DESC'), false)
+    } else if (op === 'delete') {
+      assert.equal(next.residentIndex.includes('feedback_mut.md'), false)
+    } else {
+      assert.match(next.residentIndex, /\[pinned\]/)
+    }
+  }
+})
+
+test('Round-3: verbose omitLine reserves compactOmitLine budget so 4th project memory never disappears', () => {
+  const nowMs = Date.UTC(2026, 11, 24, 5, 0, 0)
+  const makeProj = (i, len) => ({
+    selectionId: `own::p${i}.md`,
+    scopeKey: 'bot:b1',
+    scopeLabel: 'Own',
+    toolScope: 'own',
+    file: `p${i}.md`,
+    name: `Project ${i}`,
+    type: 'project',
+    modifiedMs: nowMs,
+    content: String.fromCharCode(65 + i).repeat(len),
+  })
+  const res = formatRecalledMemories({
+    selectedMemories: [makeProj(0, 7505), makeProj(1, 1000), makeProj(2, 1000), makeProj(3, 1000)],
+  })
+  assert.ok(res.recalledText.length <= 8_000, `expected <= 8000, got ${res.recalledText.length}`)
+  assert.ok(res.entries[0].renderedBlock.length > 0, 'p0.md must render')
+  for (const idx of [1, 2, 3]) {
+    assert.equal(res.entries[idx].omitted, true, `p${idx}.md should be omitted`)
+    assert.ok(res.entries[idx].renderedBlock.length > 0, `p${idx}.md must not be dropped silently`)
+    assert.match(
+      res.entries[idx].renderedBlock,
+      new RegExp(`memory_read\\(\\{"scope":"own","file":"p${idx}\\.md"\\}\\)`),
+    )
+  }
+
+  // When p0 exceeds budget even with compact tail reserves, p0 truncates and p1..p3 still appear.
+  const resTrunc = formatRecalledMemories({
+    selectedMemories: [makeProj(0, 7780), makeProj(1, 1000), makeProj(2, 1000), makeProj(3, 1000)],
+  })
+  assert.ok(resTrunc.recalledText.length <= 8_000)
+  assert.equal(resTrunc.entries[0].truncated, true)
+  for (const idx of [1, 2, 3]) {
+    assert.equal(resTrunc.entries[idx].omitted, true)
+    assert.match(
+      resTrunc.entries[idx].renderedBlock,
+      new RegExp(`memory_read\\(\\{"scope":"own","file":"p${idx}\\.md"\\}\\)`),
+    )
+  }
+})
+
+test('Round-3: parseFrontmatter firstNonEmptyLine and buildIndexContent stay well-formed with emoji at cut boundary', () => {
+  const parsed = parseFrontmatter(`${'x'.repeat(158)}😀more`, 'emoji.md', 1)
+  assert.equal(parsed.description.isWellFormed(), true, `unpaired surrogate in description: ${JSON.stringify(parsed.description)}`)
+  const indexLine = buildIndexContent([parsed])
+  assert.equal(indexLine.isWellFormed(), true, `unpaired surrogate in index: ${JSON.stringify(indexLine)}`)
 })

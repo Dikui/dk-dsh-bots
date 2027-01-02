@@ -10,22 +10,29 @@ import {
   isIdentifierTerm,
 } from './history-store.js'
 import {
+  HISTORY_HEADER,
+  MAX_TURN_RECALL_CHARS,
+  MIN_AUTO_HISTORY_BUDGET,
   completeLlm,
   expandHistoryQueries,
   extractMemories,
   findRelevantMemories,
   formatMemoryContext,
+  formatRecalledMemories,
   isTrivialConfirmation,
   runAutoDream,
+  safeSliceEnd,
 } from './memory-engine.js'
 import {
   DREAM_MIN_COMPACTIONS,
   DREAM_MIN_HOURS,
   DREAM_MIN_SESSIONS,
   DREAM_MIN_TURNS,
+  MAX_COMBINED_INDEX_BYTES,
   MEMORY_TYPES,
   archiveScopeMemory,
   clearScopeMemory,
+  combineScopeIndexes,
   deleteMemoryFile,
   evaluateDreamGates,
   listDreamBackups,
@@ -77,10 +84,12 @@ export function extractTextFromContent(content) {
   return parts.join('\n').trim()
 }
 
-function boundExcerptText(text, maxChars = 900) {
+export function boundExcerptText(text, maxChars = 900) {
   const clean = String(text ?? '').trim()
+  if (maxChars <= 0) return ''
   if (clean.length <= maxChars) return clean
-  return `${clean.slice(0, maxChars - 1)}…`
+  if (maxChars === 1) return '…'
+  return `${safeSliceEnd(clean, maxChars - 1)}…`
 }
 
 function codedError(code, message) {
@@ -97,12 +106,18 @@ async function selectAutomaticHistory({
   sessionId,
   query,
   selectedMemories = [],
+  retainedMemoryText = null,
+  maxChars = MAX_AUTO_HISTORY_CHARS,
   modelSelection,
   signal,
   expandTimeoutMs = 8_000,
 }) {
   const cleanQuery = String(query ?? '').trim()
-  if (!cleanQuery || !historyStore) return []
+  const effectiveMaxChars =
+    typeof maxChars === 'number' && Number.isFinite(maxChars)
+      ? Math.max(0, Math.floor(maxChars))
+      : MAX_AUTO_HISTORY_CHARS
+  if (!cleanQuery || !historyStore || effectiveMaxChars < MIN_AUTO_HISTORY_BUDGET) return []
 
   const shadowCutoff = await historyStore.getSessionShadowCutoff(sessionId)
   const stats = await historyStore.getScopeStats(scopeKey)
@@ -112,15 +127,20 @@ async function selectAutomaticHistory({
   }
 
   // Curated-Memory Coverage Gate (non-compacted cross-session only):
-  // When selected durable memories already cover the queried entities, avoid injecting
+  // When actually retained memory text already covers the queried entities, avoid injecting
   // redundant raw cross-session transcripts that can reintroduce old/distractor text.
-  if (shadowCutoff == null && Array.isArray(selectedMemories) && selectedMemories.length > 0) {
+  const hasRetainedTextArg = typeof retainedMemoryText === 'string'
+  const hasMemoryContext = hasRetainedTextArg
+    ? retainedMemoryText.trim().length > 0
+    : Array.isArray(selectedMemories) && selectedMemories.length > 0
+  if (shadowCutoff == null && hasMemoryContext) {
     const queryTerms = extractSearchTerms(cleanQuery)
     if (queryTerms.length > 0) {
-      const memBlob = selectedMemories
-        .map((m) => `${m.name || ''}\n${m.description || ''}\n${m.content || ''}`)
-        .join('\n')
-        .toLowerCase()
+      const memBlob = (
+        hasRetainedTextArg
+          ? retainedMemoryText
+          : selectedMemories.map((m) => `${m.name || ''}\n${m.description || ''}\n${m.content || ''}`).join('\n')
+      ).toLowerCase()
       const identTerms = queryTerms.filter(isIdentifierTerm)
       const asciiTerms = queryTerms.filter((t) => /^[a-zA-Z0-9._:/-]+$/.test(t))
       const nonAsciiTerms = queryTerms.filter((t) => !/^[a-zA-Z0-9._:/-]+$/.test(t))
@@ -253,14 +273,23 @@ async function selectAutomaticHistory({
     )
   }
 
-  // Enforce total character budget across historical excerpts
+  // Enforce exact rendered character budget across historical excerpts
   const bounded = []
-  let usedChars = 0
+  let usedChars = HISTORY_HEADER.length
   for (const item of collected) {
-    const len = item.text.length + 64
-    if (bounded.length > 0 && usedChars + len > MAX_AUTO_HISTORY_CHARS) break
-    bounded.push(item)
-    usedChars += len
+    const cleanText = String(item.text ?? '').trim()
+    const linePrefix = `- [Session ${item.sessionId} #${item.seq} ${item.role}${item.toolName ? `:${item.toolName}` : ''}] `
+    const fullCost = 2 + linePrefix.length + cleanText.length
+    if (usedChars + fullCost <= effectiveMaxChars) {
+      bounded.push({ ...item, text: cleanText })
+      usedChars += fullCost
+      continue
+    }
+    const availForText = effectiveMaxChars - usedChars - 2 - linePrefix.length
+    if (availForText >= 40) {
+      bounded.push({ ...item, text: boundExcerptText(cleanText, availForText) })
+    }
+    break
   }
   return bounded
 }
@@ -282,6 +311,10 @@ export function createMemoryService(ctx, config = {}) {
     typeof config?.expandTimeoutMs === 'number' && Number.isFinite(config.expandTimeoutMs)
       ? Math.max(10, config.expandTimeoutMs)
       : 4_000
+  const maxTurnRecallChars =
+    typeof config?.maxTurnRecallChars === 'number' && Number.isFinite(config.maxTurnRecallChars) && config.maxTurnRecallChars > 0
+      ? Math.floor(config.maxTurnRecallChars)
+      : MAX_TURN_RECALL_CHARS
   // A function lets a host follow preference changes without recreating the
   // service. An explicit config false still wins over any live preference.
   const autoDreamEnabled = () => {
@@ -297,7 +330,23 @@ export function createMemoryService(ctx, config = {}) {
 
   const scopeQueues = new Map()
   const sessionStates = new Map()
+  const scopeGenerations = new Map()
   const scopeLabels = new Map()
+  function bumpScopeGeneration(scopeKey) {
+    if (typeof scopeKey !== 'string' || !scopeKey) return
+    scopeGenerations.set(scopeKey, (scopeGenerations.get(scopeKey) ?? 0) + 1)
+  }
+
+  function invalidateSessionsForScope(scopeKey) {
+    bumpScopeGeneration(scopeKey)
+    for (const state of sessionStates.values()) {
+      if (state.scopeKey === scopeKey) {
+        state.generation += 1
+        state.indexInjected = false
+        state.surfacedFiles.clear()
+      }
+    }
+  }
   const capabilities = {
     service: true,
     tools: false,
@@ -346,6 +395,7 @@ export function createMemoryService(ctx, config = {}) {
         scopeKey: scope.scopeKey,
         label: scope.label,
         rootPath: scope.rootPath,
+        generation: 0,
         lastSurfaceGen: 0,
         indexInjected: false,
         surfacedFiles: new Map(),
@@ -414,6 +464,7 @@ export function createMemoryService(ctx, config = {}) {
         label: label ?? metaInfo?.label,
         rootPath: rootPath ?? metaInfo?.rootPath,
       })
+      invalidateSessionsForScope(safeKey)
       if (sessionId) {
         const state = getOrCreateState(sessionId, {
           scopeKey: safeKey,
@@ -433,6 +484,9 @@ export function createMemoryService(ctx, config = {}) {
     const safeKey = normalizeScopeId(scopeKey)
     return enqueueScope(safeKey, async () => {
       const deleted = deleteMemoryFile(dataDir, safeKey, file, { nowMs: now(), archive })
+      if (deleted) {
+        invalidateSessionsForScope(safeKey)
+      }
       if (sessionId) {
         const state = sessionStates.get(sessionId)
         if (state) {
@@ -454,12 +508,7 @@ export function createMemoryService(ctx, config = {}) {
     const safeKey = normalizeScopeId(scopeKey)
     return enqueueScope(safeKey, async () => {
       const result = rollbackDreamBackup(dataDir, safeKey, backupId, { nowMs: now() })
-      for (const state of sessionStates.values()) {
-        if (state.scopeKey === safeKey) {
-          state.indexInjected = false
-          state.surfacedFiles.clear()
-        }
-      }
+      invalidateSessionsForScope(safeKey)
       return result
     })
   }
@@ -542,12 +591,7 @@ export function createMemoryService(ctx, config = {}) {
         signal,
       })
       if (res?.ran && ((res.updated ?? 0) > 0 || (res.deleted ?? 0) > 0)) {
-        for (const state of sessionStates.values()) {
-          if (state.scopeKey === safeKey) {
-            state.indexInjected = false
-            state.surfacedFiles.clear()
-          }
-        }
+        invalidateSessionsForScope(safeKey)
       }
       return res
     })
@@ -715,6 +759,14 @@ export function createMemoryService(ctx, config = {}) {
 
     const scope = resolveScope({ session })
     const state = getOrCreateState(session.id, scope)
+    state.generation += 1
+    const turnGen = state.generation
+    const watchedScopeGen = scopeGenerations.get(scope.scopeKey) ?? 0
+    const isStale = () =>
+      disposed ||
+      sessionStates.get(session.id) !== state ||
+      state.generation !== turnGen ||
+      (scopeGenerations.get(scope.scopeKey) ?? 0) !== watchedScopeGen
     if (Number.isFinite(turn)) state.activeTurn = turn
     if (modelSelection?.provider && modelSelection?.model) {
       state.latestModelSelection = modelSelection
@@ -752,11 +804,31 @@ export function createMemoryService(ctx, config = {}) {
         sessionId: session.id,
       })
       const byFile = new Map(manifest.map((m) => [m.file, m]))
-      selectedMemories = selectedFiles.map((f) => byFile.get(f)).filter(Boolean)
+      selectedMemories = selectedFiles
+        .map((f) => byFile.get(f))
+        .filter(Boolean)
+        .map((m) => ({ ...m, scopeKey: scope.scopeKey }))
     }
+    if (isStale()) return null
+
+    const recallFormatted = formatRecalledMemories({
+      selectedMemories,
+      maxChars: maxTurnRecallChars,
+    })
+    const remainingHistoryBudget = Math.max(
+      0,
+      maxTurnRecallChars - recallFormatted.recalledText.length,
+    )
+    const historyCharLimit =
+      remainingHistoryBudget >= MIN_AUTO_HISTORY_BUDGET
+        ? Math.min(
+            MAX_AUTO_HISTORY_CHARS,
+            Math.max(0, remainingHistoryBudget - (recallFormatted.recalledText ? 2 : 0)),
+          )
+        : 0
 
     const historicalExcerpts =
-      cleanQuery && !trivial
+      cleanQuery && !trivial && historyCharLimit >= MIN_AUTO_HISTORY_BUDGET
         ? await selectAutomaticHistory({
             historyStore,
             complete,
@@ -765,6 +837,8 @@ export function createMemoryService(ctx, config = {}) {
             sessionId: session.id,
             query: cleanQuery,
             selectedMemories,
+            retainedMemoryText: recallFormatted.retainedMemoryText,
+            maxChars: historyCharLimit,
             modelSelection: state.latestModelSelection,
             signal,
             expandTimeoutMs,
@@ -774,16 +848,19 @@ export function createMemoryService(ctx, config = {}) {
     const formatted = formatMemoryContext({
       index,
       selectedMemories,
+      preformattedRecall: recallFormatted,
       historicalExcerpts,
       includeIndex,
+      maxTurnRecallChars,
     })
 
+    if (isStale()) return null
     if (!formatted.text) return null
 
     if (formatted.indexIncluded) {
       state.indexInjected = true
     }
-    for (const m of selectedMemories) {
+    for (const m of formatted.surfacedMemories) {
       state.surfacedFiles.set(m.file, m.modifiedMs)
     }
 
@@ -898,6 +975,15 @@ export function createMemoryService(ctx, config = {}) {
     }
   }
 
+  function disposeSession(sessionId) {
+    if (!sessionId) return
+    const state = sessionStates.get(sessionId)
+    if (!state) return
+    state.generation += 1
+    clearDebounceForSession(state)
+    sessionStates.delete(sessionId)
+  }
+
   function dispose() {
     if (disposed) return
     disposed = true
@@ -905,6 +991,7 @@ export function createMemoryService(ctx, config = {}) {
       clearDebounceForSession(state)
     }
     sessionStates.clear()
+    scopeGenerations.clear()
     historyStore.close()
   }
 
@@ -934,6 +1021,7 @@ export function createMemoryService(ctx, config = {}) {
     getCompactions,
     setActiveTurn,
     getActiveTurn,
+    disposeSession,
     status,
     dispose,
   }
@@ -976,6 +1064,14 @@ export function createHost(adapter) {
     typeof adapter.expandTimeoutMs === 'number' && Number.isFinite(adapter.expandTimeoutMs)
       ? Math.max(10, adapter.expandTimeoutMs)
       : 4_000
+  const maxCombinedIndexBytes =
+    typeof adapter.maxCombinedIndexBytes === 'number' && Number.isFinite(adapter.maxCombinedIndexBytes) && adapter.maxCombinedIndexBytes > 0
+      ? Math.floor(adapter.maxCombinedIndexBytes)
+      : MAX_COMBINED_INDEX_BYTES
+  const maxTurnRecallChars =
+    typeof adapter.maxTurnRecallChars === 'number' && Number.isFinite(adapter.maxTurnRecallChars) && adapter.maxTurnRecallChars > 0
+      ? Math.floor(adapter.maxTurnRecallChars)
+      : MAX_TURN_RECALL_CHARS
   const autoDreamEnabled = () => {
     const legacy = typeof adapter.autoDreamEnabled === 'function'
       ? adapter.autoDreamEnabled()
@@ -1006,7 +1102,13 @@ export function createHost(adapter) {
 
   const scopeQueues = new Map()
   const sessionStates = new Map()
+  const scopeGenerations = new Map()
   let disposed = false
+
+  function bumpScopeGeneration(scopeKey) {
+    if (typeof scopeKey !== 'string' || !scopeKey) return
+    scopeGenerations.set(scopeKey, (scopeGenerations.get(scopeKey) ?? 0) + 1)
+  }
 
   function normalizeScope(scope) {
     if (typeof scope === 'string') {
@@ -1016,6 +1118,7 @@ export function createHost(adapter) {
         label: scopeKey,
         kind: 'workspace',
         storageDir: undefined,
+        toolScope: undefined,
         readonly: false,
       }
     }
@@ -1028,6 +1131,7 @@ export function createHost(adapter) {
       label: typeof scope.label === 'string' && scope.label.trim() ? scope.label.trim() : scopeKey,
       kind: typeof scope.kind === 'string' ? scope.kind : 'workspace',
       storageDir: typeof scope.storageDir === 'string' && scope.storageDir.trim() ? scope.storageDir : undefined,
+      toolScope: typeof scope.toolScope === 'string' && scope.toolScope.trim() ? scope.toolScope.trim() : undefined,
       readonly: scope.readonly === true,
     }
   }
@@ -1053,6 +1157,7 @@ export function createHost(adapter) {
     if (!state) {
       state = {
         sessionId,
+        generation: 0,
         lastEpoch: 0,
         invalidated: false,
         indexInjected: false,
@@ -1150,19 +1255,31 @@ export function createHost(adapter) {
     if (!sessionId) return
     const state = sessionStates.get(sessionId)
     if (!state) return
+    state.generation += 1
     state.invalidated = true
     state.indexInjected = false
     state.surfacedFiles.clear()
   }
 
   function invalidateSessionsForScope(scopeKey) {
+    bumpScopeGeneration(scopeKey)
     for (const state of sessionStates.values()) {
       if (state.readScopeKeys.has(scopeKey) || state.writeScopeKey === scopeKey) {
+        state.generation += 1
         state.invalidated = true
         state.indexInjected = false
         state.surfacedFiles.clear()
       }
     }
+  }
+
+  function disposeSession(sessionId) {
+    if (!sessionId) return
+    const state = sessionStates.get(sessionId)
+    if (!state) return
+    state.generation += 1
+    clearDebounceForSession(state)
+    sessionStates.delete(sessionId)
   }
 
   async function onSessionEvent(session, event) {
@@ -1266,8 +1383,14 @@ export function createHost(adapter) {
     signal,
   } = {}) {
     if (disposed || !sessionId || isSubagentSession(session)) return null
+    const state = getOrCreateSessionState(sessionId)
+    state.generation += 1
+    const turnGen = state.generation
+    const preResolveScopeEpoch = new Map(scopeGenerations)
     const resolved = await adapter.resolveContext({ sessionId, session })
-    if (!resolved) return null
+    if (!resolved || disposed || sessionStates.get(sessionId) !== state || state.generation !== turnGen) {
+      return null
+    }
 
     const writeScope = resolved.writeScope ? normalizeScope(resolved.writeScope) : null
     const rawReadScopes =
@@ -1277,7 +1400,18 @@ export function createHost(adapter) {
           ? [writeScope]
           : []
     const readScopes = rawReadScopes.map(normalizeScope)
-    const state = getOrCreateSessionState(sessionId)
+    const allScopeKeys = [writeScope?.scopeKey, ...readScopes.map((s) => s.scopeKey)].filter(Boolean)
+    if (allScopeKeys.some((k) => (scopeGenerations.get(k) ?? 0) !== (preResolveScopeEpoch.get(k) ?? 0))) {
+      return null
+    }
+    const watchedScopes = new Map(allScopeKeys.map((k) => [k, scopeGenerations.get(k) ?? 0]))
+    const isStale = () =>
+      disposed ||
+      sessionStates.get(sessionId) !== state ||
+      state.generation !== turnGen ||
+      [...watchedScopes.entries()].some(([k, g]) => (scopeGenerations.get(k) ?? 0) !== g)
+    if (isStale()) return null
+
     state.writeScopeKey = writeScope?.scopeKey ?? null
     state.readScopeKeys = new Set(readScopes.map((s) => s.scopeKey))
 
@@ -1294,7 +1428,7 @@ export function createHost(adapter) {
 
     const nowMs = now()
     const multiScope = readScopes.length > 1
-    const indexBlocks = []
+    const indexEntries = []
     const manifest = []
     const bySelectionId = new Map()
 
@@ -1302,7 +1436,7 @@ export function createHost(adapter) {
       const idx = readMemoryIndex(dataDir, s.scopeKey, { storageDir: s.storageDir })
       const trimmedIdx = idx.content.trim()
       if (trimmedIdx) {
-        indexBlocks.push(multiScope ? `### ${s.label}\n${trimmedIdx}` : trimmedIdx)
+        indexEntries.push({ scopeKey: s.scopeKey, label: s.label, content: trimmedIdx })
       }
       const files = scanMemoryFiles(dataDir, s.scopeKey, { nowMs, storageDir: s.storageDir })
       for (const m of files) {
@@ -1311,6 +1445,7 @@ export function createHost(adapter) {
           ...m,
           selectionId,
           scopeKey: s.scopeKey,
+          ...(s.toolScope ? { toolScope: s.toolScope } : {}),
           ...(multiScope ? { scopeLabel: s.label } : {}),
         }
         manifest.push(entry)
@@ -1318,7 +1453,9 @@ export function createHost(adapter) {
       }
     }
 
-    const combinedIndexContent = indexBlocks.join('\n\n')
+    const combinedIndexContent = multiScope
+      ? combineScopeIndexes(indexEntries, { maxBytes: maxCombinedIndexBytes, multiScope: true }).content
+      : (indexEntries[0]?.content ?? '')
     const includeIndex = !state.indexInjected && Boolean(combinedIndexContent)
     const allowAutoRecall = resolved.allowAutoRecall !== false
     const currentWorkspace = typeof resolved.workspace === 'string' ? resolved.workspace.trim() : ''
@@ -1344,10 +1481,28 @@ export function createHost(adapter) {
       })
       selectedMemories = selectedIds.map((id) => bySelectionId.get(id)).filter(Boolean)
     }
+    if (isStale()) return null
+
+    const recallFormatted = formatRecalledMemories({
+      selectedMemories,
+      currentWorkspace,
+      maxChars: maxTurnRecallChars,
+    })
+    const remainingHistoryBudget = Math.max(
+      0,
+      maxTurnRecallChars - recallFormatted.recalledText.length,
+    )
+    const historyCharLimit =
+      remainingHistoryBudget >= MIN_AUTO_HISTORY_BUDGET
+        ? Math.min(
+            MAX_AUTO_HISTORY_CHARS,
+            Math.max(0, remainingHistoryBudget - (recallFormatted.recalledText ? 2 : 0)),
+          )
+        : 0
 
     const primaryScopeKey = writeScope?.scopeKey ?? readScopes[0]?.scopeKey
     const historicalExcerpts =
-      allowAutoRecall && primaryScopeKey && cleanQuery && !trivial
+      allowAutoRecall && primaryScopeKey && cleanQuery && !trivial && historyCharLimit >= MIN_AUTO_HISTORY_BUDGET
         ? await selectAutomaticHistory({
             historyStore,
             complete: completeAdapter,
@@ -1355,6 +1510,8 @@ export function createHost(adapter) {
             sessionId,
             query: cleanQuery,
             selectedMemories,
+            retainedMemoryText: recallFormatted.retainedMemoryText,
+            maxChars: historyCharLimit,
             modelSelection: state.latestModelSelection,
             signal,
             expandTimeoutMs,
@@ -1364,15 +1521,18 @@ export function createHost(adapter) {
     const formatted = formatMemoryContext({
       index: { content: combinedIndexContent },
       selectedMemories,
+      preformattedRecall: recallFormatted,
       historicalExcerpts,
       includeIndex,
       currentWorkspace,
+      maxTurnRecallChars,
     })
 
+    if (isStale()) return null
     if (formatted.indexIncluded) {
       state.indexInjected = true
     }
-    for (const m of selectedMemories) {
+    for (const m of formatted.surfacedMemories) {
       state.surfacedFiles.set(m.selectionId, m.modifiedMs)
     }
 
@@ -1382,7 +1542,7 @@ export function createHost(adapter) {
       residentIndex: formatted.residentIndexText,
       recalledMemories: selectedMemories,
       recalledText: formatted.recalledText,
-      historicalExcerpts,
+      historicalExcerpts: formatted.historyExcerpts,
       historyText: formatted.historyText,
       renderedText: formatted.text,
       indexIncluded: formatted.indexIncluded,
@@ -1769,8 +1929,10 @@ export function createHost(adapter) {
         extraSecretCheck: guards.containsSecret,
         defaultWorkspace: typeof opts.defaultWorkspace === 'string' ? opts.defaultWorkspace.trim() : '',
       })
+      invalidateSessionsForScope(s.scopeKey)
       if (opts.sessionId) {
         const state = getOrCreateSessionState(opts.sessionId)
+        state.invalidated = false
         const key = state.readScopeKeys.size > 1 ? `${s.scopeKey}::${written.file}` : written.file
         state.surfacedFiles.set(key, written.modifiedMs)
         if (Number.isFinite(opts.turn)) {
@@ -1807,6 +1969,7 @@ export function createHost(adapter) {
         }
       }
       if (deleted) {
+        invalidateSessionsForScope(s.scopeKey)
         notifyChanged({ scopeKey: s.scopeKey, source: opts.source ?? 'manual', file, op: 'delete' })
       }
       return deleted
@@ -1822,6 +1985,7 @@ export function createHost(adapter) {
         storageDir: s.storageDir,
       })
       if (updated) {
+        invalidateSessionsForScope(s.scopeKey)
         notifyChanged({
           scopeKey: s.scopeKey,
           source: opts.source ?? 'pin',
@@ -2360,6 +2524,7 @@ export function createHost(adapter) {
       clearDebounceForSession(state)
     }
     sessionStates.clear()
+    scopeGenerations.clear()
     if (ownsHistoryStore) {
       historyStore.close()
     }
@@ -2373,6 +2538,7 @@ export function createHost(adapter) {
     onTurnEnd,
     flushBeforeCompaction,
     invalidateSession,
+    disposeSession,
     setActiveTurn,
     getActiveTurn,
     list,

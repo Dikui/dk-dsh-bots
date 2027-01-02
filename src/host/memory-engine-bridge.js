@@ -298,6 +298,7 @@ function mountEngine(rt, candidate) {
     scopeKey: `bot:${bot.id}`,
     label: bot.name,
     kind: 'bot',
+    toolScope: 'own',
     storageDir: botEngineDir(bot.id),
     readonly,
   })
@@ -305,6 +306,7 @@ function mountEngine(rt, candidate) {
     scopeKey: `group:${room.id}`,
     label: room.name,
     kind: 'group',
+    toolScope: 'group',
     storageDir: groupEngineDir(room.id),
     readonly,
   })
@@ -312,6 +314,7 @@ function mountEngine(rt, candidate) {
     scopeKey: 'team',
     label: 'Team memory',
     kind: 'team',
+    toolScope: 'team',
     storageDir: teamEngineDir(),
     readonly,
   })
@@ -402,14 +405,15 @@ function mountEngine(rt, candidate) {
   }
 
   const sessionsForScope = (scopeKey) => {
-    if (typeof scopeKey === 'string' && scopeKey.startsWith('bot:')) {
+    if (typeof scopeKey !== 'string' || scopeKey === '') return []
+    if (scopeKey.startsWith('bot:')) {
       const botId = scopeKey.slice(4)
       const bot = rt.botOf(botId)
       if (!bot) return []
       const list = []
       const seen = new Set()
       const push = (sid) => {
-        if (typeof sid === 'string' && sid !== '' && !seen.has(sid) && !isExternalSessionId(sid)) {
+        if (typeof sid === 'string' && sid !== '' && !seen.has(sid) && !isWorkerSession(sid) && !isExternalSessionId(sid)) {
           seen.add(sid)
           list.push(sid)
         }
@@ -427,7 +431,7 @@ function mountEngine(rt, candidate) {
       }
       return list
     }
-    if (typeof scopeKey === 'string' && scopeKey.startsWith('group:')) {
+    if (scopeKey.startsWith('group:')) {
       const roomId = scopeKey.slice(6)
       const room = rt.roomOf(roomId)
       if (!room) return []
@@ -435,13 +439,15 @@ function mountEngine(rt, candidate) {
       if (keeper && typeof rt.partsOf === 'function') {
         const parts = rt.partsOf(keeper.id, room.id) ?? []
         if (parts.length > 0) {
-          return parts.map(p => p.sessionId).filter(sid => typeof sid === 'string' && sid !== '' && !isExternalSessionId(sid))
+          return parts
+            .map(p => p.sessionId)
+            .filter(sid => typeof sid === 'string' && sid !== '' && !isWorkerSession(sid) && !isExternalSessionId(sid))
         }
       }
       const list = []
       const seen = new Set()
       const push = (sid) => {
-        if (typeof sid === 'string' && sid !== '' && !seen.has(sid) && !isExternalSessionId(sid)) {
+        if (typeof sid === 'string' && sid !== '' && !seen.has(sid) && !isWorkerSession(sid) && !isExternalSessionId(sid)) {
           seen.add(sid)
           list.push(sid)
         }
@@ -449,8 +455,8 @@ function mountEngine(rt, candidate) {
       for (const p of room.parts ?? []) push(p.sessionId)
       push(rt.sessionOfRoom?.(room))
       if (keeper && room.sessions?.[keeper.id]) push(room.sessions[keeper.id])
-      for (const sid of Object.values(room.sessions ?? {})) {
-        if (list.length === 0) push(sid)
+      if (list.length === 0) {
+        for (const sid of Object.values(room.sessions ?? {})) push(sid)
       }
       return list
     }
@@ -1067,6 +1073,79 @@ function mountEngine(rt, candidate) {
   const summaryEpochs = new Map()
   const activeTurns = new Map()
   const lastPrepared = new Map()
+  const residentStateBySession = new Map()
+  const trackedScopesBySession = new Map()
+  const bridgeGenerationBySession = new Map()
+  const inFlightPrepareCount = new Map()
+  const disposedPendingCleanup = new Set()
+  let nextBridgeGen = 1
+
+  const ensureBridgeGen = (sid) => {
+    disposedPendingCleanup.delete(sid)
+    let gen = bridgeGenerationBySession.get(sid)
+    if (gen === undefined) {
+      gen = nextBridgeGen++
+      bridgeGenerationBySession.set(sid, gen)
+    }
+    return gen
+  }
+
+  const bumpBridgeSession = (sid, { dispose = false } = {}) => {
+    if (!sid) return
+    if (dispose && (inFlightPrepareCount.get(sid) ?? 0) === 0) {
+      bridgeGenerationBySession.delete(sid)
+      disposedPendingCleanup.delete(sid)
+      return
+    }
+    if (dispose) disposedPendingCleanup.add(sid)
+    bridgeGenerationBySession.set(sid, nextBridgeGen++)
+  }
+
+  const readerSessionsForScope = (scopeKey) => {
+    if (typeof scopeKey !== 'string' || scopeKey === '') return []
+    const list = []
+    const seen = new Set()
+    const push = (sid) => {
+      if (
+        typeof sid === 'string' &&
+        sid !== '' &&
+        !seen.has(sid) &&
+        !isWorkerSession(sid) &&
+        !isExternalSessionId(sid)
+      ) {
+        seen.add(sid)
+        list.push(sid)
+      }
+    }
+    if (scopeKey === 'team') {
+      for (const botId of Object.keys(state.bots ?? {})) {
+        for (const sid of sessionsForScope(`bot:${botId}`)) push(sid)
+      }
+      for (const roomId of Object.keys(state.rooms ?? {})) {
+        for (const sid of sessionsForScope(`group:${roomId}`)) push(sid)
+      }
+      for (const sid of residentStateBySession.keys()) push(sid)
+      for (const sid of lastPrepared.keys()) push(sid)
+      for (const sid of activeTurns.keys()) push(sid)
+      for (const sid of inFlightPrepareCount.keys()) push(sid)
+    } else {
+      for (const sid of sessionsForScope(scopeKey)) push(sid)
+    }
+    for (const [sid, scopeSet] of trackedScopesBySession.entries()) {
+      if (scopeSet.has(scopeKey)) push(sid)
+    }
+    return list
+  }
+
+  const invalidateBridgeScopeSessions = (scopeKey, { notifyEngine = false } = {}) => {
+    if (typeof scopeKey !== 'string' || scopeKey === '') return
+    for (const sid of readerSessionsForScope(scopeKey)) {
+      lastPrepared.delete(sid)
+      residentStateBySession.delete(sid)
+      bumpBridgeSession(sid)
+      if (notifyEngine) hostHandle?.invalidateSession?.(sid)
+    }
+  }
   const dismissedUndo = new Set()
   const pendingDreamPlans = new Map()
   const workspaceTagCache = new Map()
@@ -1247,13 +1326,15 @@ function mountEngine(rt, candidate) {
     if (member) {
       const keeper = keeperOf(room)
       const groupScope = groupScopeDesc(room, { readonly: false })
+      const readScopes = [
+        ownScopeDesc(bot, { readonly: false }),
+        groupScope,
+        teamScopeDesc({ readonly: !teamWritable }),
+      ]
+      trackedScopesBySession.set(sessionId, new Set([groupScope.scopeKey, ...readScopes.map(s => s.scopeKey)]))
       return {
         writeScope: groupScope,
-        readScopes: [
-          ownScopeDesc(bot, { readonly: false }),
-          groupScope,
-          teamScopeDesc({ readonly: !teamWritable }),
-        ],
+        readScopes,
         allowExtract: keeper?.id === bot.id && reviewAllowed,
         allowDream: keeper?.id === bot.id,
         allowAutoRecall: autoRecallAllowed,
@@ -1262,9 +1343,11 @@ function mountEngine(rt, candidate) {
     }
 
     const own = ownScopeDesc(bot, { readonly: false })
+    const readScopes = [own, teamScopeDesc({ readonly: !teamWritable })]
+    trackedScopesBySession.set(sessionId, new Set([own.scopeKey, ...readScopes.map(s => s.scopeKey)]))
     return {
       writeScope: own,
-      readScopes: [own, teamScopeDesc({ readonly: !teamWritable })],
+      readScopes,
       allowExtract: reviewAllowed,
       allowDream: true,
       allowAutoRecall: autoRecallAllowed,
@@ -1749,10 +1832,8 @@ function mountEngine(rt, candidate) {
         await hostHandle.delete(scopeDesc, m.file, { archive: false, source: 'memory panel' })
       }
       res = clearScopeMemory(engineDataDir, scopeDesc.scopeKey, { storageDir: scopeDesc.storageDir })
-      for (const sid of sessionsForScope(scopeDesc.scopeKey)) {
-        hostHandle.invalidateSession?.(sid)
-      }
     }
+    invalidateBridgeScopeSessions(scopeDesc.scopeKey, { notifyEngine: true })
     await purgePanelJournalScope(scopeDesc)
     if (tag === 'team') {
       const ids = new Set(Object.keys(state.bots ?? {}))
@@ -2429,6 +2510,8 @@ function mountEngine(rt, candidate) {
       resolveTaskSource,
       ...(typeof config.extractDebounceMs === 'number' ? { extractDebounceMs: config.extractDebounceMs } : {}),
       ...(typeof config.selectorTimeoutMs === 'number' ? { selectorTimeoutMs: config.selectorTimeoutMs } : {}),
+      ...(typeof config.maxCombinedIndexBytes === 'number' ? { maxCombinedIndexBytes: config.maxCombinedIndexBytes } : {}),
+      ...(typeof config.maxTurnRecallChars === 'number' ? { maxTurnRecallChars: config.maxTurnRecallChars } : {}),
       // Boolean keeps the adapter contract; the callback follows live preference
       // and effective-scope changes without recreating the engine host.
       autoDreamEnabled: candidate.embedded ? config.autoDreamEnabled !== false && config.memoryReview !== false : rt.autoDreamEnabled?.() === true,
@@ -2463,6 +2546,7 @@ function mountEngine(rt, candidate) {
           return secretGuard(text)
         },
         onMemoryChanged({ scopeKey, source, op }) {
+          invalidateBridgeScopeSessions(scopeKey, { notifyEngine: false })
           if (op === 'clear') {
             if (typeof scopeKey === 'string' && scopeKey.startsWith('bot:')) {
               news.delete(scopeKey.slice(4))
@@ -2567,6 +2651,11 @@ function mountEngine(rt, candidate) {
       hostHandle = null
       activeTurns.clear()
       lastPrepared.clear()
+      residentStateBySession.clear()
+      trackedScopesBySession.clear()
+      bridgeGenerationBySession.clear()
+      inFlightPrepareCount.clear()
+      disposedPendingCleanup.clear()
       pendingDreamPlans.clear()
       workspaceTagCache.clear()
       for (const off of subscriptions) off?.()
@@ -2607,7 +2696,6 @@ function mountEngine(rt, candidate) {
         hostHandle.setActiveTurn(sessionId, effectiveTurn)
       }
 
-      const epoch = contextRuntime.epochOf(sessionId)
       const member = roomId !== undefined && rt.roomOf(roomId)?.members.includes(bot.id) === true
       const residentKind = member ? GROUP_MEMORY_SOURCE : OWN_MEMORY_SOURCE
 
@@ -2623,36 +2711,107 @@ function mountEngine(rt, candidate) {
         return derivedHistory
       }
 
-      // If a host/CLI replay dropped the resident memory snapshot for this epoch,
-      // force invalidation so `prepareTurn` re-emits it cleanly.
-      const hasResident =
-        decision.messages.some(m => isCommittedSnapshot(m, epoch, residentKind)) ||
-        historyOf().some(m => isCommittedSnapshot(m, epoch, residentKind))
-      if (!hasResident) {
-        hostHandle.invalidateSession(sessionId)
+      const said = decision.messages.findLast(isRecallTrigger)
+      const saidKey = said?.id ?? (said ? textOf(said.content).slice(0, 80) : '')
+      const userText = said ? extractRecallQuery(said, { group: member }) : ''
+      let epoch = contextRuntime.epochOf(sessionId)
+      let prepared
+      let hasResident = false
+      let triggerKey = ''
+      let settledWithoutPrepare = false
+      let retryExhausted = false
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const prevResident = residentStateBySession.get(sessionId)
+        const sameEpochResident =
+          prevResident && prevResident.epoch === epoch && prevResident.residentKind === residentKind
+            ? prevResident
+            : null
+
+        hasResident =
+          decision.messages.some(m => isCommittedSnapshot(m, epoch, residentKind)) ||
+          historyOf().some(m => isCommittedSnapshot(m, epoch, residentKind))
+
+        if (hasResident && !sameEpochResident?.emittedNonEmpty) {
+          residentStateBySession.set(sessionId, {
+            epoch,
+            residentKind,
+            emittedNonEmpty: true,
+            checkedEmpty: false,
+          })
+        }
+
+        // Only invalidate when a previously emitted non-empty resident snapshot for
+        // this (sessionId, epoch) was dropped by a host/CLI replay.
+        const droppedResident = Boolean(sameEpochResident?.emittedNonEmpty && !hasResident)
+        if (droppedResident) {
+          hostHandle.invalidateSession(sessionId)
+        }
+
+        triggerKey = `${epoch}:${saidKey}`
+        const isStepOne = step !== undefined ? step === 1 : lastPrepared.get(sessionId) !== triggerKey
+        const residentSettled = hasResident || Boolean(sameEpochResident?.checkedEmpty)
+        if (!isStepOne && residentSettled) {
+          settledWithoutPrepare = true
+          break
+        }
+
+        const bridgeGen = ensureBridgeGen(sessionId)
+        inFlightPrepareCount.set(sessionId, (inFlightPrepareCount.get(sessionId) ?? 0) + 1)
+        let staleAfterAwait = false
+        try {
+          prepared = await hostHandle.prepareTurn({
+            sessionId,
+            session: agent.session,
+            turn: effectiveTurn,
+            epoch,
+            userText,
+            modelSelection,
+            signal,
+          })
+          staleAfterAwait =
+            hostHandle !== handle || bridgeGenerationBySession.get(sessionId) !== bridgeGen
+        } finally {
+          const left = (inFlightPrepareCount.get(sessionId) ?? 1) - 1
+          if (left <= 0) {
+            inFlightPrepareCount.delete(sessionId)
+            if (disposedPendingCleanup.delete(sessionId)) {
+              bridgeGenerationBySession.delete(sessionId)
+            }
+          } else {
+            inFlightPrepareCount.set(sessionId, left)
+          }
+        }
+        if (staleAfterAwait) {
+          return roomId !== undefined
+            ? { ...decision, messages: decision.messages.map(m => rt.projectGroupMemoryMessage(sessionId, m)) }
+            : decision
+        }
+        const latestEpoch = contextRuntime.epochOf(sessionId)
+        if (latestEpoch === epoch) break
+        if (attempt === 0 && hostHandle === handle) {
+          epoch = latestEpoch
+          derivedHistory = undefined
+          continue
+        }
+        retryExhausted = true
       }
 
-      const said = decision.messages.findLast(isRecallTrigger)
-      const triggerKey = `${epoch}:${said?.id ?? (said ? textOf(said.content).slice(0, 80) : '')}`
-      const isStepOne = step !== undefined ? step === 1 : lastPrepared.get(sessionId) !== triggerKey
-      if (!isStepOne && hasResident) {
+      if (settledWithoutPrepare || retryExhausted) {
         return roomId !== undefined
           ? { ...decision, messages: decision.messages.map(m => rt.projectGroupMemoryMessage(sessionId, m)) }
           : decision
       }
 
-      const userText = said ? extractRecallQuery(said, { group: member }) : ''
-      const prepared = await hostHandle.prepareTurn({
-        sessionId,
-        session: agent.session,
-        turn: effectiveTurn,
-        epoch,
-        userText,
-        modelSelection,
-        signal,
-      })
       lastPrepared.set(sessionId, triggerKey)
       if (!prepared) return decision
+      const emittedNonEmpty = Boolean(hasResident || prepared.residentIndex)
+      residentStateBySession.set(sessionId, {
+        epoch,
+        residentKind,
+        emittedNonEmpty,
+        checkedEmpty: !emittedNonEmpty,
+      })
 
       const front = []
       if (prepared.residentIndex && !hasResident) {
@@ -2718,6 +2877,20 @@ function mountEngine(rt, candidate) {
         .catch(error => rt.warn?.('ds-bot: memory engine onTurnEnd failed for %s: %s', sessionId, error))
     }))
 
+    subscriptions.push(ctx.on('agent/disposed', ({ agent } = {}) => {
+      if (hostHandle !== handle) return
+      const ids = new Set([agent?.id, agent?.session?.id].filter(Boolean))
+      for (const sid of ids) {
+        activeTurns.delete(sid)
+        lastPrepared.delete(sid)
+        residentStateBySession.delete(sid)
+        trackedScopesBySession.delete(sid)
+        bumpBridgeSession(sid, { dispose: true })
+        if (typeof handle.disposeSession === 'function') handle.disposeSession(sid)
+        else handle.invalidateSession?.(sid)
+      }
+    }))
+
     rt.externalMemoryBridge = {
       engineId: candidate.engineId,
       handle,
@@ -2731,11 +2904,15 @@ function mountEngine(rt, candidate) {
       },
       invalidateSession(sessionId) {
         lastPrepared.delete(sessionId)
+        residentStateBySession.delete(sessionId)
+        bumpBridgeSession(sessionId)
         handle.invalidateSession(sessionId)
       },
       renewMemory(sessionId) {
         if (!sessionId || isWorkerSession(sessionId) || isExternalSessionId(sessionId)) return
         lastPrepared.delete(sessionId)
+        residentStateBySession.delete(sessionId)
+        bumpBridgeSession(sessionId)
         handle.invalidateSession(sessionId)
       },
       freshMemoryView(sessionId) {

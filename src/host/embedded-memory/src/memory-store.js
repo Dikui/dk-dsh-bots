@@ -25,6 +25,7 @@ import { ensureScopeMeta, normalizeScopeId, resolveScopeMemoryDir } from './scop
 export const MEMORY_TYPES = Object.freeze(['user', 'feedback', 'project', 'reference'])
 export const MAX_INDEX_LINES = 200
 export const MAX_INDEX_BYTES = 25_000
+export const MAX_COMBINED_INDEX_BYTES = 32_000
 export const MAX_SCAN_FILES = 500
 export const MAX_SELECTED_MEMORIES = 5
 export const STALE_AFTER_DAYS = 1
@@ -45,6 +46,8 @@ const GENERIC_TYPE_FILENAMES = new Set(['user.md', 'feedback.md', 'project.md', 
 
 const TRUNCATION_NOTICE =
   '[MEMORY.md truncated: exceeded 200-line or 25 KB limit — keep index entries concise]'
+const COMBINED_INDEX_TRUNCATION_NOTICE =
+  '[MEMORY.md truncated: exceeded combined multi-scope limit — use memory_list/memory_read for full entries]'
 
 const SECRET_PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{20,}\b/,
@@ -82,13 +85,24 @@ export function slugifyMemoryFile(name, type = 'project') {
   return `${stem}.md`
 }
 
+function sliceByCodeUnitsSafe(str, maxLen) {
+  if (maxLen <= 0) return ''
+  if (str.length <= maxLen) return str
+  let end = maxLen
+  const prev = str.charCodeAt(end - 1)
+  if (prev >= 0xd800 && prev <= 0xdbff) end -= 1
+  return str.slice(0, end)
+}
+
 export function sanitizeWorkspaceTag(raw) {
   if (typeof raw !== 'string') return ''
-  return raw
-    .replace(/[\r\n|[\]]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 64)
+  return sliceByCodeUnitsSafe(
+    raw
+      .replace(/[\r\n|[\]]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    64,
+  )
 }
 
 const MEMORY_SOURCE_TOKEN_RE = /^[A-Za-z0-9._:@/-]{1,96}$/
@@ -227,7 +241,10 @@ function firstNonEmptyLine(text, maxLen = 160) {
     .map((s) => s.trim())
     .find(Boolean)
   if (!line) return ''
-  return line.length <= maxLen ? line : line.slice(0, maxLen - 1) + '…'
+  if (maxLen <= 0) return ''
+  if (line.length <= maxLen) return line
+  if (maxLen === 1) return '…'
+  return `${sliceByCodeUnitsSafe(line, maxLen - 1)}…`
 }
 
 export function parseFrontmatter(raw, fallbackFile = 'note.md', fallbackModifiedMs = Date.now()) {
@@ -386,6 +403,124 @@ export function truncateEntrypointContent(raw) {
   }
 }
 
+export function combineScopeIndexes(
+  entries,
+  { maxBytes = MAX_COMBINED_INDEX_BYTES, multiScope = true } = {},
+) {
+  const nonEmpty = (Array.isArray(entries) ? entries : [])
+    .map((entry, idx) => ({
+      scopeKey: entry?.scopeKey ?? entry?.label ?? String(idx),
+      label: entry?.label || entry?.scopeKey || String(idx),
+      trimmed: String(entry?.content ?? '').replace(/\r\n/g, '\n').trim(),
+    }))
+    .filter((item) => item.trimmed.length > 0)
+    .map((item) => {
+      const heading = multiScope ? `### ${item.label}\n` : ''
+      return { ...item, heading, fullBlock: `${heading}${item.trimmed}` }
+    })
+
+  if (nonEmpty.length === 0) {
+    return { content: '', bytes: 0, truncated: false, truncatedScopes: [] }
+  }
+
+  const budget =
+    typeof maxBytes === 'number' && Number.isFinite(maxBytes) && maxBytes > 0
+      ? Math.floor(maxBytes)
+      : MAX_COMBINED_INDEX_BYTES
+
+  const fullJoined = nonEmpty.map((item) => item.fullBlock).join('\n\n')
+  const fullBytes = Buffer.byteLength(fullJoined, 'utf8')
+  if (fullBytes <= budget) {
+    return { content: fullJoined, bytes: fullBytes, truncated: false, truncatedScopes: [] }
+  }
+
+  const n = nonEmpty.length
+  const sepTotal = (n - 1) * 2
+  const availableTotal = Math.max(0, budget - sepTotal)
+  const demands = nonEmpty.map((item) => Buffer.byteLength(item.fullBlock, 'utf8'))
+  const quotas = new Array(n).fill(0)
+  const settled = new Array(n).fill(false)
+  let remaining = availableTotal
+  let unsettledCount = n
+
+  while (unsettledCount > 0) {
+    const share = Math.floor(remaining / unsettledCount)
+    let progressed = false
+    for (let i = 0; i < n; i++) {
+      if (settled[i]) continue
+      if (demands[i] <= share) {
+        quotas[i] = demands[i]
+        remaining -= demands[i]
+        settled[i] = true
+        unsettledCount -= 1
+        progressed = true
+      }
+    }
+    if (!progressed) {
+      const extra = remaining - share * unsettledCount
+      let idx = 0
+      for (let i = 0; i < n; i++) {
+        if (settled[i]) continue
+        quotas[i] = share + (idx < extra ? 1 : 0)
+        settled[i] = true
+        idx += 1
+      }
+      unsettledCount = 0
+    }
+  }
+
+  const truncatedScopes = []
+  const blocks = nonEmpty.map((item, i) => {
+    if (demands[i] <= quotas[i]) return item.fullBlock
+    truncatedScopes.push(item.scopeKey)
+    const lines = item.trimmed.split('\n')
+    while (
+      lines.length &&
+      (lines[lines.length - 1] === '' || lines[lines.length - 1] === TRUNCATION_NOTICE)
+    ) {
+      lines.pop()
+    }
+    const noticeTail = `\n\n${COMBINED_INDEX_TRUNCATION_NOTICE}`
+    const bodyBudget =
+      quotas[i] - Buffer.byteLength(item.heading, 'utf8') - Buffer.byteLength(noticeTail, 'utf8')
+    const kept = []
+    let accBytes = 0
+    if (bodyBudget > 0) {
+      for (const line of lines) {
+        const sepBytes = kept.length > 0 ? 1 : 0
+        const lineBytes = Buffer.byteLength(line, 'utf8')
+        if (accBytes + sepBytes + lineBytes <= bodyBudget) {
+          kept.push(line)
+          accBytes += sepBytes + lineBytes
+        } else {
+          break
+        }
+      }
+    }
+    while (kept.length && kept[kept.length - 1] === '') {
+      kept.pop()
+    }
+    if (kept.length > 0) {
+      return `${item.heading}${kept.join('\n')}${noticeTail}`
+    }
+    const headingNotice = `${item.heading}${COMBINED_INDEX_TRUNCATION_NOTICE}`
+    return Buffer.byteLength(headingNotice, 'utf8') <= quotas[i]
+      ? headingNotice
+      : sliceLineByBytes(headingNotice, quotas[i])
+  })
+
+  let out = blocks.join('\n\n')
+  if (Buffer.byteLength(out, 'utf8') > budget) {
+    out = sliceLineByBytes(out, budget)
+  }
+  return {
+    content: out,
+    bytes: Buffer.byteLength(out, 'utf8'),
+    truncated: true,
+    truncatedScopes,
+  }
+}
+
 export function buildIndexContent(memories) {
   if (!Array.isArray(memories) || memories.length === 0) return ''
   const sorted = [...memories].sort((a, b) => {
@@ -402,7 +537,7 @@ export function buildIndexContent(memories) {
       const entry = cleanDesc
         ? `- [${cleanName}](${m.file})${pinTag} — ${cleanDesc}`
         : `- [${cleanName}](${m.file})${pinTag}`
-      return entry.length <= 180 ? entry : entry.slice(0, 179) + '…'
+      return entry.length <= 180 ? entry : `${sliceByCodeUnitsSafe(entry, 179)}…`
     })
     .join('\n')
 }
