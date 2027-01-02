@@ -36,6 +36,9 @@ function QuestionView({
   ownAnswer = false,
   inlineOwn = false,
   enterToSend = true,
+  allowSkip = true,
+  dismissLabel = t('Dismiss question'),
+  dismissTitle = t('Dismiss'),
 }) {
   const [own, setOwn] = useState(initialOwn)
   const [picked, setPicked] = useState([])
@@ -67,7 +70,7 @@ function QuestionView({
   let footActions = null
   if (!inlineOwn && multi) {
     footActions = [
-      ...(typeof onDismiss === 'function' ? [{ key: 'skip', label: t('Skip'), variant: 'secondary', disabled: busy || readOnly, onClick: onDismiss }] : []),
+      ...(allowSkip && typeof onDismiss === 'function' ? [{ key: 'skip', label: t('Skip'), variant: 'secondary', disabled: busy || readOnly, onClick: onDismiss }] : []),
       { key: 'submit', label: t('Submit'), variant: 'primary', type: 'submit', disabled: !canSubmit || busy || readOnly },
     ]
   } else if ((!inlineOwn || multi) && canSubmit) {
@@ -92,8 +95,8 @@ function QuestionView({
     detail: question.detail || null,
     headMeta: headMeta.length > 0 ? headMeta : null,
     onDismiss,
-    dismissLabel: t('Dismiss question'),
-    dismissTitle: t('Dismiss'),
+    dismissLabel,
+    dismissTitle,
     dismissDisabled: busy || readOnly,
     footer: footActions ? h(DeepViewActions, { actions: footActions }) : null,
     onFocusCapture: onInteract,
@@ -538,8 +541,9 @@ export function AnsweredCell({ node }) {
 }
 
 // Desktop card for an open external root `user_question` wait. Shared by InboxPane
-// and ExternalThreadPane: supports single/multi select plus custom text, hides
-// Dismiss/Skip (so external runs are never stranded), and honors readOnly.
+// and ExternalThreadPane: supports single/multi select plus custom text, allows
+// dismissing via `actions.cancelWork(rootWorkId)` when provided (cancelling the
+// external run cleanly instead of stranding it), and honors readOnly.
 export function ExternalQuestionCard({
   question,
   bot = null,
@@ -552,14 +556,23 @@ export function ExternalQuestionCard({
   onAnswered = null,
   onStale = null,
 }) {
-  const { busy, error, run } = useCardAction(async (answer) => {
+  const canDismiss = !readOnly && Boolean(question?.threadId && question?.waitId) && typeof actions?.dismissExternalQuestion === 'function'
+  const { busy, error, run } = useCardAction(async (action) => {
     try {
-      await actions.answerExternalQuestion({
-        threadId: question.threadId,
-        waitId: question.waitId,
-        version: question.version,
-        answer,
-      })
+      if (action?.kind === 'dismiss') {
+        await actions.dismissExternalQuestion({
+          threadId: question.threadId,
+          waitId: question.waitId,
+          version: question.version,
+        })
+      } else {
+        await actions.answerExternalQuestion({
+          threadId: question.threadId,
+          waitId: question.waitId,
+          version: question.version,
+          answer: action.answer,
+        })
+      }
     } catch (failure) {
       if (failure?.code === 'bot/stale' || failure?.code === 'bot/not-found') {
         onStale?.()
@@ -570,8 +583,14 @@ export function ExternalQuestionCard({
   }, { readOnly, keepBusyOnSuccess: true })
   const onAnswer = (answer) => {
     if (busy || readOnly) return
-    void run(answer)
+    void run({ kind: 'answer', answer })
   }
+  const onDismiss = canDismiss
+    ? () => {
+        if (busy || readOnly) return
+        void run({ kind: 'dismiss' })
+      }
+    : undefined
   const extraHeadMeta = showOrigin && question.externalContext
     ? h(ExternalOriginBadge, { key: 'ext-origin', externalContext: question.externalContext, botId: question.botId ?? bot?.id ?? '', roster })
     : null
@@ -579,7 +598,7 @@ export function ExternalQuestionCard({
     key: `${question.waitId}:${question.version ?? 1}`,
     question,
     onAnswer,
-    onDismiss: undefined,
+    onDismiss,
     busy,
     readOnly,
     error,
@@ -588,5 +607,8 @@ export function ExternalQuestionCard({
     ownAnswer: true,
     inlineOwn: Boolean(inline),
     enterToSend,
+    allowSkip: false,
+    dismissLabel: t('Stop'),
+    dismissTitle: t('Stop'),
   })
 }

@@ -174,6 +174,7 @@ const OWNER_ENDPOINTS = new Set([
   'external-threads-list',
   'external-thread-messages',
   'external-thread-answer-question',
+  'external-thread-dismiss-question',
   'external-thread-send',
   'stage-input-files',
 ])
@@ -1806,6 +1807,57 @@ export function install(rt) {
         }
       },
     },
+    'external-thread-dismiss-question': {
+      readOnly: false,
+      handler: async ({ body }) => {
+        await rt.load()
+        const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : ''
+        const waitId = typeof body?.waitId === 'string' ? body.waitId.trim() : ''
+        if (!threadId || !waitId) throw invalid('threadId and waitId are required')
+        const entry = rt.own(state.externalSessions, threadId)
+        if (!entry || (entry.role ?? 'root') !== 'root' || entry.archivedAt != null || !rt.botOf?.(entry.botId)) {
+          throw Object.assign(new Error('External thread not found'), { code: 'bot/not-found', status: 404 })
+        }
+        const db = rt.coordDb
+        if (!db || db.readonly || db.isClosed?.() || typeof rt.cancelExternalRun !== 'function') {
+          throw Object.assign(new Error('External run cancellation is unavailable'), { code: 'bot/unavailable', status: 503 })
+        }
+        const work = entry.rootWorkId ? db.getWork?.(entry.rootWorkId) : undefined
+        const wait = db.getWait?.(waitId)
+        const expectedVersion = Number.isInteger(wait?.meta?.version) ? wait.meta.version : 1
+        const versionOk = body?.version === undefined || (Number.isInteger(body.version) && body.version === expectedVersion)
+        if (
+          !work
+          || work.originKind !== 'external'
+          || work.status !== 'waiting'
+          || (typeof work.claimToken === 'string' && work.claimToken !== '')
+          || !wait
+          || wait.workId !== entry.rootWorkId
+          || wait.kind !== 'user_question'
+          || wait.status !== 'open'
+          || !versionOk
+        ) {
+          throw Object.assign(new Error('This question is no longer open'), { code: 'bot/stale', status: 409 })
+        }
+        const runId = work.externalRunId ?? work.meta?.external?.runId ?? undefined
+        const res = await rt.cancelExternalRun({
+          ...(runId ? { runId } : {}),
+          rootWorkId: entry.rootWorkId,
+          reason: 'Stopped from question card by user.',
+        })
+        if (res?.ok === false) {
+          const detail = (res.errors ?? []).map(e => e.message).join('; ') || 'Could not stop external run'
+          throw Object.assign(new Error(detail), { code: 'bot/unavailable', status: 503 })
+        }
+        rt.inboxChanged?.()
+        return {
+          ok: true,
+          threadId,
+          waitId,
+          status: res?.status ?? 'stopped',
+        }
+      },
+    },
     'external-thread-send': {
       readOnly: false,
       handler: async ({ body, meta }) => {
@@ -2571,11 +2623,16 @@ export function install(rt) {
             : undefined
           if (extRoot && typeof rt.cancelExternalRun === 'function') {
             const rootRow = existingCoord()?.getWork?.(extRoot)
-            await rt.cancelExternalRun({
+            const res = await rt.cancelExternalRun({
               runId: rootRow?.externalRunId ?? rootRow?.external_run_id ?? resolved.dbWork?.externalRunId,
               rootWorkId: extRoot,
               reason: 'Abandoned by user.',
             })
+            if (res?.ok === false) {
+              const detail = (res.errors ?? []).map(e => e.message).join('; ') || 'Could not stop external run'
+              return fail(detail, 'bot/unavailable')
+            }
+            rt.inboxChanged?.()
             return ok(true)
           }
           if (rt.abandonWork?.(String(body.id ?? '')) !== true) return fail('That wait is no longer open', 'bot/stale')

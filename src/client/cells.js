@@ -2035,6 +2035,9 @@ function toolActivity(name, arg, findBot, self) {
       const target = findBot(arg('bot'))
       return { label: target ? t('Stopping {name}', { name: target.name }) : t('Stopping another Bot'), state: 'sending' }
     }
+    case 'list_external_runs': return { label: t('Checking external runs'), state: 'searching' }
+    case 'cancel_external_run': return { label: t('Cancelling an external run'), state: 'sending' }
+    case 'resolve_external_input': return { label: t('Closing an external question'), state: 'sending' }
     case 'create_bot': return { label: t('Creating {name}', { name: arg('name') ?? t('a Bot') }), state: 'sending' }
     case 'update_bot': {
       const target = findBot(arg('name')) ?? findBot(arg('bot')) ?? (arg('bot') ? undefined : self)

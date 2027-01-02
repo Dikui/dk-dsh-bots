@@ -868,6 +868,9 @@ var init_zh = __esm({
       "Asking another Bot": "询问其他 Bot",
       "Stopping {name}": "叫停 {name}",
       "Stopping another Bot": "叫停其他 Bot",
+      "Checking external runs": "查看外部会话状态",
+      "Cancelling an external run": "取消外部会话运行",
+      "Closing an external question": "关闭外部待答问题",
       "Creating {name}": "创建 {name}",
       "Updating {name}": "更新 {name}",
       "Checking the team": "查看团队",
@@ -3437,6 +3440,9 @@ var init_ja = __esm({
       "Asking another Bot": "他の Bot に確認中",
       "Stopping {name}": "{name} を停止中",
       "Stopping another Bot": "他の Bot を停止中",
+      "Checking external runs": "外部セッションを確認中",
+      "Cancelling an external run": "外部実行をキャンセル中",
+      "Closing an external question": "外部の質問カードを終了中",
       "Creating {name}": "{name} を作成中",
       "Updating {name}": "{name} を更新中",
       "Checking the team": "チームを確認中",
@@ -6348,6 +6354,9 @@ var init_ko = __esm({
       "Asking another Bot": "다른 Bot에게 질문 중",
       "Stopping {name}": "{name} 중지하는 중",
       "Stopping another Bot": "다른 Bot 중지하는 중",
+      "Checking external runs": "외부 세션 상태 확인 중",
+      "Cancelling an external run": "외부 실행 취소 중",
+      "Closing an external question": "외부 질문 카드 닫는 중",
       "Creating {name}": "{name} 만드는 중",
       "Updating {name}": "{name} 업데이트 중",
       "Checking the team": "팀 확인 중",
@@ -9275,6 +9284,9 @@ var init_es = __esm({
       "Asking another Bot": "Preguntando a otro Bot",
       "Stopping {name}": "Deteniendo a {name}",
       "Stopping another Bot": "Deteniendo a otro Bot",
+      "Checking external runs": "Revisando ejecuciones externas",
+      "Cancelling an external run": "Cancelando una ejecución externa",
+      "Closing an external question": "Cerrando una pregunta externa",
       "Creating {name}": "Creando a {name}",
       "Updating {name}": "Actualizando a {name}",
       "Checking the team": "Consultando el equipo",
@@ -12173,6 +12185,9 @@ var init_fr = __esm({
       "Asking another Bot": "Demande à un autre Bot",
       "Stopping {name}": "Arrêt de {name}",
       "Stopping another Bot": "Arrêt d’un autre Bot",
+      "Checking external runs": "Vérification des exécutions externes",
+      "Cancelling an external run": "Annulation d’une exécution externe",
+      "Closing an external question": "Fermeture d’une question externe",
       "Creating {name}": "Création de {name}",
       "Updating {name}": "Mise à jour de {name}",
       "Checking the team": "Vérification de l’équipe",
@@ -15084,6 +15099,9 @@ var init_de = __esm({
       "Asking another Bot": "Fragt einen anderen Bot",
       "Stopping {name}": "Stoppt {name}",
       "Stopping another Bot": "Stoppt einen anderen Bot",
+      "Checking external runs": "Externe Läufe werden geprüft",
+      "Cancelling an external run": "Externer Lauf wird abgebrochen",
+      "Closing an external question": "Externe Frage wird geschlossen",
       "Creating {name}": "Erstellt {name}",
       "Updating {name}": "Aktualisiert {name}",
       "Checking the team": "Prüft das Team",
@@ -28680,6 +28698,24 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
         throw failure;
       }
     ),
+    dismissExternalQuestion: ({ threadId, waitId, version: version3 }) => call2("external-thread-dismiss-question", {
+      threadId,
+      waitId,
+      ...Number.isInteger(version3) ? { version: version3 } : {}
+    }).then(
+      async (value) => {
+        await after(Promise.resolve()).catch(() => {
+        });
+        return value;
+      },
+      async (failure) => {
+        if (failure?.code === "bot/stale" || failure?.code === "bot/not-found") {
+          await after(Promise.resolve()).catch(() => {
+          });
+        }
+        throw failure;
+      }
+    ),
     uploadExternalAttachment: async (file, signal) => {
       const hostImageMax = roster?.getSnapshot?.()?.imageLimits?.maxImageBytes;
       const imageMax = Number.isFinite(hostImageMax) && hostImageMax > 0 ? Math.min(hostImageMax, MAX_INLINE_IMAGE_BYTES) : MAX_INLINE_IMAGE_BYTES;
@@ -38620,7 +38656,10 @@ function QuestionView({
   dataAttrs = null,
   ownAnswer = false,
   inlineOwn = false,
-  enterToSend = true
+  enterToSend = true,
+  allowSkip = true,
+  dismissLabel = t("Dismiss question"),
+  dismissTitle = t("Dismiss")
 }) {
   const [own, setOwn2] = (0, import_react19.useState)(initialOwn);
   const [picked, setPicked] = (0, import_react19.useState)([]);
@@ -38649,7 +38688,7 @@ function QuestionView({
   let footActions = null;
   if (!inlineOwn && multi) {
     footActions = [
-      ...typeof onDismiss === "function" ? [{ key: "skip", label: t("Skip"), variant: "secondary", disabled: busy || readOnly, onClick: onDismiss }] : [],
+      ...allowSkip && typeof onDismiss === "function" ? [{ key: "skip", label: t("Skip"), variant: "secondary", disabled: busy || readOnly, onClick: onDismiss }] : [],
       { key: "submit", label: t("Submit"), variant: "primary", type: "submit", disabled: !canSubmit || busy || readOnly }
     ];
   } else if ((!inlineOwn || multi) && canSubmit) {
@@ -38674,8 +38713,8 @@ function QuestionView({
       detail: question.detail || null,
       headMeta: headMeta.length > 0 ? headMeta : null,
       onDismiss,
-      dismissLabel: t("Dismiss question"),
-      dismissTitle: t("Dismiss"),
+      dismissLabel,
+      dismissTitle,
       dismissDisabled: busy || readOnly,
       footer: footActions ? (0, import_react19.createElement)(DeepViewActions, { actions: footActions }) : null,
       onFocusCapture: onInteract,
@@ -39132,14 +39171,23 @@ function ExternalQuestionCard({
   onAnswered = null,
   onStale = null
 }) {
-  const { busy, error, run: run2 } = useCardAction(async (answer) => {
+  const canDismiss = !readOnly && Boolean(question?.threadId && question?.waitId) && typeof actions?.dismissExternalQuestion === "function";
+  const { busy, error, run: run2 } = useCardAction(async (action) => {
     try {
-      await actions.answerExternalQuestion({
-        threadId: question.threadId,
-        waitId: question.waitId,
-        version: question.version,
-        answer
-      });
+      if (action?.kind === "dismiss") {
+        await actions.dismissExternalQuestion({
+          threadId: question.threadId,
+          waitId: question.waitId,
+          version: question.version
+        });
+      } else {
+        await actions.answerExternalQuestion({
+          threadId: question.threadId,
+          waitId: question.waitId,
+          version: question.version,
+          answer: action.answer
+        });
+      }
     } catch (failure) {
       if (failure?.code === "bot/stale" || failure?.code === "bot/not-found") {
         onStale?.();
@@ -39150,14 +39198,18 @@ function ExternalQuestionCard({
   }, { readOnly, keepBusyOnSuccess: true });
   const onAnswer = (answer) => {
     if (busy || readOnly) return;
-    void run2(answer);
+    void run2({ kind: "answer", answer });
   };
+  const onDismiss = canDismiss ? () => {
+    if (busy || readOnly) return;
+    void run2({ kind: "dismiss" });
+  } : void 0;
   const extraHeadMeta = showOrigin && question.externalContext ? (0, import_react19.createElement)(ExternalOriginBadge, { key: "ext-origin", externalContext: question.externalContext, botId: question.botId ?? bot?.id ?? "", roster }) : null;
   return (0, import_react19.createElement)(QuestionView, {
     key: `${question.waitId}:${question.version ?? 1}`,
     question,
     onAnswer,
-    onDismiss: void 0,
+    onDismiss,
     busy,
     readOnly,
     error,
@@ -39165,7 +39217,10 @@ function ExternalQuestionCard({
     dataAttrs: { "data-external-question-card": question.waitId },
     ownAnswer: true,
     inlineOwn: Boolean(inline),
-    enterToSend
+    enterToSend,
+    allowSkip: false,
+    dismissLabel: t("Stop"),
+    dismissTitle: t("Stop")
   });
 }
 
@@ -60346,6 +60401,12 @@ function toolActivity(name, arg, findBot, self) {
       const target = findBot(arg("bot"));
       return { label: target ? t("Stopping {name}", { name: target.name }) : t("Stopping another Bot"), state: "sending" };
     }
+    case "list_external_runs":
+      return { label: t("Checking external runs"), state: "searching" };
+    case "cancel_external_run":
+      return { label: t("Cancelling an external run"), state: "sending" };
+    case "resolve_external_input":
+      return { label: t("Closing an external question"), state: "sending" };
     case "create_bot":
       return { label: t("Creating {name}", { name: arg("name") ?? t("a Bot") }), state: "sending" };
     case "update_bot": {
@@ -62716,13 +62777,14 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
   const threadKey = threadMeta?.threadKey || threadId;
   const statusKey = String(threadMeta?.status ?? (running ? "running" : "")).trim();
   const pausedWorkId = statusKey === "paused_verification" && typeof threadMeta?.rootWorkId === "string" && threadMeta.rootWorkId.trim() !== "" ? threadMeta.rootWorkId.trim() : null;
-  const runPausedAction = async (fn2) => {
-    if (!pausedWorkId || readOnly || pauseBusy || typeof fn2 !== "function") return;
+  const activeRootWorkId = isLive && statusKey !== "stopping" && statusKey !== "paused_verification" ? (typeof threadMeta?.rootWorkId === "string" && threadMeta.rootWorkId.trim() !== "" ? threadMeta.rootWorkId.trim() : "") || (typeof threadQuestion?.rootWorkId === "string" && threadQuestion.rootWorkId.trim() !== "" ? threadQuestion.rootWorkId.trim() : "") || null : null;
+  const runRootWorkAction = async (workId, fn2) => {
+    if (!workId || readOnly || pauseBusy || typeof fn2 !== "function") return;
     const ownerThreadId = threadId;
     setPauseBusy(true);
     setPauseError("");
     try {
-      await fn2(pausedWorkId);
+      await fn2(workId);
       if (activeThreadRef.current !== ownerThreadId) return;
       void refresh({ full: true });
     } catch (failure) {
@@ -62732,6 +62794,7 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
       if (activeThreadRef.current === ownerThreadId) setPauseBusy(false);
     }
   };
+  const runPausedAction = (fn2) => runRootWorkAction(pausedWorkId, fn2);
   const titleLabel = [bot.name, [caller, threadKey].filter(Boolean).join(" / ")].filter(Boolean).join(" · ");
   let openQuestionItemIndex = -1;
   if (threadQuestion) {
@@ -62815,6 +62878,15 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
         (0, import_react49.createElement)(
           "div",
           { className: "bt-ext-dialog-actions" },
+          !readOnly && activeRootWorkId && typeof actions?.cancelWork === "function" ? (0, import_react49.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            "data-ext-stop-run": activeRootWorkId,
+            disabled: pauseBusy,
+            onClick: () => {
+              void runRootWorkAction(activeRootWorkId, actions?.cancelWork);
+            }
+          }, t("Stop")) : null,
           (0, import_react49.createElement)("button", {
             type: "button",
             className: "bt-soft bt-soft-sm",
@@ -62832,7 +62904,7 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
       (0, import_react49.createElement)(
         "div",
         { className: "bt-dialog-log bt-ext-pane-log", "data-ext-thread-messages": "" },
-        (0, import_react49.createElement)(StatusAlert, { error }),
+        (0, import_react49.createElement)(StatusAlert, { error: error || (!pausedWorkId ? pauseError : "") }),
         hasOlder ? (0, import_react49.createElement)(
           "div",
           { className: "bt-ext-load-more" },
@@ -80643,6 +80715,8 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     approveExtensionGrants: (botId, entries3) => run2(() => actions.approveExtensionGrants(botId, entries3), { rethrow: true, outcome: outcomeOf("extension-grant", true) }),
     decideExtensionGrant: (botId, row, approve) => run2(() => actions.decideExtensionGrant(botId, row, approve), { rethrow: true, outcome: outcomeOf("extension-grant", approve) }),
     answerExternalQuestion: (args) => run2(() => actions.answerExternalQuestion(args), { rethrow: true, outcome: DEFAULT_OUTCOME }),
+    ...typeof actions.dismissExternalQuestion === "function" ? { dismissExternalQuestion: (args) => run2(() => actions.dismissExternalQuestion(args), { rethrow: true, outcome: { tone: "reject", label: "Stopped" } }) } : {},
+    ...typeof actions.cancelWork === "function" ? { cancelWork: (id, reason) => run2(() => actions.cancelWork(id, reason), { rethrow: true, outcome: { tone: "reject", label: "Stopped" } }) } : {},
     ...bot ? {
       openBrowser: (id) => {
         actions.openSession?.(bot.id);

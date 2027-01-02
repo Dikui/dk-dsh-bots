@@ -33,6 +33,7 @@ export function compactTeamRules(rt, context) {
   }
   if (can('answer_work')) lines.push('- When a Bot asks before continuing, use answer_work to unblock it. Get the user’s decision first when required.')
   if (can('cancel_work')) lines.push('- cancel_work silently stops work you delegated.')
+  if (kind !== 'external' && can('list_external_runs')) lines.push('- For external runs in scope, use list_external_runs to inspect, resolve_external_input to close a handled question without re-running (resolution is internal; optional external_reply goes to the caller), or cancel_external_run to abort one.')
   if (can('note_bot')) lines.push('- Use note_bot for a one-way fact that should not wake the recipient.')
   if (can('post_to_group')) lines.push('- post_to_group with notice never wakes anyone. For work use request and @Name each assignee. A Main Bot or admin may request open discussion. Results return unless report_back is false.')
   if (can('ask_user')) lines.push('- Use ask_user only when genuinely blocked, not for reversible details or optional follow-ups. For a choice in your own chat give context first, then put the question and options in the card in the same reply, never a plain-text list. The card ends your turn immediately.')

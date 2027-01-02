@@ -2,13 +2,16 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { install as installInbox } from '../src/host/inbox.js'
 import { install as installApprovals } from '../src/host/approvals.js'
 import { install as installExtraFolders } from '../src/host/extra-folders.js'
-import { bumpBotSessionEpochs } from '../src/host/bot-access-policy.js'
+import { bumpBotSessionEpochs, describeBot } from '../src/host/bot-access-policy.js'
+import { BUILTIN_PACKS } from '../src/host/builtin-packs.js'
+import { openCoordinationDb } from '../src/host/coordination-db.js'
 
 // The 16 edge-admin-* gateway administration routes and the controller method each must reach.
 // Keep this table in sync with EDGE_ADMIN_ROUTES in src/host/channel.js.
@@ -1035,4 +1038,527 @@ test('desktop main chat read_own_chat inspects own root external threads read-on
   assert.match(taskOv, /Alpha task/)
   assert.match(taskOv, /Ops Room/)
   assert.match(await readOwnChat.execute({ external_thread: 'thr_1' }, { agent: { id: 'task-alpha' } }), /desktop main chat/)
+})
+
+test('Chief external run tools: list_external_runs, resolve_external_input (no rerun), cancel_external_run, list_bots hint, and stop_bot real cancel', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ext-chief-tools-'))
+  const ctx = fakeContext()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const rt = makeBaseRuntime(home, ctx, {
+    bots: {
+      main: { id: 'main', name: 'Chief', role: 'Lead', instructions: '', sessionId: 'main', createdAt: 1 },
+      entry: { id: 'entry', name: '项目入口', role: 'Entry', instructions: 'entry', sessionId: 'entry', externalAccess: true, createdAt: 2 },
+      worker: { id: 'worker', name: 'Worker', role: 'Exec', instructions: 'work', sessionId: 'worker', externalAccess: false, createdAt: 3 },
+    },
+    rooms: {},
+  })
+  await rt.load()
+  await new Promise(resolve => setImmediate(resolve))
+  let kicks = 0
+  rt.kickScheduler = async () => { kicks += 1 }
+  rt.stopSession = async (sid) => { rt.live.delete(sid) }
+  const db = openCoordinationDb({ path: join(home, 'coord.sqlite') })
+  t.after(() => db.close())
+  rt.coordDb = db
+  rt.existingCoordDb = () => db
+
+  // Seed 3 external root threads on 项目入口:
+  // - thr_wait: needs_input with open user_question wait
+  // - thr_run: running
+  // - thr_idle: completed
+  rt.state.externalSessions = {
+    thr_wait: {
+      threadId: 'thr_wait', botId: 'entry', callerId: 'alice', callerName: 'Alice', threadKey: 'k-wait',
+      role: 'root', rootWorkId: 'w_ext_wait', sessionId: 'ses_ext_wait', sessionEpoch: 1, segments: [], createdAt: 100, updatedAt: 300,
+    },
+    thr_run: {
+      threadId: 'thr_run', botId: 'entry', callerId: 'bob', callerName: 'Bob', threadKey: 'k-run',
+      role: 'root', rootWorkId: 'w_ext_run', sessionId: 'ses_ext_run', sessionEpoch: 1, segments: [], createdAt: 100, updatedAt: 250,
+    },
+    thr_idle: {
+      threadId: 'thr_idle', botId: 'entry', callerId: 'carol', callerName: 'Carol', threadKey: 'k-idle',
+      role: 'root', rootWorkId: 'w_ext_idle', sessionId: 'ses_ext_idle', sessionEpoch: 1, segments: [], createdAt: 100, updatedAt: 150,
+    },
+  }
+  rt.externalOwners ??= new Map()
+  for (const e of Object.values(rt.state.externalSessions)) {
+    rt.externalOwners.set(e.sessionId, { threadId: e.threadId, botId: e.botId, callerId: e.callerId, threadKey: e.threadKey, role: 'root', rootWorkId: e.rootWorkId, sessionEpoch: 1, createdAt: e.createdAt })
+  }
+
+  db.openExternalRootWork({ runId: 'run_wait', rootWorkId: 'w_ext_wait', botId: 'entry', threadId: 'thr_wait', logicalAddress: 'ext:thr_wait', sessionId: 'ses_ext_wait', callerId: 'alice', requestId: 'req_wait', text: 'Need help?' })
+  const { claimToken: c0 } = db.claimReady({ botId: 'entry', claimOwner: 'test', workId: 'w_ext_wait' })
+  db.addWait({
+    waitId: 'wt_q_1',
+    workId: 'w_ext_wait',
+    kind: 'user_question',
+    targetId: 'question:q1',
+    required: true,
+    meta: { questionId: 'q1', version: 2, question: 'Should we archive it?', options: [{ label: 'Archive' }, { label: 'Skip' }], sessionId: 'ses_ext_wait' },
+  })
+  db.yieldWork({ workId: 'w_ext_wait', claimToken: c0, nextStatus: 'waiting' })
+
+  db.openExternalRootWork({ runId: 'run_run', rootWorkId: 'w_ext_run', botId: 'entry', threadId: 'thr_run', logicalAddress: 'ext:thr_run', sessionId: 'ses_ext_run', callerId: 'bob', requestId: 'req_run', text: 'Running task' })
+  db.claimReady({ botId: 'entry', claimOwner: 'test', workId: 'w_ext_run' })
+  rt.live.set('ses_ext_run', { turn: 1, since: Date.now() })
+
+  db.openExternalRootWork({ runId: 'run_idle', rootWorkId: 'w_ext_idle', botId: 'entry', threadId: 'thr_idle', logicalAddress: 'ext:thr_idle', sessionId: 'ses_ext_idle', callerId: 'carol', requestId: 'req_idle', text: 'Old task' })
+  db.settleWork({ workId: 'w_ext_idle', outcome: 'done', force: true, summary: 'Done earlier', notifyParents: false, evaluatedByExternalArbiter: true })
+
+  // Capture scheduler wakes, emitted snapshots, silent notes, and cancelExternalRun calls.
+  const emitted = []
+  const notes = []
+  const cancels = []
+  rt.onExternalRunChanged?.(snap => emitted.push(snap))
+  rt.dispatchNote = async (targetAddr, msgSpec, opts) => {
+    notes.push({ targetAddr, opts, text: msgSpec?.content?.[0]?.text ?? '' })
+    if (opts?.workId) {
+      db.receiveMessage({
+        workId: opts.workId,
+        kind: 'note',
+        dedupKey: opts.dedupKey ?? opts.idempotencyKey,
+        senderAddress: opts.senderAddress ?? 'fg:main',
+        senderBotId: opts.senderBotId,
+        bodyPreview: opts.bodyPreview ?? '',
+        payload: opts.payload ?? {},
+        wake: false,
+      })
+    }
+    return { delivered: true, queuedInDb: true }
+  }
+  const origCancelExternalRun = rt.cancelExternalRun.bind(rt)
+  rt.cancelExternalRun = async (args) => {
+    cancels.push(args)
+    return origCancelExternalRun(args)
+  }
+
+  // One-way visibility matrix:
+  // - external session (root/sub): hidden & refused
+  // - unrelated non-external Bot (worker): hidden & cross-Bot refused
+  // - owning entry Bot (entry in desktop session): visible & self-scoped
+  // - Chief (main): visible & team-wide
+  for (const name of ['list_external_runs', 'cancel_external_run', 'resolve_external_input']) {
+    assert.equal(BUILTIN_PACKS['team-admin'].tools.includes(name), false, `${name} must not stay Chief-only in team-admin`)
+    assert.equal(rt.hiddenSessionTools('ses_ext_wait').has(name), true, `${name} must be hidden inside external sessions`)
+    assert.equal(rt.hiddenSessionTools('worker').has(name), true, `${name} must be hidden from unrelated non-external Bots`)
+    assert.equal(rt.hiddenSessionTools('entry').has(name), false, `${name} must be visible to owning entry Bot in its desktop chat`)
+    assert.equal(rt.hiddenSessionTools('main').has(name), false, `${name} must be visible to Chief`)
+  }
+
+  const toolOf = name => rt.teamTools.find(t => t.name === name)
+  const listExternal = toolOf('list_external_runs')
+  const cancelExternal = toolOf('cancel_external_run')
+  const resolveExternal = toolOf('resolve_external_input')
+  const cancelWorkTool = toolOf('cancel_work')
+  const listBots = toolOf('list_bots')
+  const stopBot = toolOf('stop_bot')
+
+  // External sessions cannot inspect, cancel, or resolve external runs.
+  await assert.rejects(() => listExternal.execute({}, { agent: { id: 'ses_ext_wait' } }), /External sessions cannot inspect external runs/)
+  await assert.rejects(() => cancelExternal.execute({ target: 'run_run' }, { agent: { id: 'ses_ext_wait' } }), /External sessions cannot cancel external runs/)
+  await assert.rejects(() => resolveExternal.execute({ target: 'wt_q_1' }, { agent: { id: 'ses_ext_wait' } }), /External sessions cannot resolve external input waits/)
+
+  // Unrelated ordinary Bot (worker) cannot access 项目入口's external runs.
+  await assert.rejects(() => listExternal.execute({ bot: '项目入口' }, { agent: { id: 'worker' } }), /Only the Main Bot \(Chief\)/)
+  await assert.rejects(() => cancelExternal.execute({ target: 'run_run' }, { agent: { id: 'worker' } }), /Only the Main Bot \(Chief\)/)
+  await assert.rejects(() => resolveExternal.execute({ target: 'wt_q_1' }, { agent: { id: 'worker' } }), /Only the Main Bot \(Chief\)/)
+  await assert.rejects(() => cancelWorkTool.execute({ target: 'w_ext_run' }, { agent: { id: 'worker' } }), /Only 项目入口 or the Main Bot/)
+
+  // Entry Bot itself cannot inspect another Bot's external runs either, and gets empty list for itself when passing nothing else? Wait: it sees its own runs.
+  await assert.rejects(() => listExternal.execute({ bot: 'Worker' }, { agent: { id: 'entry' } }), /Only the Main Bot \(Chief\)/)
+  const entryOwnList = await listExternal.execute({}, { agent: { id: 'entry' } })
+  assert.match(entryOwnList, /External runs \(2, filter: active\)/)
+  assert.match(entryOwnList, /thread=thr_wait/)
+  assert.match(entryOwnList, /thread=thr_run/)
+
+  // list_bots surfaces external waiting/active counts to Chief on 项目入口's now: line,
+  // to 项目入口 itself on its own `external:` line, and hides them from unrelated Bots.
+  const chiefBots = await listBots.execute({}, { agent: { id: 'main' } })
+  assert.match(chiefBots, /项目入口[\s\S]*now: idle; 1 external run waiting, 1 external run active — call list_external_runs/)
+  const entryBots = await listBots.execute({}, { agent: { id: 'entry' } })
+  assert.match(entryBots, /项目入口[\s\S]*external: 1 external run waiting, 1 external run active — call list_external_runs/)
+  const workerBots = await listBots.execute({}, { agent: { id: 'worker' } })
+  assert.doesNotMatch(workerBots, /external run/)
+
+  // list_external_runs returns needs_input (with waitId, question, options) and running by default, omits completed unless status='all'.
+  const activeList = await listExternal.execute({}, { agent: { id: 'main' } })
+  assert.match(activeList, /External runs \(2, filter: active\)/)
+  assert.match(activeList, /needs_input[\s\S]*thread=thr_wait[\s\S]*wt_q_1[\s\S]*Should we archive it\?[\s\S]*Archive \/ Skip/)
+  assert.match(activeList, /running[\s\S]*thread=thr_run/)
+  assert.doesNotMatch(activeList, /thr_idle/)
+  const allList = await listExternal.execute({ status: 'all' }, { agent: { id: 'main' } })
+  assert.match(allList, /External runs \(3, filter: all\)/)
+  assert.match(allList, /completed[\s\S]*thread=thr_idle/)
+
+  // Guard checks on resolveExternalQuestionWait: version mismatch, active child work, non-question required wait.
+  assert.throws(
+    () => db.resolveExternalQuestionWait({ rootWorkId: 'w_ext_wait', waitId: 'wt_q_1', version: 99, summary: 'bad version' }),
+    err => err.code === 'coordination/conflict',
+  )
+  db.addWait({ waitId: 'wt_apv_block', workId: 'w_ext_wait', kind: 'approval', targetId: 'apv:1', required: true, meta: { tool: 'bash' } })
+  assert.throws(
+    () => db.resolveExternalQuestionWait({ rootWorkId: 'w_ext_wait', waitId: 'wt_q_1', summary: 'blocked by approval' }),
+    err => err.code === 'coordination/conflict' && /non-question required waits/i.test(err.message),
+  )
+  db.resolveWait({ waitId: 'wt_apv_block', status: 'cancelled', resolution: { reason: 'cleanup' } })
+
+  db.createWork({
+    workId: 'w_ext_wait_child', botId: 'worker', kind: 'task', logicalAddress: 'ext:sub:w_ext_wait_child',
+    originKind: 'external', rootWorkId: 'w_ext_wait', parentWorkId: 'w_ext_wait', status: 'running',
+  })
+  assert.throws(
+    () => db.resolveExternalQuestionWait({ rootWorkId: 'w_ext_wait', waitId: 'wt_q_1', summary: 'has child' }),
+    err => err.code === 'coordination/conflict' && /delegated child/i.test(err.message),
+  )
+  db.settleWork({ workId: 'w_ext_wait_child', outcome: 'done', force: true, summary: 'child done', notifyParents: false, evaluatedByExternalArbiter: true })
+
+  // Add second open question on thr_run briefly to test multi-thread disambiguation by Bot name.
+  db.addWait({ waitId: 'wt_q_2', workId: 'w_ext_run', kind: 'user_question', targetId: 'question:q2', required: true, meta: { question: 'Second question?' } })
+  const disambig = await resolveExternal.execute({ target: '项目入口' }, { agent: { id: 'main' } })
+  assert.match(disambig, /Multiple external runs matched/)
+  assert.match(disambig, /wt_q_1/)
+  assert.match(disambig, /wt_q_2/)
+  db.resolveWait({ waitId: 'wt_q_2', status: 'cancelled', resolution: { reason: 'cleanup' } })
+
+  // Confirm externalQuestionsView and inboxView show wt_q_1 before resolve.
+  assert.ok(rt.externalQuestionsView().thr_wait)
+  assert.ok(rt.inboxView().items.some(i => i.kind === 'question' && i.ref === 'wt_q_1'))
+
+  // Entry Bot itself resolves its own sole open question (omitting target!) without waking to re-run.
+  const versionBefore = db.getWork('w_ext_wait').externalStateVersion
+  const resolveMsg = await resolveExternal.execute(
+    { resolution: 'Already handled manually in backlog.' },
+    { agent: { id: 'entry' } },
+  )
+  assert.match(resolveMsg, /Closed external question wt_q_1/)
+  assert.match(resolveMsg, /without waking 项目入口 to re-run/)
+
+  const doneWaitRoot = db.getWork('w_ext_wait')
+  assert.equal(doneWaitRoot.status, 'done')
+  assert.ok(doneWaitRoot.externalStateVersion > versionBefore)
+  assert.equal(db.listWaits({ workId: 'w_ext_wait', status: 'open' }).length, 0)
+  const rawDb = new DatabaseSync(join(home, 'coord.sqlite'), { readOnly: true })
+  t.after(() => rawDb.close())
+  assert.equal(rawDb.prepare('SELECT COUNT(*) AS n FROM ready WHERE work_id = ?').get('w_ext_wait').n, 0)
+  assert.equal(kicks, 0, 'resolve_external_input must not wake scheduler')
+  assert.equal(db.listInbox('w_ext_wait', { unreadOnly: true, includeNotes: false }).length, 0)
+  assert.equal(notes.some(n => n.targetAddr === 'ext:thr_wait' && /Already handled manually/.test(n.text)), true)
+  const snap = emitted.find(s => s.rootWorkId === 'w_ext_wait' && s.status === 'completed')
+  assert.ok(snap, 'must emit completed external run snapshot')
+  assert.equal(snap.needsInput, null)
+  assert.equal(snap.replyText, 'Closed without re-running.')
+  assert.doesNotMatch(snap.replyText, /Already handled manually/)
+  assert.match(rt.state.externalSessions.thr_wait.preview ?? '', /Already handled manually/)
+  assert.equal(rt.externalQuestionsView().thr_wait, undefined)
+  assert.equal(rt.inboxView().items.some(i => i.kind === 'question' && i.ref === 'wt_q_1'), false)
+
+  // Replay is idempotent.
+  const replayed = db.resolveExternalQuestionWait({ rootWorkId: 'w_ext_wait', waitId: 'wt_q_1', summary: 'retry' })
+  assert.equal(replayed.ok, true)
+  assert.equal(replayed.replayed, true)
+
+  // Seed another active run so we can verify cancel_external_run isolation + disambiguation + cancel_work + stop_bot real cancel.
+  rt.state.externalSessions.thr_run_2 = {
+    threadId: 'thr_run_2', botId: 'entry', callerId: 'dave', callerName: 'Dave', threadKey: 'k-run-2',
+    role: 'root', rootWorkId: 'w_ext_run_2', sessionId: 'ses_ext_run_2', sessionEpoch: 1, segments: [], createdAt: 100, updatedAt: 260,
+  }
+  rt.externalOwners.set('ses_ext_run_2', { threadId: 'thr_run_2', botId: 'entry', callerId: 'dave', threadKey: 'k-run-2', role: 'root', rootWorkId: 'w_ext_run_2', sessionEpoch: 1, createdAt: 100 })
+  db.openExternalRootWork({ runId: 'run_run_2', rootWorkId: 'w_ext_run_2', botId: 'entry', threadId: 'thr_run_2', logicalAddress: 'ext:thr_run_2', sessionId: 'ses_ext_run_2', callerId: 'dave', requestId: 'req_run_2', text: 'Second run' })
+  db.claimReady({ botId: 'entry', claimOwner: 'test', workId: 'w_ext_run_2' })
+  rt.live.set('ses_ext_run_2', { turn: 1, since: Date.now() })
+
+  const cancelAmbig = await cancelExternal.execute({ target: '项目入口' }, { agent: { id: 'main' } })
+  assert.match(cancelAmbig, /Multiple external runs matched/)
+  assert.match(cancelAmbig, /run_run/)
+  assert.match(cancelAmbig, /run_run_2/)
+
+  // Entry Bot cancels only its own run_run via cancel_external_run; run_run_2 stays active.
+  const cancelRes = await cancelExternal.execute({ target: 'run_run', reason: 'Superseded' }, { agent: { id: 'entry' } })
+  assert.match(cancelRes, /Cancelled external run run_run/)
+  assert.equal(db.getWork('w_ext_run').status, 'stopped')
+  assert.equal(db.getWork('w_ext_run_2').status, 'running')
+  assert.equal(cancels.some(c => c.rootWorkId === 'w_ext_run'), true)
+
+  // cancel_work hint when querying by Bot name with active external run.
+  const cancelHint = await cancelWorkTool.execute({ target: '项目入口' }, { agent: { id: 'main' } })
+  assert.match(cancelHint, /1 active external run/)
+
+  // Entry Bot can cancel its own external work via cancel_work by workId; stop_bot also works for Chief.
+  rt.state.externalSessions.thr_run_3 = {
+    threadId: 'thr_run_3', botId: 'entry', callerId: 'eve', callerName: 'Eve', threadKey: 'k-run-3',
+    role: 'root', rootWorkId: 'w_ext_run_3', sessionId: 'ses_ext_run_3', sessionEpoch: 1, segments: [], createdAt: 100, updatedAt: 270,
+  }
+  rt.externalOwners.set('ses_ext_run_3', { threadId: 'thr_run_3', botId: 'entry', callerId: 'eve', threadKey: 'k-run-3', role: 'root', rootWorkId: 'w_ext_run_3', sessionEpoch: 1, createdAt: 100 })
+  db.openExternalRootWork({ runId: 'run_run_3', rootWorkId: 'w_ext_run_3', botId: 'entry', threadId: 'thr_run_3', logicalAddress: 'ext:thr_run_3', sessionId: 'ses_ext_run_3', callerId: 'eve', requestId: 'req_run_3', text: 'Third run' })
+  db.claimReady({ botId: 'entry', claimOwner: 'test', workId: 'w_ext_run_3' })
+  rt.live.set('ses_ext_run_3', { turn: 1, since: Date.now() })
+
+  const cwRes = await cancelWorkTool.execute({ target: 'w_ext_run_3', reason: 'Entry self-cancel' }, { agent: { id: 'entry' } })
+  assert.match(cwRes, /Cancelled external run run_run_3/)
+  assert.equal(db.getWork('w_ext_run_3').status, 'stopped')
+  assert.equal(db.getWork('w_ext_run_2').status, 'running')
+
+  // stop_bot on 项目入口 with only open external run_run_2 must genuinely call cancelExternalRun.
+  const stopMsg = await stopBot.execute({ bot: '项目入口', reason: 'Reset stuck entry' }, { agent: { id: 'main' } })
+  assert.match(stopMsg, /1 external run/)
+  assert.doesNotMatch(stopMsg, /1 open work/)
+  assert.equal(db.getWork('w_ext_run_2').status, 'stopped')
+  assert.equal(cancels.some(c => c.rootWorkId === 'w_ext_run_2'), true)
+})
+
+test('External governance review fixes: H1-H3, M4-M8, and L9', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ext-review-fixes-'))
+  const ctx = fakeContext()
+  let route
+  const origRegister = ctx.connection.fetch.register
+  ctx.connection.fetch.register = (options) => {
+    if (options.path === '/api/bot') route = options
+    return origRegister(options)
+  }
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const rt = makeBaseRuntime(home, ctx, {
+    bots: {
+      main: { id: 'main', name: 'Chief', role: 'Lead', instructions: '', sessionId: 'main', createdAt: 1 },
+      entry: { id: 'entry', name: '项目入口', role: 'Entry', instructions: 'entry', sessionId: 'entry', externalAccess: true, createdAt: 2 },
+      worker: { id: 'worker', name: 'Worker', role: 'Exec', instructions: 'work', sessionId: 'worker', externalAccess: false, createdAt: 3 },
+    },
+    rooms: {},
+  })
+  await rt.load()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(route)
+  const callOwnerFetch = async (endpoint, payload = {}) => {
+    const res = await route.fetch(new Request('http://dsh.internal/api/bot', {
+      method: 'POST',
+      headers: { host: '127.0.0.1:7000', origin: 'http://127.0.0.1:7000', 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint, payload }),
+    }))
+    return res.json()
+  }
+  rt.kickScheduler = async () => {}
+  rt.stopSession = async (sid) => { rt.live.delete(sid) }
+  const db = openCoordinationDb({ path: join(home, 'coord.sqlite') })
+  t.after(() => db.close())
+  rt.coordDb = db
+  rt.existingCoordDb = () => db
+
+  const emitted = []
+  const notes = []
+  const pairLogs = []
+  const pairDelivered = []
+  const cancels = []
+  let dispatchMode = 'delivered'
+  rt.onExternalRunChanged?.(snap => emitted.push(snap))
+  rt.recordPairExchange = async (entry) => { pairLogs.push(entry); return entry.id }
+  rt.markPairExchangeDelivered = async (entry) => { pairDelivered.push(entry) }
+  rt.dispatchNote = async (targetAddr, msgSpec, opts) => {
+    notes.push({ targetAddr, opts, text: msgSpec?.content?.[0]?.text ?? '' })
+    if (dispatchMode === 'fallback') return { delivered: false, queuedInDb: false }
+    return { delivered: true, queuedInDb: true }
+  }
+  const origCancelExternalRun = rt.cancelExternalRun.bind(rt)
+  let failCancelWith = null
+  rt.cancelExternalRun = async (args) => {
+    cancels.push(args)
+    if (failCancelWith) return failCancelWith
+    return origCancelExternalRun(args)
+  }
+
+  const toolOf = name => rt.teamTools.find(tool => tool.name === name)
+  const resolveExternal = toolOf('resolve_external_input')
+  const cancelExternal = toolOf('cancel_external_run')
+  const stopBot = toolOf('stop_bot')
+
+  // Seed two active threads on entry; one has threadKey === entry.name ('项目入口') to verify H3.
+  rt.state.externalSessions = {
+    thr_alias: {
+      threadId: 'thr_alias', botId: 'entry', callerId: 'alice', callerName: 'Alice', threadKey: '项目入口',
+      role: 'root', rootWorkId: 'w_alias', sessionId: 'ses_alias', sessionEpoch: 1, segments: [], createdAt: 100, updatedAt: 200,
+    },
+    thr_sibling: {
+      threadId: 'thr_sibling', botId: 'entry', callerId: 'bob', callerName: 'Bob', threadKey: 'other',
+      role: 'root', rootWorkId: 'w_sibling', sessionId: 'ses_sibling', sessionEpoch: 1, segments: [], createdAt: 100, updatedAt: 210,
+    },
+  }
+  rt.externalOwners ??= new Map()
+  for (const e of Object.values(rt.state.externalSessions)) {
+    rt.externalOwners.set(e.sessionId, { threadId: e.threadId, botId: e.botId, callerId: e.callerId, threadKey: e.threadKey, role: 'root', rootWorkId: e.rootWorkId, sessionEpoch: 1, createdAt: e.createdAt })
+  }
+  db.openExternalRootWork({ runId: 'run_alias', rootWorkId: 'w_alias', botId: 'entry', threadId: 'thr_alias', logicalAddress: 'ext:thr_alias', sessionId: 'ses_alias', callerId: 'alice', requestId: 'req_alias', text: 'Alias run' })
+  const { claimToken: c1 } = db.claimReady({ botId: 'entry', claimOwner: 'test', workId: 'w_alias' })
+  db.addWait({ waitId: 'wt_alias', workId: 'w_alias', kind: 'user_question', targetId: 'question:qa', required: true, meta: { version: 3, question: 'Alias Q?' } })
+  db.yieldWork({ workId: 'w_alias', claimToken: c1, nextStatus: 'waiting' })
+
+  db.openExternalRootWork({ runId: 'run_sibling', rootWorkId: 'w_sibling', botId: 'entry', threadId: 'thr_sibling', logicalAddress: 'ext:thr_sibling', sessionId: 'ses_sibling', callerId: 'bob', requestId: 'req_sibling', text: 'Sibling run' })
+  const { claimToken: c2 } = db.claimReady({ botId: 'entry', claimOwner: 'test', workId: 'w_sibling' })
+  db.addWait({ waitId: 'wt_sibling', workId: 'w_sibling', kind: 'user_question', targetId: 'question:qs', required: true, meta: { version: 1, question: 'Sibling Q?' } })
+  db.yieldWork({ workId: 'w_sibling', claimToken: c2, nextStatus: 'waiting' })
+
+  // H3: omitted target AND explicit target colliding with bot name both report ambiguity.
+  const implicitResolve = await resolveExternal.execute({}, { agent: { id: 'entry' } })
+  assert.match(implicitResolve, /Multiple external runs matched/)
+  assert.match(implicitResolve, /wt_alias/)
+  assert.match(implicitResolve, /wt_sibling/)
+  const explicitAliasResolve = await resolveExternal.execute({ target: '项目入口' }, { agent: { id: 'entry' } })
+  assert.match(explicitAliasResolve, /Multiple external runs matched/)
+  assert.match(explicitAliasResolve, /wt_alias/)
+  assert.match(explicitAliasResolve, /wt_sibling/)
+  const implicitCancel = await cancelExternal.execute({}, { agent: { id: 'entry' } })
+  assert.match(implicitCancel, /Multiple external runs matched/)
+  assert.match(implicitCancel, /run_alias/)
+  assert.match(implicitCancel, /run_sibling/)
+
+  // H2: claimed running root, paused root, and needs_verification root cannot be force-completed.
+  rt.state.externalSessions.thr_live_q = {
+    threadId: 'thr_live_q', botId: 'entry', callerId: 'cara', callerName: 'Cara', threadKey: 'live-q',
+    role: 'root', rootWorkId: 'w_live_q', sessionId: 'ses_live_q', sessionEpoch: 1, segments: [], createdAt: 100, updatedAt: 220,
+  }
+  rt.externalOwners.set('ses_live_q', { threadId: 'thr_live_q', botId: 'entry', callerId: 'cara', threadKey: 'live-q', role: 'root', rootWorkId: 'w_live_q', sessionEpoch: 1, createdAt: 100 })
+  db.openExternalRootWork({ runId: 'run_live_q', rootWorkId: 'w_live_q', botId: 'entry', threadId: 'thr_live_q', logicalAddress: 'ext:thr_live_q', sessionId: 'ses_live_q', callerId: 'cara', requestId: 'req_live_q', text: 'Live Q' })
+  const { claimToken: c3 } = db.claimReady({ botId: 'entry', claimOwner: 'test', workId: 'w_live_q' })
+  db.addWait({ waitId: 'wt_live_q', workId: 'w_live_q', kind: 'user_question', targetId: 'question:ql', required: true, meta: { version: 1, question: 'Running Q?' } })
+  assert.throws(
+    () => db.resolveExternalQuestionWait({ rootWorkId: 'w_live_q', waitId: 'wt_live_q', version: 1, internalSummary: 'nope' }),
+    err => err.code === 'coordination/conflict' && err.details?.status === 409,
+  )
+  db.yieldWork({ workId: 'w_live_q', claimToken: c3, nextStatus: 'paused' })
+  assert.throws(
+    () => db.resolveExternalQuestionWait({ rootWorkId: 'w_live_q', waitId: 'wt_live_q', version: 1, internalSummary: 'nope' }),
+    err => err.code === 'coordination/conflict' && err.details?.status === 409 && /paused/.test(err.message),
+  )
+
+  // M4: conflict during resolveExternalQuestionWait writes NO silent note and leaves preview intact.
+  db.createWork({
+    workId: 'w_alias_child', botId: 'worker', kind: 'task', logicalAddress: 'ext:sub:w_alias_child',
+    originKind: 'external', rootWorkId: 'w_alias', parentWorkId: 'w_alias', status: 'running',
+  })
+  const notesBeforeConflict = notes.length
+  rt.state.externalSessions.thr_alias.preview = 'orig preview'
+  await assert.rejects(
+    () => resolveExternal.execute({ target: 'wt_alias', resolution: 'Should not write note' }, { agent: { id: 'entry' } }),
+    /delegated child/i,
+  )
+  assert.equal(notes.length, notesBeforeConflict)
+  assert.equal(rt.state.externalSessions.thr_alias.preview, 'orig preview')
+  db.settleWork({ workId: 'w_alias_child', outcome: 'done', force: true, summary: 'done', notifyParents: false, evaluatedByExternalArbiter: true })
+
+  // H1 + M5: separate external_reply from internal resolution note, and retain pendingNotes when zeroWakeNote is false.
+  dispatchMode = 'fallback'
+  await resolveExternal.execute(
+    { target: 'wt_alias', resolution: 'Internal backlog #42 secret note', external_reply: 'Handled in ticket.' },
+    { agent: { id: 'entry' } },
+  )
+  const aliasSnap = emitted.find(s => s.rootWorkId === 'w_alias' && s.status === 'completed')
+  assert.equal(aliasSnap?.replyText, 'Handled in ticket.')
+  assert.doesNotMatch(aliasSnap?.replyText ?? '', /secret note/)
+  assert.equal(db.getWait('wt_alias').resolution.internalSummary, 'Internal backlog #42 secret note')
+  assert.equal(db.getWait('wt_alias').resolution.externalReply, 'Handled in ticket.')
+  assert.equal(rt.state.externalSessions.thr_alias.preview, 'Internal backlog #42 secret note')
+  assert.equal(rt.state.externalSessions.thr_alias.pendingNotes?.length, 1)
+  assert.equal(pairLogs.at(-1)?.delivered, false)
+
+  // M4: idempotent replay of resolveExternalQuestionWait does not overwrite preview, replyText, or re-send note.
+  const notesAfterFirst = notes.length
+  rt.state.externalSessions.thr_alias.preview = 'kept preview'
+  const replayToolRes = await resolveExternal.execute(
+    { target: 'wt_alias', resolution: 'Second overwrite attempt', external_reply: 'Ignored' },
+    { agent: { id: 'entry' } },
+  )
+  assert.match(replayToolRes, /No matching external thread or run/)
+  const replayDbRes = db.resolveExternalQuestionWait({
+    runId: 'run_alias', rootWorkId: 'w_alias', waitId: 'wt_alias', version: 3,
+    internalSummary: 'Second overwrite attempt', externalReply: 'Ignored',
+  })
+  assert.equal(replayDbRes.ok, true)
+  assert.equal(replayDbRes.replayed, true)
+  assert.equal(replayDbRes.snapshot?.replyText, 'Handled in ticket.')
+  assert.equal(notes.length, notesAfterFirst)
+  assert.equal(rt.state.externalSessions.thr_alias.preview, 'kept preview')
+
+  // M5: dsh-adapter agent/pre-step injects pendingNotes on the next external turn (new rootWorkId, 0 unread SQLite rows) and user/message clears them.
+  const preStep = ctx.listeners.get('agent/pre-step')?.find(fn => String(fn).includes('extPendingNotes'))
+  assert.ok(typeof preStep === 'function', 'dsh-adapter agent/pre-step listener should be registered')
+  const nextTurnMsg = { content: [{ type: 'text', text: 'Next external message' }], source: { kind: 'user' } }
+  const preDecision = await preStep(
+    { agent: { id: 'ses_alias', capabilities: { zeroWakeNote: false } }, step: 1, messages: [nextTurnMsg], signal: AbortSignal.timeout(5000) },
+    async () => ({ kind: 'enter', messages: [nextTurnMsg] }),
+  )
+  const injected = preDecision.messages.find(m => m?.source?.extPendingNoteKey === 'ext-resolve:wt_alias')
+  assert.ok(injected, 'agent/pre-step must prepend persisted external pendingNote')
+  assert.match(injected.content?.[0]?.text ?? '', /Internal backlog #42 secret note/)
+  rt.notifyTurnLifecycle({ type: 'turn/user-message', sessionId: 'ses_alias', turn: 2, source: injected.source })
+  assert.equal(rt.state.externalSessions.thr_alias.pendingNotes, undefined)
+  assert.equal(pairDelivered.some(p => p.from === 'entry' && p.to === 'entry' || p.id === pairLogs.at(-1)?.id), true)
+
+  // M7: external-thread-dismiss-question requires owner route, rejects stale version/resolved wait without cancelling, and cancels valid open wait.
+  cancels.length = 0
+  const nonOwnerDismiss = await rt.channelCall('external-thread-dismiss-question', { threadId: 'thr_sibling', waitId: 'wt_sibling', version: 1 })
+  assert.equal(nonOwnerDismiss.ok, false)
+  assert.equal(nonOwnerDismiss.error?.code, 'bot/refused')
+  assert.equal(cancels.length, 0)
+
+  const staleVer = await callOwnerFetch('external-thread-dismiss-question', { threadId: 'thr_sibling', waitId: 'wt_sibling', version: 99 })
+  assert.equal(staleVer.ok, false)
+  assert.equal(staleVer.error?.code, 'bot/stale')
+  assert.equal(cancels.length, 0)
+
+  const staleResolved = await callOwnerFetch('external-thread-dismiss-question', { threadId: 'thr_alias', waitId: 'wt_alias', version: 3 })
+  assert.equal(staleResolved.ok, false)
+  assert.equal(staleResolved.error?.code, 'bot/stale')
+  assert.equal(cancels.length, 0)
+
+  // M6: cancelWorkByUser, cancel-work, and abandon-work propagate cancelExternalRun failure.
+  failCancelWith = { ok: false, status: 'stopping', errors: [{ message: 'stop failed' }] }
+  await assert.rejects(() => rt.cancelWorkByUser('w_sibling'), err => err.code === 'bot/unavailable')
+  const cwFail = await rt.channelCall('cancel-work', { id: 'w_sibling' })
+  assert.equal(cwFail.ok, false)
+  assert.equal(cwFail.error?.code, 'bot/unavailable')
+  const abFail = await rt.channelCall('abandon-work', { id: 'w_sibling' })
+  assert.equal(abFail.ok, false)
+  assert.equal(abFail.error?.code, 'bot/unavailable')
+
+  // M7 success path once cancelExternalRun succeeds.
+  failCancelWith = null
+  cancels.length = 0
+  const dismissOk = await callOwnerFetch('external-thread-dismiss-question', { threadId: 'thr_sibling', waitId: 'wt_sibling', version: 1 })
+  assert.equal(dismissOk.ok, true)
+  assert.equal(db.getWork('w_sibling').status, 'stopped')
+  assert.equal(cancels.length, 1)
+
+  // M8: stop_bot finds delegated external sub-work even when >205 newer internal works exist on worker.
+  rt.state.externalSessions.thr_old_parent = {
+    threadId: 'thr_old_parent', botId: 'entry', callerId: 'dave', callerName: 'Dave', threadKey: 'old-ext',
+    role: 'root', rootWorkId: 'w_old_ext_root', sessionId: 'ses_old_ext_root', sessionEpoch: 1, segments: [], createdAt: 100, updatedAt: 100,
+  }
+  rt.externalOwners.set('ses_old_ext_root', { threadId: 'thr_old_parent', botId: 'entry', callerId: 'dave', threadKey: 'old-ext', role: 'root', rootWorkId: 'w_old_ext_root', sessionEpoch: 1, createdAt: 100 })
+  db.openExternalRootWork({ runId: 'run_old_ext', rootWorkId: 'w_old_ext_root', botId: 'entry', threadId: 'thr_old_parent', logicalAddress: 'ext:thr_old_parent', sessionId: 'ses_old_ext_root', callerId: 'dave', requestId: 'req_old_ext', text: 'Old ext' })
+  db.createWork({
+    workId: 'w_old_ext_sub', botId: 'worker', kind: 'task', logicalAddress: 'ext:sub:w_old_ext_sub',
+    originKind: 'external', rootWorkId: 'w_old_ext_root', parentWorkId: 'w_old_ext_root', status: 'queued',
+  })
+  for (let i = 0; i < 205; i += 1) {
+    db.createWork({
+      workId: `w_worker_bg_${i}`, botId: 'worker', kind: 'task', logicalAddress: `bg:${i}`,
+      originKind: 'bot', rootWorkId: `w_worker_bg_${i}`, status: 'queued',
+    })
+  }
+  const stopWorkerMsg = await stopBot.execute({ bot: 'Worker', reason: 'Stop deep external child' }, { agent: { id: 'main' } })
+  assert.match(stopWorkerMsg, /1 external run/)
+  assert.equal(db.getWork('w_old_ext_root').status, 'stopped')
+
+  // L9: governanceTools and prompt sections hide external run tools from unrelated Bots and external sessions.
+  const workerGov = describeBot(rt, 'worker').equipment.governanceTools
+  const entryGov = describeBot(rt, 'entry').equipment.governanceTools
+  const mainGov = describeBot(rt, 'main').equipment.governanceTools
+  assert.equal(workerGov.includes('list_external_runs (self)'), false)
+  assert.equal(entryGov.includes('list_external_runs (self)'), true)
+  assert.equal(mainGov.includes('list_external_runs (all)'), true)
+
+  const promptTextFor = (sid) => [
+    ctx.sections.get('bot-team-rules')?.text({ agent: { id: sid } }) ?? '',
+    ctx.sections.get('bot-identity')?.text({ agent: { id: sid } }) ?? '',
+  ].join('\n')
+  assert.doesNotMatch(promptTextFor('worker'), /list_external_runs|resolve_external_input|cancel_external_run/)
+  assert.doesNotMatch(promptTextFor('ses_sibling'), /list_external_runs|resolve_external_input|cancel_external_run/)
+  assert.match(promptTextFor('entry'), /list_external_runs[\s\S]*external_reply/)
+  assert.match(promptTextFor('main'), /list_external_runs[\s\S]*external_reply/)
 })

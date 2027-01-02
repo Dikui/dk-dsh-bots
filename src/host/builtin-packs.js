@@ -18,7 +18,15 @@ export function install(rt) {
     const isTask = rt.taskOwners?.has(id) === true
     const hasTaskRoom = isTask && rt.taskOwners?.get(id)?.roomId !== undefined
     const preserveTaskPrefix = isTask && rt.taskOwners?.get(id)?.preservePrefix === true
-    return { main, hasRooms, inRoom, isGroup, isTask, hasTaskRoom, preserveTaskPrefix }
+    const isExternal = rt.externalOwners?.has?.(id) === true || rt.externalPastOwners?.has?.(id) === true
+    const hasOwnExternal = !isExternal && botId !== undefined && (
+      rt.botOf?.(botId)?.externalAccess === true
+      || Object.values(rt.state?.externalSessions ?? {}).some(
+        entry => entry && (entry.role ?? 'root') === 'root' && entry.botId === botId && entry.archivedAt == null,
+      )
+    )
+    const canManageExternal = !isExternal && (main || hasOwnExternal)
+    return { main, hasRooms, inRoom, isGroup, isTask, hasTaskRoom, preserveTaskPrefix, isExternal, canManageExternal }
   }
   rt.toolScopeForTurn = id => scopeBySession.get(id) ?? computeScope(id)
   rt.isMainForTurn = id => rt.toolScopeForTurn(id).main

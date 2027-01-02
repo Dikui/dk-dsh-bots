@@ -2407,6 +2407,11 @@ export function install(rt) {
       if (lines.length === 0) {
         for (const work of activeWorks) {
           if (work.kind === 'foreground' || work.originKind === 'request_dedup' || work.apiRunId !== null) continue
+          if (isExternal) {
+            if (work.originKind !== 'external' || !externalRootWorkId || workRootId(work) !== externalRootWorkId) continue
+          } else if (work.originKind === 'external') {
+            continue
+          }
           if (work.kind === 'room_work' && work.originKind === 'group') continue
           if (work.status === 'queued') {
             lines.push(`queued work ${work.workRef ?? work.workId} (waiting to run)`)

@@ -305,6 +305,7 @@ test('Chief dual-layer blocks writes, edits, shells, browser, and device tools a
   const { rt } = makeCoordinatorWorld(t)
   const owned = new Set([
     'list_bots', 'create_bot', 'update_bot', 'stop_bot', 'delegate_work', 'cancel_work', 'note_bot',
+    'list_external_runs', 'cancel_external_run', 'resolve_external_input',
     'create_group', 'update_group', 'delete_group', 'post_to_group', 'group_goal',
     'list_capabilities', 'attach_capability', 'detach_capability', 'save_capability', 'delete_capability',
     'propose_bot_config', 'list_bot_models', 'read_own_chat', 'read_group_chat', 'show_view', 'ask_user',
@@ -350,6 +351,7 @@ test('Chief dual-layer blocks writes, edits, shells, browser, and device tools a
     'read', 'read_image', 'glob', 'grep', 'document_render',
     'web_search', 'web_fetch', 'present',
     'list_bots', 'create_bot', 'update_bot', 'stop_bot', 'delegate_work', 'cancel_work', 'note_bot',
+    'list_external_runs', 'cancel_external_run', 'resolve_external_input',
     'create_group', 'update_group', 'delete_group', 'post_to_group', 'group_goal',
     'list_capabilities', 'attach_capability', 'detach_capability', 'save_capability', 'delete_capability',
     'propose_bot_config', 'list_bot_models', 'read_own_chat', 'read_group_chat', 'show_view', 'ask_user',

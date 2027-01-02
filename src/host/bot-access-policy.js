@@ -170,9 +170,12 @@ export const DEFAULT_DSH_ACCESS = DEFAULT_NEW_BOT_DSH_ACCESS
 export const MAIN_GOVERNANCE_TOOLS = Object.freeze([
   'create_bot',
   'stop_bot',
-  'update_bot (all)',
   'create_group',
   'delete_group',
+  'list_external_runs (all)',
+  'cancel_external_run (all)',
+  'resolve_external_input (all)',
+  'update_bot (all)',
   'goals',
   'team_memory (write)',
 ])
@@ -182,6 +185,24 @@ export const NORMAL_GOVERNANCE_TOOLS = Object.freeze([
   'update_bot (self)',
   'team_memory (read)',
 ])
+
+export const ENTRY_EXTERNAL_GOVERNANCE_TOOLS = Object.freeze([
+  'list_external_runs (self)',
+  'cancel_external_run (self)',
+  'resolve_external_input (self)',
+])
+
+export function hasOwnExternalGovernance(rt, botOrId) {
+  const bot = typeof botOrId === 'string' ? botRecordOf(rt, botOrId) : botOrId
+  if (!bot || typeof bot !== 'object') return false
+  const id = typeof bot.id === 'string' && bot.id !== '' ? bot.id : (typeof botOrId === 'string' ? botOrId : '')
+  if (id !== '' && rt?.isMain?.(id) === true) return false
+  if (bot.externalAccess === true) return true
+  if (id === '') return false
+  return Object.values(rt?.state?.externalSessions ?? {}).some(
+    entry => entry && (entry.role ?? 'root') === 'root' && entry.botId === id && entry.archivedAt == null,
+  )
+}
 
 const own = (table, key) => (table != null && typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined)
 
@@ -1723,7 +1744,12 @@ function buildEquipment(rt, bot, { isMain, dshAccess, dshMcpServers, dshMcpServe
   }
 
   return {
-    governanceTools: isMain ? [...MAIN_GOVERNANCE_TOOLS] : [...NORMAL_GOVERNANCE_TOOLS],
+    governanceTools: isMain
+      ? [...MAIN_GOVERNANCE_TOOLS]
+      : [
+          ...NORMAL_GOVERNANCE_TOOLS,
+          ...(hasOwnExternalGovernance(rt, bot) ? ENTRY_EXTERNAL_GOVERNANCE_TOOLS : []),
+        ],
     hardConflictTools: [...HARD_CONFLICT_TOOLS].sort(),
     dshSkillsInherited,
     skills,

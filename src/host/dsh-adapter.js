@@ -990,26 +990,33 @@ export function install(rt) {
     }
     if (dshCapabilities(agent).zeroWakeNote) return decision
     const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
-    if (!coordDb || coordDb.isClosed()) return decision
+    const hasOpenCoordDb = Boolean(coordDb && !coordDb.isClosed?.())
+    const extOwner = rt.externalOwners?.get?.(id)
+    const extThreadId = extOwner?.threadId
+    const extEntry = extThreadId ? rt.state?.externalSessions?.[extThreadId] : undefined
+    const extPendingNotes = Array.isArray(extEntry?.pendingNotes) ? extEntry.pendingNotes : []
     const noteWorks = []
-    const seenWorkIds = new Set()
-    const addNoteWork = (w) => {
-      if (w && !seenWorkIds.has(w.workId)) {
-        seenWorkIds.add(w.workId)
-        noteWorks.push(w)
+    if (hasOpenCoordDb) {
+      const seenWorkIds = new Set()
+      const addNoteWork = (w) => {
+        if (w && !seenWorkIds.has(w.workId)) {
+          seenWorkIds.add(w.workId)
+          noteWorks.push(w)
+        }
       }
+      const botId = rt.chatOwners?.get?.(id)
+      if (botId !== undefined) addNoteWork(coordDb.getForegroundWork(botId))
+      addNoteWork(coordDb.getWorkBySessionId(id))
     }
-    const botId = rt.chatOwners?.get?.(id)
-    if (botId !== undefined) addNoteWork(coordDb.getForegroundWork(botId))
-    addNoteWork(coordDb.getWorkBySessionId(id))
-    if (noteWorks.length === 0) return decision
     const unreadNotes = []
-    for (const w of noteWorks) {
-      for (const m of coordDb.listInbox(w.workId, { unreadOnly: true, noteGeneration: foregroundNoteGeneration(w) })) {
-        if (m.kind === 'note' && currentNote(w, m)) unreadNotes.push({ workId: w.workId, note: m })
+    if (hasOpenCoordDb) {
+      for (const w of noteWorks) {
+        for (const m of coordDb.listInbox(w.workId, { unreadOnly: true, noteGeneration: foregroundNoteGeneration(w) })) {
+          if (m.kind === 'note' && currentNote(w, m)) unreadNotes.push({ workId: w.workId, note: m })
+        }
       }
     }
-    if (unreadNotes.length === 0) return decision
+    if (unreadNotes.length === 0 && extPendingNotes.length === 0) return decision
 
     const alreadyKeys = new Set(decision.messages.map(m => m?.source?.idempotencyKey ?? m?.source?.exchangeId).filter(Boolean))
     const toPrepend = []
@@ -1020,6 +1027,7 @@ export function install(rt) {
       alreadyKeys.add(key)
       const text = note.payload?.renderedText ?? note.bodyPreview ?? ''
       if (text === '') continue
+      const matchesExtPending = extThreadId !== undefined && extPendingNotes.some(item => item?.key === key)
       toPrepend.push(createUserMessage({
         content: [{ type: 'text', text }],
         source: {
@@ -1030,16 +1038,56 @@ export function install(rt) {
           idempotencyKey: key,
           coordWorkId: noteWorkId,
           coordNoteSeq: note.seq,
+          ...(matchesExtPending ? { extPendingThreadId: extThreadId, extPendingNoteKey: key } : {}),
+          ...(note.payload?.exchangeId && note.payload?.fromId && note.payload?.toId
+            ? { noteExchangeId: note.payload.exchangeId, noteFromId: note.payload.fromId, noteToId: note.payload.toId }
+            : {}),
           ...(note.senderBotId ? { senderSessionId: note.senderBotId } : {}),
         },
       }))
       attachedEntries.push({ workId: noteWorkId, seq: note.seq })
     }
-    if (toPrepend.length === 0) return decision
-    pendingFallbackNoteAcks.set(id, { entries: attachedEntries })
+    let outDecisionMessages = decision.messages
+    for (const item of extPendingNotes) {
+      if (!item || typeof item.key !== 'string' || item.key === '' || typeof item.text !== 'string' || item.text === '') continue
+      if (alreadyKeys.has(item.key)) {
+        const idx = outDecisionMessages.findIndex(m => (m?.source?.idempotencyKey ?? m?.source?.exchangeId) === item.key)
+        if (idx >= 0 && !outDecisionMessages[idx]?.source?.extPendingNoteKey) {
+          outDecisionMessages = outDecisionMessages.slice()
+          outDecisionMessages[idx] = {
+            ...outDecisionMessages[idx],
+            source: {
+              ...(outDecisionMessages[idx].source ?? {}),
+              extPendingThreadId: extThreadId,
+              extPendingNoteKey: item.key,
+            },
+          }
+        }
+        continue
+      }
+      alreadyKeys.add(item.key)
+      toPrepend.push(createUserMessage({
+        content: [{ type: 'text', text: item.text }],
+        source: {
+          kind: SOURCE_KIND,
+          form: 'relay',
+          role: item.role ?? 'note',
+          silent: true,
+          idempotencyKey: item.key,
+          extPendingThreadId: extThreadId,
+          extPendingNoteKey: item.key,
+          ...(item.exchangeId && item.senderId && item.toId
+            ? { noteExchangeId: item.exchangeId, noteFromId: item.senderId, noteToId: item.toId }
+            : {}),
+          ...(item.senderId ? { senderSessionId: item.senderId } : {}),
+        },
+      }))
+    }
+    if (toPrepend.length === 0 && outDecisionMessages === decision.messages) return decision
+    if (attachedEntries.length > 0) pendingFallbackNoteAcks.set(id, { entries: attachedEntries })
     return {
       ...decision,
-      messages: [...toPrepend, ...decision.messages],
+      messages: [...toPrepend, ...outDecisionMessages],
     }
   })
 
@@ -4373,6 +4421,26 @@ export function install(rt) {
         const remaining = pendingAck.entries.filter(e => !(e.workId === src.coordWorkId && e.seq === src.coordNoteSeq))
         if (remaining.length === 0) pendingFallbackNoteAcks.delete(sessionId)
         else pendingAck.entries = remaining
+      }
+      if (src?.extPendingThreadId && src?.extPendingNoteKey) {
+        const extEntry = rt.state?.externalSessions?.[src.extPendingThreadId]
+        if (Array.isArray(extEntry?.pendingNotes)) {
+          const nextPending = extEntry.pendingNotes.filter(item => item?.key !== src.extPendingNoteKey)
+          if (nextPending.length !== extEntry.pendingNotes.length) {
+            if (nextPending.length > 0) extEntry.pendingNotes = nextPending
+            else delete extEntry.pendingNotes
+            void rt.save?.().catch(() => {})
+          }
+        }
+      }
+      if (src?.noteExchangeId && src?.noteFromId && src?.noteToId) {
+        void Promise.resolve(rt.markPairExchangeDelivered?.({
+          id: src.noteExchangeId,
+          from: src.noteFromId,
+          to: src.noteToId,
+          sessionId,
+          ...(src.coordWorkId ? { work: src.coordWorkId } : {}),
+        })).catch(() => {})
       }
       return
     }

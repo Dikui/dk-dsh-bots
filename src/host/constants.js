@@ -85,6 +85,7 @@ export const AGENT_SESSION_TITLE_MAX = 80
 // each Bot session's own scope.
 export const TEAM_TOOLS = [
   'list_bots', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'list_bot_models',
+  'list_external_runs', 'cancel_external_run', 'resolve_external_input',
   'create_group', 'update_group', 'delete_group', 'group_todo', 'post_to_group', 'group_schedule_create', 'schedule_script', 'ask_user', 'show_view',
   'request_secret', 'list_secrets', VAULT_SHELL_TOOL, 'group_relay', 'read_own_chat',
   'propose_bot_config',
@@ -96,6 +97,7 @@ export const TEAM_TOOLS = [
 // when checking Bot-to-Bot or group ping-pong loops.
 export const NON_WORK_TOOLS = new Set([
   'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'message_bot', 'stop_bot',
+  'list_external_runs', 'cancel_external_run', 'resolve_external_input',
   'list_bots', 'list_bot_models', 'post_to_group', 'group_relay',
   'bot_remember', 'bot_forget', 'bot_recall', 'remember', 'forget', 'recall',
   'memory_list', 'memory_read', 'memory_write', 'memory_delete',
@@ -171,6 +173,13 @@ export const TASK_FORK_MAX_EVENTS = 600
 // and from Main Bots when the team has no groups yet (create_group stays available).
 export const GROUP_ONLY_TOOLS = [
   'read_group_chat', 'post_to_group', 'group_todo', 'group_goal', 'group_task', 'update_group', 'group_schedule_create',
+]
+
+// External run inspection and closure tools: hidden inside external sessions
+// and on Bots without external access; visible to entry Bots (self-scoped)
+// and to the Main Bot (team-wide) in internal sessions.
+export const EXTERNAL_MANAGE_TOOLS = [
+  'list_external_runs', 'cancel_external_run', 'resolve_external_input',
 ]
 
 // Team tools unconditionally refused inside legacy background task sessions.

@@ -960,25 +960,34 @@ test('role and context tool pruning adapts across groupless/group, Main/Worker, 
   await host.call('state', {})
   for (const id of ['a', 'b', 'c']) await host.agentCreated(id)
 
-  // 1) Main Bot in a 0-group, 0-pack team keeps create_group + create_bot + stop_bot + update_bot,
-  // while pruning group-only tools, delete_group, group_relay, and catalog pack tools.
+  // 1) Main Bot in a 0-group, 0-pack team keeps create_group + create_bot + stop_bot + update_bot
+  // and external run management tools, while pruning group-only tools, delete_group, group_relay, and catalog pack tools.
   const mainZero = scopedNames(host, 'a')
-  for (const keep of ['create_group', 'create_bot', 'stop_bot', 'update_bot', 'save_capability', 'delete_capability']) {
+  for (const keep of ['create_group', 'create_bot', 'stop_bot', 'update_bot', 'save_capability', 'delete_capability', 'list_external_runs', 'cancel_external_run', 'resolve_external_input']) {
     assert.equal(mainZero.includes(keep), true, `Main Bot must keep ${keep}`)
   }
   for (const drop of ['group_relay', 'delete_group', ...GROUP_ONLY_TOOLS]) {
     assert.equal(mainZero.includes(drop), false, `0-group Main Bot must prune ${drop}`)
   }
 
-  // 2) Worker (non-Main) in 0 groups keeps update_bot (self-edit/workDir) and capability tools,
-  // while pruning team-admin tools, group-only tools, group_relay, and catalog pack tools.
+  // 2) Worker (non-Main, non-external) in 0 groups keeps update_bot (self-edit/workDir) and capability tools,
+  // while pruning team-admin tools, external manage tools, group-only tools, group_relay, and catalog pack tools.
   const workerZero = scopedNames(host, 'b')
   for (const keep of ['update_bot', 'save_capability', 'delete_capability', 'list_bot_models', 'delegate_work']) {
     assert.equal(workerZero.includes(keep), true, `Worker must keep ${keep}`)
   }
-  for (const drop of ['group_relay', ...BUILTIN_PACKS['team-admin'].tools, ...GROUP_ONLY_TOOLS]) {
-    assert.equal(workerZero.includes(drop), false, `Groupless Worker must prune ${drop}`)
+  for (const drop of ['group_relay', ...BUILTIN_PACKS['team-admin'].tools, 'list_external_runs', 'cancel_external_run', 'resolve_external_input', ...GROUP_ONLY_TOOLS]) {
+    assert.equal(workerZero.includes(drop), false, `Groupless non-external Worker must prune ${drop}`)
   }
+
+  // 2b) Enabling externalAccess on Worker exposes the self-scoped external manage tools in its own chat.
+  rt.state.bots.b.externalAccess = true
+  rt.refreshToolScopeForSession?.('b')
+  for (const name of ['list_external_runs', 'cancel_external_run', 'resolve_external_input']) {
+    assert.equal(scopedNames(host, 'b').includes(name), true, `External-access Worker must expose ${name} in own chat`)
+  }
+  delete rt.state.bots.b.externalAccess
+  rt.refreshToolScopeForSession?.('b')
 
   // 3) Main Bot creates the first group -> Main Bot and added Workers gain group tools on sync.
   const createdRoom = await host.tool('create_group', { members: ['Writer', 'Scout'], name: 'Ops' }, 'a')

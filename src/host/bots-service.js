@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
 import { dispatchExternalQuestionAnswer } from './coordination-db.js'
 import { createBotPluginLayer } from './bot-plugins.js'
-import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
+import { ENTRY_EXTERNAL_GOVERNANCE_TOOLS, hasOwnExternalGovernance, inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
 import { effectiveGrantIds, pendingLegacyGrantIds } from './grant-records.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
 import { isUnreadableHistoryPartError } from './media.js'
@@ -2087,7 +2087,14 @@ export function createRtBackend(rt) {
       ? {
           ...inspected.equipment,
           ...(typeof rt.isMain !== 'function'
-            ? { governanceTools: isMain ? [...MAIN_GOVERNANCE_TOOLS] : [...NORMAL_GOVERNANCE_TOOLS] }
+            ? {
+                governanceTools: isMain
+                  ? [...MAIN_GOVERNANCE_TOOLS]
+                  : [
+                      ...NORMAL_GOVERNANCE_TOOLS,
+                      ...(hasOwnExternalGovernance(rt, bot) ? ENTRY_EXTERNAL_GOVERNANCE_TOOLS : []),
+                    ],
+              }
             : {}),
         }
       : null

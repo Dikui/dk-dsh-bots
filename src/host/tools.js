@@ -44,6 +44,7 @@ import {
 import { carryPrefixReusableCompaction, createSystemPromptPinner } from './cache-prefix.js'
 import {
   COLORS,
+  EXTERNAL_MANAGE_TOOLS,
   EXTRA_COLORS,
   GROUP_ONLY_TOOLS,
   MESSAGE_INLINE_MAX,
@@ -475,6 +476,305 @@ export function install(rt) {
     } catch { /* best-effort */ }
   }
 
+  const EXTERNAL_WAIT_STATUSES = new Set(['needs_input', 'waiting_approval', 'paused_verification'])
+  const EXTERNAL_RUN_STATUSES = new Set(['queued', 'running', 'delegating', 'stopping'])
+  const EXTERNAL_ACTIVE_STATUSES = new Set([...EXTERNAL_WAIT_STATUSES, ...EXTERNAL_RUN_STATUSES])
+  const TERMINAL_EXTERNAL_WORK_STATUSES = new Set(['done', 'failed', 'stopped'])
+
+  const isActiveThreadCfgProposal = (p, threadId) => {
+    if (!p || !p.externalContext || p.externalContext.isSubDelegation) return false
+    if (p.externalContext.threadId !== threadId) return false
+    if (p.status === 'pending') return true
+    return p.kind === 'access'
+      && p.status === 'partially_approved'
+      && Array.isArray(p.accessItems)
+      && p.accessItems.some(item => item?.state === 'pending')
+  }
+
+  const extractOpenQuestionWait = (openWaits) => {
+    if (!Array.isArray(openWaits)) return null
+    const qWait = openWaits.find((item) => {
+      if (!item || item.kind !== 'user_question' || typeof item.waitId !== 'string' || item.waitId.trim() === '') return false
+      const meta = item.meta && typeof item.meta === 'object' ? item.meta : {}
+      const q = typeof meta.question === 'string' ? meta.question.trim() : (typeof meta.prompt === 'string' ? meta.prompt.trim() : '')
+      return q !== ''
+    })
+    if (!qWait) return null
+    const meta = qWait.meta && typeof qWait.meta === 'object' ? qWait.meta : {}
+    const question = typeof meta.question === 'string' ? meta.question.trim() : String(meta.prompt ?? '').trim()
+    const options = (Array.isArray(meta.options) ? meta.options : [])
+      .map(opt => (typeof opt === 'string' ? opt : opt?.label))
+      .map(label => String(label ?? '').trim())
+      .filter(Boolean)
+    return {
+      waitId: qWait.waitId,
+      version: Number.isInteger(meta.version) ? meta.version : 1,
+      question,
+      options,
+    }
+  }
+
+  const collectExternalRunRecords = ({ botId, includeArchived = false } = {}) => {
+    const db = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : (hasCoordDb() ? rt.coordDb : null)
+    const dbReady = Boolean(db && !db.isClosed?.())
+    const allApprovals = Array.isArray(rt.approvalsView?.()) ? rt.approvalsView() : []
+    const records = []
+    const seenRootWorkIds = new Set()
+
+    const buildRecord = (entry, fallbackWork = null) => {
+      const entryBotId = entry?.botId ?? fallbackWork?.botId
+      const bot = entryBotId ? rt.botOf?.(entryBotId) : undefined
+      if (!bot) return null
+      if (botId !== undefined && bot.id !== botId) return null
+      const archived = entry?.archivedAt != null
+      if (archived && !includeArchived) return null
+      const threadId = typeof entry?.threadId === 'string' && entry.threadId.trim() !== ''
+        ? entry.threadId.trim()
+        : (typeof fallbackWork?.logicalAddress === 'string' && fallbackWork.logicalAddress.startsWith('ext:')
+            ? fallbackWork.logicalAddress.slice(4)
+            : '')
+      const rootWorkId = (typeof entry?.rootWorkId === 'string' && entry.rootWorkId.trim() !== '' ? entry.rootWorkId.trim() : '')
+        || (typeof fallbackWork?.workId === 'string' && fallbackWork.workId.trim() !== '' ? fallbackWork.workId.trim() : '')
+        || null
+      if (rootWorkId) seenRootWorkIds.add(rootWorkId)
+      let work = fallbackWork
+      let openWaits = []
+      let treeWorks = []
+      let requestPreview = ''
+      if (dbReady && rootWorkId) {
+        try {
+          if (!work && typeof db.getWork === 'function') work = db.getWork(rootWorkId) ?? null
+          if (work && typeof db.listWaits === 'function') {
+            openWaits = db.listWaits({ workId: rootWorkId, status: 'open', limit: 50 }) ?? []
+          }
+          if (work && typeof db.listExternalTreeWorks === 'function') {
+            treeWorks = db.listExternalTreeWorks(rootWorkId) ?? []
+          }
+          if (work
+            && !oneLine(entry?.preview, 140)
+            && !oneLine(work.resultSummary || work.externalReplyMeta?.replyText, 140)
+            && typeof db.latestInboxPreview === 'function') {
+            requestPreview = db.latestInboxPreview(rootWorkId) ?? ''
+          }
+        } catch {
+          openWaits = []
+          treeWorks = []
+          requestPreview = ''
+        }
+      }
+      const activeSubWorks = treeWorks.filter(w => w && w.workId !== rootWorkId && !TERMINAL_EXTERNAL_WORK_STATUSES.has(w.status))
+      const activeSubBots = [...new Set(activeSubWorks.map(w => rt.botOf?.(w.botId)?.name ?? w.botId).filter(Boolean))]
+      const openQuestionWait = extractOpenQuestionWait(openWaits)
+      const pendingApprovals = allApprovals.filter(a => a
+        && a.answerable !== false
+        && a.externalContext
+        && ((rootWorkId && a.externalContext.rootWorkId === rootWorkId)
+          || (!a.externalContext.isSubDelegation && threadId !== '' && a.externalContext.threadId === threadId)))
+      const hasThreadCfg = threadId !== '' && (state.configProposals?.[bot.id] ?? []).some(p => isActiveThreadCfgProposal(p, threadId))
+      const sessionId = (typeof entry?.sessionId === 'string' && entry.sessionId !== '' ? entry.sessionId : null)
+        ?? (typeof work?.sessionId === 'string' && work.sessionId !== '' ? work.sessionId : null)
+      const turnLive = Boolean(sessionId && rt.live?.get?.(sessionId)?.turn !== undefined)
+      let status = 'idle'
+      if (work) {
+        if (work.status === 'done') status = 'completed'
+        else if (work.status === 'failed') status = 'failed'
+        else if (work.status === 'stopped') status = 'stopped'
+        else if (work.status === 'stopping') status = 'stopping'
+        else if (work.status === 'paused' || work.status === 'needs_verification') status = 'paused_verification'
+        else if (openQuestionWait !== null) status = 'needs_input'
+        else if (pendingApprovals.length > 0 || hasThreadCfg || openWaits.some(w => w?.kind === 'approval' || w?.kind === 'secret')) status = 'waiting_approval'
+        else if (activeSubWorks.length > 0 || openWaits.some(w => w?.kind === 'call' || w?.kind === 'ask' || w?.kind === 'worker')) status = 'delegating'
+        else if (work.status === 'running' || turnLive) status = 'running'
+        else status = 'queued'
+      } else if (pendingApprovals.length > 0 || hasThreadCfg) {
+        status = 'waiting_approval'
+      } else if (turnLive) {
+        status = 'running'
+      }
+      const runId = work?.externalRunId ?? work?.external_run_id ?? work?.meta?.external?.runId ?? null
+      const caller = String(entry?.callerName || work?.meta?.callerName || entry?.callerId || work?.meta?.external?.callerId || '').trim()
+      const threadKey = String(entry?.threadKey || '').trim()
+      const rawPreview = openQuestionWait?.question
+        || (status === 'failed' ? (work?.error?.message ?? (typeof work?.error === 'string' ? work.error : '')) : '')
+        || (status === 'completed' ? (work?.resultSummary || work?.externalReplyMeta?.replyText || '') : '')
+        || entry?.preview
+        || requestPreview
+        || work?.resultSummary
+        || work?.externalReplyMeta?.replyText
+        || ''
+      const updatedAt = Math.max(entry?.updatedAt ?? 0, work?.updatedAt ?? 0)
+      return {
+        botId: bot.id,
+        botName: bot.name,
+        threadId,
+        threadKey,
+        caller,
+        sessionId,
+        rootWorkId,
+        runId,
+        status,
+        archived,
+        updatedAt,
+        preview: oneLine(rawPreview, 140),
+        openQuestionWait,
+        pendingApprovals,
+        hasThreadCfg,
+        activeSubBots,
+        hasActiveChildren: activeSubWorks.length > 0,
+        threadEntry: entry ?? null,
+        work,
+      }
+    }
+
+    for (const entry of Object.values(state.externalSessions ?? {})) {
+      if (!entry || (entry.role ?? 'root') !== 'root') continue
+      const rec = buildRecord(entry)
+      if (rec) records.push(rec)
+    }
+
+    if (dbReady) {
+      try {
+        const works = botId !== undefined && typeof db.listExternalWorksByBot === 'function'
+          ? db.listExternalWorksByBot(botId)
+          : (typeof db.listWorks === 'function' ? db.listWorks({ activeOnly: true, limit: 500 }) : [])
+        for (const w of Array.isArray(works) ? works : []) {
+          if (!w || w.originKind !== 'external') continue
+          if (w.workId !== (w.rootWorkId ?? w.workId)) continue
+          if (TERMINAL_EXTERNAL_WORK_STATUSES.has(w.status)) continue
+          if (seenRootWorkIds.has(w.workId)) continue
+          const rec = buildRecord(null, w)
+          if (rec) records.push(rec)
+        }
+      } catch { /* best-effort */ }
+    }
+
+    const rankOf = rec => (rec.archived ? 3 : EXTERNAL_WAIT_STATUSES.has(rec.status) ? 0 : EXTERNAL_RUN_STATUSES.has(rec.status) ? 1 : 2)
+    records.sort((a, b) => (
+      rankOf(a) - rankOf(b)
+      || b.updatedAt - a.updatedAt
+      || (a.threadId || a.rootWorkId || '').localeCompare(b.threadId || b.rootWorkId || '')
+    ))
+    return records
+  }
+
+  const formatExternalRecordSummary = (rec) => {
+    const label = [rec.caller, rec.threadKey || rec.threadId].filter(Boolean).join(' · ') || rec.rootWorkId || 'external'
+    const ids = [
+      rec.threadId ? `thread=${rec.threadId}` : '',
+      rec.runId ? `run=${rec.runId}` : '',
+      rec.rootWorkId ? `work=${rec.rootWorkId}` : '',
+    ].filter(Boolean).join(', ')
+    const stamp = rec.updatedAt ? rt.clock?.(rec.updatedAt) : ''
+    const head = `- ${rec.botName} · ${label} (${rec.status}${stamp ? `, ${stamp}` : ''}${ids ? `; ${ids}` : ''})`
+    const extras = []
+    if (rec.openQuestionWait) {
+      const opts = rec.openQuestionWait.options.length > 0 ? ` [${rec.openQuestionWait.options.join(' / ')}]` : ''
+      extras.push(`  waiting_question: wait=${rec.openQuestionWait.waitId} — ${oneLine(rec.openQuestionWait.question, 160)}${opts}`)
+    }
+    if (rec.pendingApprovals.length > 0) {
+      const labels = rec.pendingApprovals.map(a => a.tool || 'approval').slice(0, 4).join(', ')
+      extras.push(`  pending_approvals: ${rec.pendingApprovals.length} (${labels})`)
+    } else if (rec.hasThreadCfg) {
+      extras.push('  pending_approvals: config proposal waiting on the user')
+    }
+    if (rec.activeSubBots.length > 0) {
+      extras.push(`  active_sub_bots: ${rec.activeSubBots.join(', ')}`)
+    }
+    if (rec.preview && !rec.openQuestionWait) {
+      extras.push(`  preview: ${rec.preview}`)
+    }
+    return extras.length > 0 ? `${head}\n${extras.join('\n')}` : head
+  }
+
+  const EXTERNAL_CROSS_BOT_REFUSAL = 'Only the Main Bot (Chief) can manage another Bot\'s external runs. Leave out bot to manage your own external runs, or ask Chief with delegate_work.'
+
+  const resolveExternalTarget = (rawTarget, { botFilter, scopedBotId, preferOpenQuestion = false, implicitSelf = false } = {}) => {
+    const clean = String(rawTarget ?? '').trim()
+    if (!implicitSelf && clean === '') return { error: 'Specify an external runId, threadId, rootWorkId, waitId, threadKey, or Bot name.' }
+    let filterBot
+    if (botFilter !== undefined && String(botFilter).trim() !== '') {
+      filterBot = rt.findBot(String(botFilter).trim())
+      if (filterBot === undefined) return { error: `No Bot named ${botFilter}. Team: ${Object.values(state.bots).map(bot => bot.name).join(', ')}` }
+      if (scopedBotId !== undefined && filterBot.id !== scopedBotId) refuse(EXTERNAL_CROSS_BOT_REFUSAL)
+    }
+    const targetBotId = scopedBotId ?? filterBot?.id
+    const records = collectExternalRunRecords({ botId: targetBotId, includeArchived: false })
+    const matchIn = (pool) => {
+      const byRunId = pool.filter(r => r.runId === clean)
+      const resolvedWork = rt.resolveWork?.(clean)
+      const resolvedExtRootId = resolvedWork?.dbWork?.originKind === 'external'
+        ? (resolvedWork.dbWork.rootWorkId ?? resolvedWork.dbWork.meta?.rootWorkId ?? (resolvedWork.dbWork.externalRunId ? resolvedWork.dbWork.workId : undefined))
+        : undefined
+      const byRootWorkId = pool.filter(r => r.rootWorkId === clean || (resolvedExtRootId !== undefined && r.rootWorkId === resolvedExtRootId))
+      const byWaitId = pool.filter(r => r.openQuestionWait?.waitId === clean)
+      const byThreadId = pool.filter(r => r.threadId === clean)
+      const needle = clean.toLowerCase().replace(/\s+/g, ' ')
+      const byKeyOrLabel = pool.filter((r) => {
+        if (r.threadKey && r.threadKey.toLowerCase() === needle) return true
+        if (!r.caller || !r.threadKey) return false
+        return [
+          `${r.caller} · ${r.threadKey}`,
+          `${r.caller}/${r.threadKey}`,
+          `${r.caller} / ${r.threadKey}`,
+          `${r.caller}:${r.threadKey}`,
+        ].some(label => label.toLowerCase().replace(/\s+/g, ' ') === needle)
+      })
+      const botMatch = rt.findBot(clean)
+      const byBot = botMatch && (!filterBot || botMatch.id === filterBot.id)
+        ? pool.filter(r => r.botId === botMatch.id)
+        : []
+      return { byRunId, byRootWorkId, byWaitId, byThreadId, byKeyOrLabel, byBot, botMatch, resolvedWork }
+    }
+
+    let candidates
+    if (implicitSelf) {
+      if (records.length === 0) {
+        return { error: 'No matching external thread or run found for your Bot. Call list_external_runs(status: "all") to inspect external threads.' }
+      }
+      candidates = records
+    } else {
+      const m = matchIn(records)
+      const aliasMatches = (m.byKeyOrLabel.length > 0 && m.byBot.length > 0)
+        ? [...new Set([...m.byKeyOrLabel, ...m.byBot])]
+        : (m.byKeyOrLabel.length > 0 ? m.byKeyOrLabel : m.byBot)
+      candidates = m.byRunId.length > 0 ? m.byRunId
+        : m.byRootWorkId.length > 0 ? m.byRootWorkId
+          : m.byWaitId.length > 0 ? m.byWaitId
+            : m.byThreadId.length > 0 ? m.byThreadId
+              : aliasMatches
+
+      if (candidates.length === 0) {
+        if (scopedBotId !== undefined) {
+          if (m.botMatch && m.botMatch.id !== scopedBotId) refuse(EXTERNAL_CROSS_BOT_REFUSAL)
+          const directWork = m.resolvedWork?.dbWork ?? rt.coordDb?.getWork?.(clean) ?? rt.coordDb?.getWorkByExternalRunId?.(clean)
+          if (directWork && directWork.originKind === 'external' && directWork.botId !== scopedBotId) {
+            refuse(EXTERNAL_CROSS_BOT_REFUSAL)
+          }
+          const foreign = matchIn(collectExternalRunRecords({ includeArchived: false }))
+          const foreignExact = [...foreign.byRunId, ...foreign.byRootWorkId, ...foreign.byWaitId, ...foreign.byThreadId]
+          if (foreignExact.some(r => r.botId !== scopedBotId)) refuse(EXTERNAL_CROSS_BOT_REFUSAL)
+        }
+        return { error: `No matching external thread or run found for "${clean}". Call list_external_runs to inspect available external runs.` }
+      }
+    }
+    if (candidates.length === 1) return { record: candidates[0] }
+
+    const narrowed = preferOpenQuestion
+      ? candidates.filter(r => r.openQuestionWait !== null)
+      : candidates.filter(r => EXTERNAL_ACTIVE_STATUSES.has(r.status))
+    if (narrowed.length === 1) return { record: narrowed[0] }
+    const shown = (narrowed.length > 1 ? narrowed : candidates).slice(0, 10)
+    const lines = shown.map(r => (
+      preferOpenQuestion && r.openQuestionWait
+        ? `- wait=${r.openQuestionWait.waitId} · ${r.botName} · ${[r.caller, r.threadKey || r.threadId].filter(Boolean).join(' · ')} — ${oneLine(r.openQuestionWait.question, 120)}`
+        : `- ${r.runId ? `run=${r.runId}` : `work=${r.rootWorkId ?? 'none'}`} · thread=${r.threadId || 'none'} · ${r.botName} · ${[r.caller, r.threadKey].filter(Boolean).join(' · ')} (${r.status})`
+    ))
+    const label = clean || rt.botOf(scopedBotId)?.name || 'your Bot'
+    return {
+      error: `Multiple external runs matched "${label}". Specify an exact ${preferOpenQuestion ? 'waitId, threadId, or runId' : 'runId, rootWorkId, or threadId'}:\n${lines.join('\n')}`,
+    }
+  }
+
   const yieldTurn = (exec, reason) => {
     if (typeof rt.yieldToolTurn === 'function') rt.yieldToolTurn(exec, reason)
     else exec.concludeTurn?.()
@@ -573,8 +873,22 @@ export function install(rt) {
       liveSurface,
     })
     const detailBlock = details ? `\n${details}` : ''
-    const now = bot.id === self ? '' : `\n  now: ${rt.statusOf(bot.id, extCtx?.isExternal ? { isExternal: true, externalRootWorkId: extCtx.rootWorkId } : undefined)}`
-    return `- ${bot.name}${tags ? ` (${tags})` : ''}${job}${detailBlock}${now}`
+    let extHint = ''
+    let selfExtLine = ''
+    if (!extCtx?.isExternal && (bot.id === self || rt.isMain(self))) {
+      const extRecords = collectExternalRunRecords({ botId: bot.id })
+      const extWaiting = extRecords.filter(r => EXTERNAL_WAIT_STATUSES.has(r.status)).length
+      const extRunning = extRecords.filter(r => EXTERNAL_RUN_STATUSES.has(r.status)).length
+      const extParts = []
+      if (extWaiting > 0) extParts.push(`${extWaiting} external run${extWaiting === 1 ? '' : 's'} waiting`)
+      if (extRunning > 0) extParts.push(`${extRunning} external run${extRunning === 1 ? '' : 's'} active`)
+      if (extParts.length > 0) {
+        if (bot.id === self) selfExtLine = `\n  external: ${extParts.join(', ')} — call list_external_runs`
+        else extHint = `; ${extParts.join(', ')} — call list_external_runs`
+      }
+    }
+    const now = bot.id === self ? '' : `\n  now: ${rt.statusOf(bot.id, extCtx?.isExternal ? { isExternal: true, externalRootWorkId: extCtx.rootWorkId } : undefined)}${extHint}`
+    return `- ${bot.name}${tags ? ` (${tags})` : ''}${job}${detailBlock}${selfExtLine}${now}`
   }
   const listScope = (args, self, extCtx, threadBotIds, scopeCtx = {}) => {
     const all = visibleTeamBots(self, extCtx)
@@ -822,6 +1136,12 @@ export function install(rt) {
     }
     const targetAddr = targetIsExternal ? targetAddress : foregroundAddress(targetId)
     const resolvedSession = targetSession ?? (targetIsExternal ? undefined : (rt.resolveLogicalSession?.(targetAddr) ?? rt.chatOf(targetId)))
+    const extThreadId = targetIsExternal && typeof targetAddr === 'string' && targetAddr.startsWith('ext:')
+      ? targetAddr.slice('ext:'.length)
+      : undefined
+    const extEntry = extThreadId !== undefined
+      ? (rt.own?.(state.externalSessions, extThreadId) ?? state.externalSessions?.[extThreadId])
+      : undefined
     const header = role === 'cancelled'
       ? `[Work${workRef ? ` #${workRef}` : ''} cancelled by ${senderName} · no reply needed]`
       : role === 'stopped'
@@ -860,6 +1180,23 @@ export function install(rt) {
       }
       return true
     }
+    const enqueueExternalPendingNote = () => {
+      if (!targetIsExternal || !extEntry || extEntry.archivedAt != null || !hasLiveWriteLease()) return false
+      const list = Array.isArray(extEntry.pendingNotes) ? extEntry.pendingNotes : []
+      if (!list.some(item => item?.key === key)) {
+        list.push({
+          key,
+          text: renderedText,
+          role,
+          ...(senderId ? { senderId } : {}),
+          ...(targetId ? { toId: targetId } : {}),
+          exchangeId,
+          at: Date.now(),
+        })
+        extEntry.pendingNotes = list.length > 20 ? list.slice(-20) : list
+      }
+      return true
+    }
     const fgWork = !targetIsExternal && writableCoordDb() && hasLiveWriteLease() ? rt.ensureForegroundWorkForBot?.(targetId) : undefined
     const noteWorkId = targetIsExternal ? targetWorkId : fgWork?.workId
     const notePayload = {
@@ -889,8 +1226,9 @@ export function install(rt) {
         ? true
         : (dispatchResult === true || dispatchResult?.delivered === true)
       const queuedInDb = dispatchResult?.queuedInDb === true
+      const queuedInExtThread = !deliveredNow ? enqueueExternalPendingNote() : false
       const leaseStillValid = hasLiveWriteLease()
-      if (!deliveredNow && !queuedInDb) {
+      if (!deliveredNow && !queuedInDb && !queuedInExtThread) {
         const readOnlyReason = rt.readOnly?.()
         const error = new Error(
           readOnlyReason !== undefined
@@ -912,8 +1250,11 @@ export function install(rt) {
         )
         error.code = 'ELOCKLOST'
         error.delivered = deliveredNow
-        error.queued = queuedInDb
+        error.queued = queuedInDb || queuedInExtThread
         throw error
+      }
+      if (queuedInExtThread) {
+        await rt.save?.().catch(err => rt.warn?.('ds-bot: saving pending external note failed: %s', err?.message ?? err))
       }
       void Promise.resolve(rt.recordPairExchange?.({
         id: exchangeId,
@@ -925,7 +1266,7 @@ export function install(rt) {
         workRef,
         length,
         files,
-        delivered: deliveredNow || queuedInDb,
+        delivered: deliveredNow,
       })).catch(err => rt.warn?.('ds-bot: recording pair exchange failed: %s', err?.message ?? err))
       return exchangeId
     }
@@ -952,6 +1293,9 @@ export function install(rt) {
           payload: notePayload,
           wake: false,
         })
+      }
+      if (enqueueExternalPendingNote()) {
+        await rt.save?.().catch(err => rt.warn?.('ds-bot: saving pending external note failed: %s', err?.message ?? err))
       }
       return exchangeId
     }
@@ -1403,7 +1747,12 @@ export function install(rt) {
     if (extRoot && typeof rt.cancelExternalRun === 'function') {
       const rootRow = rt.coordDb?.getWork?.(extRoot)
       const runId = rootRow?.externalRunId ?? rootRow?.external_run_id ?? resolved.dbWork?.externalRunId
-      await rt.cancelExternalRun({ runId, rootWorkId: extRoot, reason })
+      const res = await rt.cancelExternalRun({ runId, rootWorkId: extRoot, reason })
+      if (res?.ok === false) {
+        const detail = (res.errors ?? []).map(e => e.message).join('; ') || 'Could not stop external run'
+        throw Object.assign(new Error(detail), { code: 'bot/unavailable', status: 503 })
+      }
+      rt.inboxChanged?.()
       return true
     }
     const snapshot = rt.cancelWork?.(resolved.id, { by: 'user', reason, cascadeChildren: true })
@@ -1906,7 +2255,45 @@ export function install(rt) {
           }
         } else {
           if (byRef.dbWork?.originKind === 'external') {
-            refuse(`Work #${byRef.work.ref ?? byRef.id} belongs to an external run and cannot be cancelled from here.`)
+            const extRootId = byRef.dbWork.rootWorkId ?? byRef.dbWork.meta?.rootWorkId ?? (byRef.dbWork.externalRunId ? byRef.dbWork.workId : undefined)
+            const rootRow = extRootId ? rt.coordDb?.getWork?.(extRootId) : undefined
+            const ownerBotId = rootRow?.botId ?? byRef.dbWork.botId
+            if (!rootRow || (!rt.isMain(sender.id) && ownerBotId !== sender.id)) {
+              refuse(`Only ${rt.botOf(ownerBotId)?.name ?? 'the owning Bot'} or the Main Bot (Chief) can cancel external work #${byRef.work.ref ?? byRef.id}.`)
+            }
+            if (!writableCoordDb() || typeof rt.cancelExternalRun !== 'function') {
+              refuse('External run cancellation is unavailable right now.')
+            }
+            const cleanReason = reason || `Cancelled by ${sender.name}.`
+            const runId = rootRow.externalRunId ?? rootRow.external_run_id ?? rootRow.meta?.external?.runId ?? undefined
+            const res = await rt.cancelExternalRun({
+              ...(runId ? { runId } : {}),
+              rootWorkId: rootRow.workId,
+              reason: cleanReason,
+            })
+            if (res?.ok === false) {
+              const detail = (res.errors ?? []).map(e => e.message).join('; ') || res.status || 'cancellation did not complete'
+              refuse(`Could not finish cancelling external run ${runId ?? rootRow.workId}: ${detail}`)
+            }
+            const threadEntry = Object.values(state.externalSessions ?? {}).find(e => e && (e.role ?? 'root') === 'root' && e.archivedAt == null && e.rootWorkId === rootRow.workId)
+            if (threadEntry?.threadId) {
+              await sendSilentNote({
+                senderId: sender.id,
+                senderName: sender.name,
+                senderAddress: rt.returnAddress?.({ sessionId: exec.agent?.id, botId: sender.id }),
+                targetId: threadEntry.botId,
+                targetSession: threadEntry.sessionId,
+                targetAddress: rt.externalAddress?.(threadEntry.threadId) ?? `ext:${threadEntry.threadId}`,
+                targetWorkId: rootRow.workId,
+                role: 'stopped',
+                text: cleanReason,
+                dedupKey: `ext-cancel:${rootRow.workId}:${Date.now()}`,
+              }).catch(error => rt.warn?.('ds-bot: silent external cancel notice failed: %s', error))
+              threadEntry.updatedAt = Date.now()
+              await rt.save().catch(error => rt.warn?.('ds-bot: saving external thread timestamp failed: %s', error))
+            }
+            rt.inboxChanged?.()
+            return `Cancelled external run ${runId ?? rootRow.workId} (status: ${res?.status ?? 'stopped'}). Other threads and desktop chat were not affected.`
           }
           if (byRef.work.from !== sender.id && !rt.isMain(sender.id)) {
             refuse(`Only ${rt.botOf(byRef.work.from)?.name ?? 'the caller'} or a Main Bot can cancel work #${byRef.work.ref ?? byRef.id}.`)
@@ -1929,7 +2316,15 @@ export function install(rt) {
             .map(w => rt.resolveWork?.(w.workId))
             .filter(Boolean)
         }
-        if (matches.length === 0) return `No open delegated work for ${bot.name}; nothing to cancel (do not send a wrap-up request).`
+        if (matches.length === 0) {
+          if (!extCtx.isExternal && (rt.isMain(sender.id) || bot.id === sender.id)) {
+            const activeExt = collectExternalRunRecords({ botId: bot.id }).filter(r => EXTERNAL_ACTIVE_STATUSES.has(r.status))
+            if (activeExt.length > 0) {
+              return `No open internal delegated work for ${bot.name}. ${bot.name} has ${activeExt.length} active external run${activeExt.length === 1 ? '' : 's'} — use list_external_runs, cancel_external_run, or resolve_external_input to manage external runs.`
+            }
+          }
+          return `No open delegated work for ${bot.name}; nothing to cancel (do not send a wrap-up request).`
+        }
       }
       const cancelledRefs = []
       const senderAddr = extCtx.isExternal
@@ -2021,22 +2416,83 @@ export function install(rt) {
       if (target.id === sender.id) refuse('You cannot stop yourself.')
       const { running } = activeSessions(target.id)
       const activeTasks = (target.tasks ?? []).filter(task => task && ['running', 'waiting_work', 'waiting_approval'].includes(task.status))
-      const openWorks = hasCoordDb()
+      const allOpenWorks = hasCoordDb()
         ? rt.coordDb.listWorks({ botId: target.id, activeOnly: true, limit: 200 })
             .filter(w => w.kind !== 'foreground' && w.originKind !== 'request_dedup')
         : []
-      if (running.length === 0 && activeTasks.length === 0 && openWorks.length === 0) {
+      const internalWorks = allOpenWorks.filter(w => w.originKind !== 'external')
+      const externalWorks = hasCoordDb()
+        ? (typeof rt.coordDb.listExternalWorksByBot === 'function'
+            ? rt.coordDb.listExternalWorksByBot(target.id).filter(w => w && !TERMINAL_EXTERNAL_WORK_STATUSES.has(w.status))
+            : allOpenWorks.filter(w => w.originKind === 'external'))
+        : []
+      const extRootTargets = new Map()
+      for (const w of externalWorks) {
+        const extRootId = w.rootWorkId ?? w.meta?.rootWorkId ?? (w.externalRunId ? w.workId : undefined)
+        if (!extRootId || extRootTargets.has(extRootId)) continue
+        const rootRow = rt.coordDb?.getWork?.(extRootId)
+        if (rootRow && TERMINAL_EXTERNAL_WORK_STATUSES.has(rootRow.status)) continue
+        const runId = rootRow?.externalRunId ?? rootRow?.external_run_id ?? w.externalRunId ?? rootRow?.meta?.external?.runId ?? null
+        const threadEntry = Object.values(state.externalSessions ?? {}).find(e => e && (e.role ?? 'root') === 'root' && e.archivedAt == null && e.rootWorkId === extRootId)
+        extRootTargets.set(extRootId, { rootWorkId: extRootId, runId, threadEntry })
+      }
+      for (const entry of Object.values(state.externalSessions ?? {})) {
+        if (!entry || (entry.role ?? 'root') !== 'root' || entry.archivedAt != null || entry.botId !== target.id || !entry.rootWorkId) continue
+        if (extRootTargets.has(entry.rootWorkId)) continue
+        const rootRow = rt.coordDb?.getWork?.(entry.rootWorkId)
+        if (!rootRow || TERMINAL_EXTERNAL_WORK_STATUSES.has(rootRow.status)) continue
+        extRootTargets.set(entry.rootWorkId, {
+          rootWorkId: entry.rootWorkId,
+          runId: rootRow.externalRunId ?? rootRow.external_run_id ?? rootRow.meta?.external?.runId ?? null,
+          threadEntry: entry,
+        })
+      }
+      if (running.length === 0 && activeTasks.length === 0 && internalWorks.length === 0 && extRootTargets.size === 0) {
         refuse(`${target.name} is not running right now, so there is nothing to stop. Use delegate_work to assign work.`)
       }
       const nonTaskRunning = running.filter(sessionId => !rt.taskOwners?.has(sessionId))
       const originalTurns = new Map(nonTaskRunning.map(sessionId => [sessionId, rt.live.get(sessionId)?.turn]))
       const why = String(args.reason ?? '').trim() || `Stopped by ${sender.name}; previous turn was ended on purpose.`
-      for (const work of openWorks) {
+      let stoppedInternalCount = 0
+      for (const work of internalWorks) {
         const snapshot = rt.cancelWork?.(work.workId, { by: sender.id, reason: why, cascadeChildren: true })
         if (snapshot === undefined) continue
+        stoppedInternalCount += 1
         const result = await rt.abortWorkExecution?.(snapshot, { reason: why, by: sender.id }).catch(() => {})
         for (const { sessionId, turn } of result?.cancelledTurns ?? []) {
           if (originalTurns.get(sessionId) === turn) originalTurns.delete(sessionId)
+        }
+      }
+      let stoppedExternalCount = 0
+      const extErrors = []
+      for (const extTarget of extRootTargets.values()) {
+        if (typeof rt.cancelExternalRun !== 'function') {
+          extErrors.push(`${extTarget.rootWorkId}: external run cancellation is unavailable`)
+          continue
+        }
+        const res = await rt.cancelExternalRun({
+          ...(extTarget.runId ? { runId: extTarget.runId } : {}),
+          rootWorkId: extTarget.rootWorkId,
+          reason: why,
+        }).catch(error => ({ ok: false, errors: [{ message: error?.message ?? String(error) }] }))
+        if (res?.ok !== false) {
+          stoppedExternalCount += 1
+          if (extTarget.threadEntry?.threadId && extTarget.threadEntry.archivedAt == null) {
+            await sendSilentNote({
+              senderId: sender.id,
+              senderName: sender.name,
+              senderAddress: rt.returnAddress?.({ sessionId: exec.agent?.id, botId: sender.id }),
+              targetId: extTarget.threadEntry.botId,
+              targetSession: extTarget.threadEntry.sessionId,
+              targetAddress: rt.externalAddress?.(extTarget.threadEntry.threadId) ?? `ext:${extTarget.threadEntry.threadId}`,
+              targetWorkId: extTarget.rootWorkId,
+              role: 'stopped',
+              text: why,
+              dedupKey: `ext-stop:${extTarget.rootWorkId}:${Date.now()}`,
+            }).catch(error => rt.warn?.('ds-bot: silent external stop notice failed: %s', error))
+          }
+        } else {
+          extErrors.push(`${extTarget.rootWorkId}: ${(res.errors ?? []).map(e => e.message).join('; ') || res.status || 'failed'}`)
         }
       }
       const places = nonTaskRunning.map(whereOf)
@@ -2052,8 +2508,15 @@ export function install(rt) {
           agent?.cancel({ kind: 'hook', reason: 'ds-bot/stopped' }, { keepInbox: true })
         }
       }
-      if (places.length === 0 && openWorks.length > 0) {
-        places.push(`${openWorks.length} open work${openWorks.length === 1 ? '' : 's'}`)
+      if (places.length === 0) {
+        if (stoppedInternalCount > 0) places.push(`${stoppedInternalCount} open work${stoppedInternalCount === 1 ? '' : 's'}`)
+        if (stoppedExternalCount > 0) places.push(`${stoppedExternalCount} external run${stoppedExternalCount === 1 ? '' : 's'}`)
+      } else if (stoppedExternalCount > 0) {
+        places.push(`${stoppedExternalCount} external run${stoppedExternalCount === 1 ? '' : 's'}`)
+      }
+      rt.inboxChanged?.()
+      if (places.length === 0 && extErrors.length > 0) {
+        refuse(`Failed to stop ${target.name}'s external run(s): ${extErrors.join('; ')}`)
       }
       await sendSilentNote({
         senderId: sender.id,
@@ -2064,7 +2527,8 @@ export function install(rt) {
         text: why,
       }).catch(error => rt.warn?.('ds-bot: silent stop notice failed: %s', error))
       void rt.kickScheduler?.().catch(() => {})
-      return `Stopped ${target.name} in ${places.join(' and ')}. The reason was logged silently; ${target.name} was not woken to reply.`
+      const errSuffix = extErrors.length > 0 ? ` External run errors: ${extErrors.join('; ')}.` : ''
+      return `Stopped ${target.name} in ${places.join(' and ')}. The reason was logged silently; ${target.name} was not woken to reply.${errSuffix}`
     },
   }))
 
@@ -2075,6 +2539,16 @@ export function install(rt) {
       return false
     }
     return Boolean(self && rt.isMain(self))
+  }
+  const resolveExternalManageActor = (exec, actionVerb) => {
+    const sid = exec?.agent?.id
+    const extCtx = executionContextOf(exec)
+    if (extCtx.isExternal || extCtx.isExternalPast || (typeof sid === 'string' && (rt.externalOwners?.has?.(sid) === true || rt.externalPastOwners?.has?.(sid) === true))) {
+      refuse(`External sessions cannot ${actionVerb}.`)
+    }
+    const sender = callerBot(exec)
+    if (sender === undefined) refuse(`Only Bots on the team can ${actionVerb}.`)
+    return { sender, isChief: isAuthorizedChiefCall(exec, sender.id) }
   }
   const cleanChiefDir = async (rawInput) => {
     const text = unquote(String(rawInput ?? ''))
@@ -2098,6 +2572,217 @@ export function install(rt) {
     }
     return dirs
   }
+
+  rt.teamTools.push(defineTool({
+    name: 'list_external_runs',
+    description: 'List external conversations and run states (waiting for input, waiting approval, paused, delegating, running, queued, or terminal) with threadId, runId, rootWorkId, and open question waitId. An entry Bot inspects its own external runs; the Main Bot (Chief) can inspect across all Bots.',
+    parameters: {
+      bot: { type: 'string', description: 'Optional exact Bot name from list_bots to filter by (Chief only for other Bots)' },
+      status: { type: 'string', enum: ['active', 'waiting', 'running', 'all'], description: 'Status filter: "active" (default: waiting + running), "waiting", "running", or "all"' },
+      include_archived: { type: 'boolean', description: 'Include archived external threads when status is "all"' },
+    },
+    output,
+    async execute(args, exec) {
+      await rt.load()
+      const { sender, isChief } = resolveExternalManageActor(exec, 'inspect external runs')
+      let filterBot
+      if (args.bot !== undefined && String(args.bot).trim() !== '') {
+        filterBot = rt.findBot(String(args.bot).trim())
+        if (filterBot === undefined) return `No Bot named ${args.bot}. Team: ${Object.values(state.bots).map(bot => bot.name).join(', ')}`
+        if (!isChief && filterBot.id !== sender.id) {
+          refuse('Only the Main Bot (Chief) can inspect another Bot\'s external runs. Leave out bot to inspect your own external runs, or ask Chief with delegate_work.')
+        }
+      }
+      const mode = typeof args.status === 'string' && ['active', 'waiting', 'running', 'all'].includes(args.status)
+        ? args.status
+        : 'active'
+      const includeArchived = mode === 'all' && args.include_archived === true
+      const all = collectExternalRunRecords({ botId: isChief ? filterBot?.id : sender.id, includeArchived })
+      const filtered = all.filter((rec) => {
+        if (mode === 'waiting') return EXTERNAL_WAIT_STATUSES.has(rec.status)
+        if (mode === 'running') return EXTERNAL_RUN_STATUSES.has(rec.status)
+        if (mode === 'active') return EXTERNAL_ACTIVE_STATUSES.has(rec.status)
+        return true
+      })
+      if (filtered.length === 0) {
+        const scope = isChief ? (filterBot ? ` for ${filterBot.name}` : '') : ` for ${sender.name}`
+        return `No ${mode === 'all' ? '' : `${mode} `}external runs${scope}.`
+      }
+      return [`External runs (${filtered.length}, filter: ${mode}):`, ...filtered.map(formatExternalRecordSummary)].join('\n')
+    },
+  }))
+
+  rt.teamTools.push(defineTool({
+    name: 'cancel_external_run',
+    description: 'Precisely cancel an external run (and its delegated child works) from an internal session without affecting other external threads or desktop chat. An entry Bot can cancel its own external runs; the Main Bot (Chief) can cancel across all Bots.',
+    parameters: {
+      target: { type: 'string', description: 'External runId, rootWorkId, waitId, threadId, threadKey ("<caller> · <threadKey>"), or exact Bot name (optional for an entry Bot with a single active run)' },
+      bot: { type: 'string', description: 'Optional exact Bot name to narrow matching (Chief only for other Bots)' },
+      reason: { type: 'string', description: 'Optional reason logged silently in the external thread' },
+    },
+    output,
+    async execute(args, exec) {
+      await rt.load()
+      const { sender, isChief } = resolveExternalManageActor(exec, 'cancel external runs')
+      if (!writableCoordDb() || typeof rt.cancelExternalRun !== 'function') {
+        refuse('External run cancellation is unavailable right now.')
+      }
+      const rawTarget = String(args.target ?? '').trim()
+      const rawBot = String(args.bot ?? '').trim()
+      const implicitSelf = rawTarget === '' && rawBot === '' && !isChief
+      const cleanTarget = rawTarget || rawBot
+      if (!implicitSelf && cleanTarget === '') {
+        return 'Specify target (runId, rootWorkId, waitId, threadId, threadKey, or Bot name).'
+      }
+      const matched = resolveExternalTarget(cleanTarget, {
+        botFilter: args.bot,
+        scopedBotId: isChief ? undefined : sender.id,
+        preferOpenQuestion: false,
+        implicitSelf,
+      })
+      if (matched.error) {
+        if (!implicitSelf && cleanTarget !== '') {
+          const directWork = rt.coordDb.getWork?.(cleanTarget) ?? rt.coordDb.getWorkByExternalRunId?.(cleanTarget)
+          if (directWork && directWork.originKind === 'external') {
+            if (!isChief && directWork.botId !== sender.id) refuse(EXTERNAL_CROSS_BOT_REFUSAL)
+            if (TERMINAL_EXTERNAL_WORK_STATUSES.has(directWork.status)) {
+              return `External run ${directWork.externalRunId ?? directWork.workId} is already ${directWork.status === 'done' ? 'completed' : directWork.status}; nothing left to cancel.`
+            }
+          }
+        }
+        return matched.error
+      }
+      const rec = matched.record
+      if (!rec.rootWorkId) {
+        return `External thread "${rec.threadId || rec.threadKey}" has no active run to cancel (status: ${rec.status}).`
+      }
+      if (TERMINAL_EXTERNAL_WORK_STATUSES.has(rec.work?.status) || ['completed', 'failed', 'stopped', 'idle'].includes(rec.status)) {
+        return `External run ${rec.runId ?? rec.rootWorkId} is already ${rec.status}; nothing left to cancel.`
+      }
+      const cleanReason = String(args.reason ?? '').trim() || `Cancelled by ${sender.name}.`
+      const res = await rt.cancelExternalRun({
+        ...(rec.runId ? { runId: rec.runId } : {}),
+        rootWorkId: rec.rootWorkId,
+        reason: cleanReason,
+      })
+      if (res?.ok === false) {
+        const detail = (res.errors ?? []).map(e => e.message).join('; ') || res.status || 'cancellation did not complete'
+        refuse(`Could not finish cancelling external run ${rec.runId ?? rec.rootWorkId}: ${detail}`)
+      }
+      if (rec.threadEntry && rec.threadEntry.archivedAt == null) {
+        await sendSilentNote({
+          senderId: sender.id,
+          senderName: sender.name,
+          senderAddress: rt.returnAddress?.({ sessionId: exec.agent?.id, botId: sender.id }),
+          targetId: rec.botId,
+          targetSession: rec.sessionId,
+          targetAddress: rt.externalAddress?.(rec.threadId) ?? `ext:${rec.threadId}`,
+          targetWorkId: rec.rootWorkId,
+          role: 'stopped',
+          text: cleanReason,
+          dedupKey: `ext-cancel:${rec.rootWorkId}:${Date.now()}`,
+        }).catch(error => rt.warn?.('ds-bot: silent external cancel notice failed: %s', error))
+        rec.threadEntry.updatedAt = Date.now()
+        await rt.save().catch(error => rt.warn?.('ds-bot: saving external thread timestamp failed: %s', error))
+      }
+      rt.inboxChanged?.()
+      const label = [rec.caller, rec.threadKey || rec.threadId].filter(Boolean).join(' · ') || rec.rootWorkId
+      return `Cancelled external run ${rec.runId ?? rec.rootWorkId} (${rec.botName} · ${label}, status: ${res?.status ?? 'stopped'}). Other threads and desktop chat were not affected.`
+    },
+  }))
+
+  rt.teamTools.push(defineTool({
+    name: 'resolve_external_input',
+    description: 'Close an already-handled external question card (needs_input) from an internal session and mark the external run completed WITHOUT waking the entry Bot to re-execute. An entry Bot can resolve its own open external question cards; the Main Bot (Chief) can resolve across all Bots.',
+    parameters: {
+      target: { type: 'string', description: 'External waitId, runId, rootWorkId, threadId, threadKey ("<caller> · <threadKey>"), or exact Bot name (optional for an entry Bot with a single open question)' },
+      bot: { type: 'string', description: 'Optional exact Bot name to narrow matching (Chief only for other Bots)' },
+      resolution: { type: 'string', description: 'Internal factual note recorded silently for the Bot in the external thread (never sent to the external caller)' },
+      external_reply: { type: 'string', description: 'Optional short caller-safe status reply returned as the external run replyText (defaults to "Closed without re-running.")' },
+    },
+    output,
+    async execute(args, exec) {
+      await rt.load()
+      const { sender, isChief } = resolveExternalManageActor(exec, 'resolve external input waits')
+      if (!writableCoordDb() || typeof rt.coordDb?.resolveExternalQuestionWait !== 'function') {
+        refuse('Resolving external input waits is unavailable right now.')
+      }
+      const rawTarget = String(args.target ?? '').trim()
+      const rawBot = String(args.bot ?? '').trim()
+      const implicitSelf = rawTarget === '' && rawBot === '' && !isChief
+      const cleanTarget = rawTarget || rawBot
+      if (!implicitSelf && cleanTarget === '') {
+        return 'Specify target (waitId, runId, rootWorkId, threadId, threadKey, or Bot name).'
+      }
+      const matched = resolveExternalTarget(cleanTarget, {
+        botFilter: args.bot,
+        scopedBotId: isChief ? undefined : sender.id,
+        preferOpenQuestion: true,
+        implicitSelf,
+      })
+      if (matched.error) return matched.error
+      const rec = matched.record
+      if (!rec.rootWorkId || !rec.openQuestionWait) {
+        if (rec.status === 'running' || rec.status === 'delegating' || rec.status === 'queued' || rec.status === 'stopping') {
+          return `External run ${rec.runId ?? rec.rootWorkId ?? rec.threadId} has no open question wait (currently ${rec.status}); use cancel_external_run to abort it.`
+        }
+        return `External thread ${rec.threadId || rec.rootWorkId} has no open question wait (status: ${rec.status}).`
+      }
+      if (rec.sessionId && (
+        rt.live?.get?.(rec.sessionId)?.turn !== undefined
+        || (rt.runningJobs?.(rec.sessionId)?.length ?? 0) > 0
+        || rt.waitsForApproval?.(rec.sessionId) === true
+        || rt.hasSubagents?.(rec.sessionId) === true
+      )) {
+        refuse(`External thread ${rec.threadId || rec.rootWorkId} is actively executing right now. Wait for it to pause or use cancel_external_run to abort it.`)
+      }
+      const cleanInternalNote = String(args.resolution ?? '').trim()
+        || `Handled by ${sender.name}; closed pending question card without re-running.`
+      const cleanExternalReply = String(args.external_reply ?? '').trim() || 'Closed without re-running.'
+      let outcome
+      try {
+        outcome = rt.coordDb.resolveExternalQuestionWait({
+          ...(rec.runId ? { runId: rec.runId } : {}),
+          rootWorkId: rec.rootWorkId,
+          waitId: rec.openQuestionWait.waitId,
+          version: rec.openQuestionWait.version,
+          externalReply: cleanExternalReply,
+          internalSummary: cleanInternalNote,
+          resolvedBy: isChief ? 'chief' : `bot:${sender.id}`,
+        })
+      } catch (error) {
+        if (error?.status === 409 || error?.status === 404 || String(error?.code ?? '').startsWith('coordination/')) {
+          refuse(error.message)
+        }
+        throw error
+      }
+      if (outcome?.replayed !== true) {
+        if (rec.threadId && rec.threadEntry?.archivedAt == null) {
+          await sendSilentNote({
+            senderId: sender.id,
+            senderName: sender.name,
+            senderAddress: rt.returnAddress?.({ sessionId: exec.agent?.id, botId: sender.id }),
+            targetId: rec.botId,
+            targetSession: rec.sessionId,
+            targetAddress: rt.externalAddress?.(rec.threadId) ?? `ext:${rec.threadId}`,
+            targetWorkId: rec.rootWorkId,
+            role: 'note',
+            text: cleanInternalNote,
+            dedupKey: `ext-resolve:${rec.openQuestionWait.waitId}`,
+          }).catch(error => rt.warn?.('ds-bot: silent external resolve notice failed: %s', error))
+        }
+        if (rec.threadEntry && rec.threadEntry.archivedAt == null) {
+          rec.threadEntry.updatedAt = Date.now()
+          rec.threadEntry.preview = oneLine(cleanInternalNote, 140)
+          await rt.save().catch(error => rt.warn?.('ds-bot: saving resolved external thread preview failed: %s', error))
+        }
+        if (outcome?.snapshot) rt.emitExternalRunChanged?.(outcome.snapshot)
+        rt.inboxChanged?.()
+      }
+      const label = [rec.caller, rec.threadKey || rec.threadId].filter(Boolean).join(' · ') || rec.rootWorkId
+      return `Closed external question ${rec.openQuestionWait.waitId} (${rec.botName} · ${label}) and marked run ${rec.runId ?? rec.rootWorkId} completed without waking ${rec.botName} to re-run.`
+    },
+  }))
   const isDshIdGloballyDisabled = (id) => {
     const parsed = parseGrantId(id)
     if (!parsed) return true
@@ -3832,14 +4517,30 @@ export function install(rt) {
 
   // --- Tool Scoping & Masking ---
 
-  const scopeOf = id => rt.toolScopeForTurn?.(id) ?? {
-    main: rt.isMain(rt.selfOf(id)),
-    hasRooms: Object.keys(state.rooms ?? {}).length > 0,
-    inRoom: rt.roomsOf?.(rt.selfOf(id))?.length > 0,
-    isGroup: rt.groupOwners?.has(id) === true,
-    isTask: rt.taskOwners?.has(id) === true,
-    hasTaskRoom: rt.taskOwners?.get(id)?.roomId !== undefined,
-    preserveTaskPrefix: rt.taskOwners?.get(id)?.preservePrefix === true,
+  const scopeOf = (id) => {
+    const fallback = () => {
+      const botId = rt.selfOf(id)
+      const main = rt.isMain(botId)
+      const isExternal = rt.externalOwners?.has?.(id) === true || rt.externalPastOwners?.has?.(id) === true
+      const hasOwnExternal = !isExternal && botId !== undefined && (
+        rt.botOf?.(botId)?.externalAccess === true
+        || Object.values(state.externalSessions ?? {}).some(
+          entry => entry && (entry.role ?? 'root') === 'root' && entry.botId === botId && entry.archivedAt == null,
+        )
+      )
+      return {
+        main,
+        hasRooms: Object.keys(state.rooms ?? {}).length > 0,
+        inRoom: rt.roomsOf?.(botId)?.length > 0,
+        isGroup: rt.groupOwners?.has(id) === true,
+        isTask: rt.taskOwners?.has(id) === true,
+        hasTaskRoom: rt.taskOwners?.get(id)?.roomId !== undefined,
+        preserveTaskPrefix: rt.taskOwners?.get(id)?.preservePrefix === true,
+        isExternal,
+        canManageExternal: !isExternal && (main || hasOwnExternal),
+      }
+    }
+    return rt.toolScopeForTurn?.(id) ?? fallback()
   }
   // Codex caches tools/list and does not listen for the MCP list_changed notification.
   const mainGroupToolsAvailable = (id, scope) => {
@@ -3852,7 +4553,7 @@ export function install(rt) {
     const hideTaskTools = s.isTask && !s.preserveTaskPrefix
     const canScheduleInGroup = rt.canScheduleInGroup?.(id)
     const canScriptSchedule = rt.canScriptSchedule?.(id)
-    return `${s.main ? 1 : 0}:${s.main && mainGroupToolsAvailable(id, s) ? 1 : 0}:${s.inRoom ? 1 : 0}:${(s.isGroup || s.hasTaskRoom) ? 1 : 0}:${hideTaskTools ? 1 : 0}:${hideTaskTools && s.hasTaskRoom ? 1 : 0}:${groupVaultShell(id) ? 1 : 0}:${canScheduleInGroup ? 1 : 0}:${canScriptSchedule ? 1 : 0}`
+    return `${s.main ? 1 : 0}:${s.main && mainGroupToolsAvailable(id, s) ? 1 : 0}:${s.inRoom ? 1 : 0}:${(s.isGroup || s.hasTaskRoom) ? 1 : 0}:${hideTaskTools ? 1 : 0}:${hideTaskTools && s.hasTaskRoom ? 1 : 0}:${groupVaultShell(id) ? 1 : 0}:${canScheduleInGroup ? 1 : 0}:${canScriptSchedule ? 1 : 0}:${s.canManageExternal ? 1 : 0}`
   }
 
   const groupVaultShell = id => rt.groupOwners.has(id) && rt.isLocalAgentSession?.(id) !== true
@@ -3864,6 +4565,9 @@ export function install(rt) {
     if (!rt.canScheduleInGroup?.(id)) hidden.add('group_schedule_create')
     if (!rt.canScriptSchedule?.(id)) hidden.add('schedule_script')
     if (!groupVaultShell(id) || isChiefBot(rt, rt.selfOf(id))) hidden.add(VAULT_SHELL_TOOL)
+    if (!s.canManageExternal) {
+      for (const name of EXTERNAL_MANAGE_TOOLS) hidden.add(name)
+    }
     if (!s.main) {
       for (const name of MAIN_ONLY_TOOLS) hidden.add(name)
       if (!s.inRoom) {

@@ -1,3 +1,4 @@
+import { hasOwnExternalGovernance } from './bot-access-policy.js'
 import { compactTeamRules } from './compact-prompt.js'
 
 const TEAM_RULES = [
@@ -47,7 +48,13 @@ const MAIN_RULES = [
   '- Keep your main chat lightweight as a pure coordinator: do at most 1–2 quick read-only lookup rounds (files, search, web fetch, or chat history) to confirm context. You do not have file-write, shell, or browser/device tools. Delegate ALL file edits, shell commands, tests, verification, and browser or device operations to ordinary Bots via delegate_work (or a group via post_to_group with intent "request"). If no fitting ordinary Bot exists on the team, create one with create_bot and delegate to it; for one-off chores, reuse an existing general executor ordinary Bot rather than creating duplicates. Inside a group chat, coordinate and delegate execution the same way.',
   '- Never take over another Bot\'s work or run its commands on your own because it is waiting on an approval or its sandbox — that bypasses the permissions the user set. Tell the user which Bot is waiting and what it needs instead; take over yourself only if the user explicitly asks you to.',
   '- If a delegated Bot appears stalled, check its status once with list_bots. If it is waiting on the user (approval, answer, pause, or verification), leave it open and report it to the user; only when the run itself is genuinely stuck and not waiting on the user, cancel that specific work reference with cancel_work (use stop_bot only if it does not stop) before reassigning to another Bot or reporting to the user, rather than redoing the work yourself.',
+  '- Exposed entry Bots can manage their own external runs from their desktop chats, and you can manage external runs across all Bots on the team: call list_external_runs to inspect active or waiting external runs, resolve_external_input to close an already-handled external question card (needs_input) without re-running the Bot (resolution stays an internal note for the Bot; pass external_reply only when the external caller needs a short status line), or cancel_external_run to abort a specific active or stuck external run without disrupting other threads (keep user approvals for the user unless asked to cancel the run).',
   '- While delegated work that returns to you, or a group request that reports back, is running, end your turn instead of polling list_bots or read_group_chat in a loop; its result returns automatically (a single status check when a Bot appears stalled is fine).',
+].join('\n')
+
+const ENTRY_EXTERNAL_RULES = [
+  '## Your external conversations',
+  '- In this internal session (never inside an external session), you can manage your own external runs: call list_external_runs to inspect active or waiting external runs, resolve_external_input to close an already-handled external question card (needs_input) without re-running (resolution stays an internal note for you; pass external_reply only when the external caller needs a short status line), or cancel_external_run to abort a specific active or stuck external run without disrupting other threads.',
 ].join('\n')
 
 export function install(rt) {
@@ -71,10 +78,17 @@ export function install(rt) {
     const bot = rt.botOf(self)
     if (bot !== undefined) {
       const main = rt.isMainForTurn?.(id) ?? rt.isMain(self)
+      const isExtSession = id !== undefined && (rt.externalOwners?.has?.(id) === true || rt.externalPastOwners?.has?.(id) === true)
+      const canManageOwnExternal = !main && !isExtSession && (
+        typeof rt.toolScopeForTurn === 'function' && id !== undefined
+          ? rt.toolScopeForTurn(id)?.canManageExternal === true
+          : hasOwnExternalGovernance(rt, bot)
+      )
       return [
         '# Your identity',
         `You are ${bot.name}, a Bot on the user's team in DK Bots.${bot.role ? ` Your role: ${bot.role}.` : ''}`,
         bot.instructions ? `\n${bot.instructions}` : '',
+        ...(canManageOwnExternal ? ['', ENTRY_EXTERNAL_RULES] : []),
         ...(main ? ['', MAIN_RULES] : []),
       ].join('\n')
     }

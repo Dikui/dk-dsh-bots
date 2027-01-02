@@ -916,13 +916,18 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
     && threadMeta.rootWorkId.trim() !== ''
     ? threadMeta.rootWorkId.trim()
     : null
-  const runPausedAction = async (fn) => {
-    if (!pausedWorkId || readOnly || pauseBusy || typeof fn !== 'function') return
+  const activeRootWorkId = isLive && statusKey !== 'stopping' && statusKey !== 'paused_verification'
+    ? ((typeof threadMeta?.rootWorkId === 'string' && threadMeta.rootWorkId.trim() !== '' ? threadMeta.rootWorkId.trim() : '')
+      || (typeof threadQuestion?.rootWorkId === 'string' && threadQuestion.rootWorkId.trim() !== '' ? threadQuestion.rootWorkId.trim() : '')
+      || null)
+    : null
+  const runRootWorkAction = async (workId, fn) => {
+    if (!workId || readOnly || pauseBusy || typeof fn !== 'function') return
     const ownerThreadId = threadId
     setPauseBusy(true)
     setPauseError('')
     try {
-      await fn(pausedWorkId)
+      await fn(workId)
       if (activeThreadRef.current !== ownerThreadId) return
       void refresh({ full: true })
     } catch (failure) {
@@ -932,6 +937,7 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
       if (activeThreadRef.current === ownerThreadId) setPauseBusy(false)
     }
   }
+  const runPausedAction = fn => runRootWorkAction(pausedWorkId, fn)
   const titleLabel = [bot.name, [caller, threadKey].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')
   let openQuestionItemIndex = -1
   if (threadQuestion) {
@@ -1002,6 +1008,15 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
           }, t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey)) : null,
           threadMeta?.archivedAt != null ? h('span', { className: 'bt-tag' }, t('Archived')) : null)),
       h('div', { className: 'bt-ext-dialog-actions' },
+        !readOnly && activeRootWorkId && typeof actions?.cancelWork === 'function'
+          ? h('button', {
+              type: 'button',
+              className: 'bt-soft bt-soft-sm',
+              'data-ext-stop-run': activeRootWorkId,
+              disabled: pauseBusy,
+              onClick: () => { void runRootWorkAction(activeRootWorkId, actions?.cancelWork) },
+            }, t('Stop'))
+          : null,
         h('button', {
           type: 'button',
           className: 'bt-soft bt-soft-sm',
@@ -1015,7 +1030,7 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
           onClick: () => actions?.closeExternalThread?.(),
         }, h(CloseIcon)))),
     h('div', { className: 'bt-dialog-log bt-ext-pane-log', 'data-ext-thread-messages': '' },
-      h(StatusAlert, { error }),
+      h(StatusAlert, { error: error || (!pausedWorkId ? pauseError : '') }),
       hasOlder ? h('div', { className: 'bt-ext-load-more' },
         h('button', {
           type: 'button',

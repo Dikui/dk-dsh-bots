@@ -271,6 +271,19 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
         throw failure
       },
     ),
+    dismissExternalQuestion: ({ threadId, waitId, version }) => call('external-thread-dismiss-question', {
+      threadId,
+      waitId,
+      ...(Number.isInteger(version) ? { version } : {}),
+    }).then(
+      async (value) => { await after(Promise.resolve()).catch(() => {}); return value },
+      async (failure) => {
+        if (failure?.code === 'bot/stale' || failure?.code === 'bot/not-found') {
+          await after(Promise.resolve()).catch(() => {})
+        }
+        throw failure
+      },
+    ),
     uploadExternalAttachment: async (file, signal) => {
       const hostImageMax = roster?.getSnapshot?.()?.imageLimits?.maxImageBytes
       const imageMax = Number.isFinite(hostImageMax) && hostImageMax > 0

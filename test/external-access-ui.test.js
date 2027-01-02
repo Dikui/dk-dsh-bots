@@ -2696,3 +2696,153 @@ test('ExternalThreadPane follow-up composer supports text + image/file uploads, 
     assert.equal(textOf(sendErrTree).includes('Sign in as the DSH owner'), false)
   })
 })
+
+test('ExternalQuestionCard dismiss and ExternalThreadPane header Stop call cancelWork(rootWorkId)', async (t) => {
+  const code = await loadBundle(`
+    export { InboxPane } from './src/client/inbox.js'
+    export { ExternalThreadPane } from './src/client/external-threads-viewer.js'
+    export { ExternalQuestionCard } from './src/client/questions.js'
+  `)
+  const { React, flush, unmount } = makeStatefulReact()
+  const mod = evalBundle(code, React)
+  t.after(() => unmount())
+
+  const extCtx = {
+    threadId: 'thr_stop_q',
+    threadKey: 'k-stop',
+    callerId: 'alice',
+    callerName: 'Alice',
+    rootBotId: 'entry_1',
+    rootWorkId: 'w_ext_stop_q',
+    runId: 'run_stop_q',
+    isSubDelegation: false,
+  }
+  const bot = { id: 'entry_1', name: '项目入口', sessionId: 'ses_entry_1', externalAccess: true }
+  const extQuestion = {
+    id: 'q_stop_1',
+    waitId: 'wt_stop_1',
+    version: 1,
+    runId: 'run_stop_q',
+    rootWorkId: 'w_ext_stop_q',
+    threadId: 'thr_stop_q',
+    botId: 'entry_1',
+    sessionId: 'ses_ext_stop_q',
+    question: 'Close this stale prompt?',
+    options: [{ label: 'Yes' }, { label: 'No' }],
+    multiSelect: false,
+    allowCustom: true,
+    askedAt: 1000,
+    externalContext: extCtx,
+  }
+  const roster = {
+    bots: [bot],
+    byId: { entry_1: bot, ses_entry_1: bot },
+    rooms: [],
+    roomsById: {},
+    externalThreads: [
+      { threadId: 'thr_stop_q', botId: 'entry_1', callerName: 'Alice', threadKey: 'k-stop', sessionId: 'ses_ext_stop_q', rootWorkId: 'w_ext_stop_q', status: 'needs_input', updatedAt: 2000 },
+    ],
+    externalQuestions: { thr_stop_q: extQuestion },
+    questions: {},
+    inbox: {
+      count: 1,
+      counts: { decide: 1, fix: 0, suggest: 0 },
+      items: [
+        { id: 'question:wt_stop_1', kind: 'question', group: 'decide', ref: 'wt_stop_1', botId: 'entry_1', sessionId: 'ses_ext_stop_q', text: 'Close this stale prompt?', at: 1000, externalContext: extCtx },
+      ],
+    },
+    prefs: {},
+  }
+
+  await withDom(async () => {
+    // Without dismissExternalQuestion (even when cancelWork is passed), ExternalQuestionCard keeps Dismiss hidden.
+    const noDismissTree = await flush(React.createElement(mod.ExternalQuestionCard, {
+      question: extQuestion,
+      bot,
+      roster,
+      actions: { answerExternalQuestion: async () => {}, cancelWork: async () => true },
+    }))
+    assert.equal(findAll(noDismissTree, n => n.type === 'button' && (n.props?.['aria-label'] === 'Stop' || n.props?.['aria-label'] === 'Dismiss question')).length, 0)
+
+    // Multi-select ExternalQuestionCard never renders a destructive Skip button.
+    const multiTree = await flush(React.createElement(mod.ExternalQuestionCard, {
+      question: { ...extQuestion, multiSelect: true },
+      bot,
+      roster,
+      actions: { answerExternalQuestion: async () => {}, dismissExternalQuestion: async () => ({ ok: true }) },
+    }))
+    assert.equal(findAll(multiTree, n => n.type === 'button' && textOf(n).trim() === 'Skip').length, 0)
+    assert.equal(findAll(multiTree, n => n.type === 'button' && n.props?.['aria-label'] === 'Stop').length, 1)
+
+    // In InboxPane with dismissExternalQuestion, dismissing calls dismissExternalQuestion({ threadId, waitId, version }).
+    const inboxCalls = []
+    const inboxTree = await flush(React.createElement(mod.InboxPane, {
+      paneLeft: 0,
+      roster,
+      actions: {
+        closeInbox: () => {},
+        openSession: () => {},
+        answerExternalQuestion: async () => {},
+        dismissExternalQuestion: async (payload) => { inboxCalls.push(payload); return { ok: true } },
+      },
+      useWork: sel => sel({ approvals: [] }),
+      useComputer: sel => sel({ asks: {}, holds: {} }),
+      useSessionStatus: sel => sel(new Map()),
+      useBrowserHolds: sel => sel({}),
+    }))
+    const dismissBtn = findAll(inboxTree, n => n.type === 'button' && n.props?.['aria-label'] === 'Stop')[0]
+    assert.ok(dismissBtn, 'InboxPane ExternalQuestionCard should render Stop button when dismissExternalQuestion is provided')
+    dismissBtn.props.onClick()
+    await flush(React.createElement(mod.InboxPane, {
+      paneLeft: 0,
+      roster,
+      actions: {
+        closeInbox: () => {},
+        openSession: () => {},
+        answerExternalQuestion: async () => {},
+        dismissExternalQuestion: async (payload) => { inboxCalls.push(payload); return { ok: true } },
+      },
+      useWork: sel => sel({ approvals: [] }),
+      useComputer: sel => sel({ asks: {}, holds: {} }),
+      useSessionStatus: sel => sel(new Map()),
+      useBrowserHolds: sel => sel({}),
+    }))
+    assert.deepEqual(inboxCalls, [{ threadId: 'thr_stop_q', waitId: 'wt_stop_1', version: 1 }])
+
+    // ExternalThreadPane renders header Stop button for active needs_input thread, and hides it when readOnly.
+    const paneCalls = []
+    const paneEl = React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_stop_q',
+      paneLeft: 0,
+      roster,
+      actions: {
+        readExternalThreadMessages: async () => ({ items: [], cursor: 'c0', olderCursor: null, hasOlder: false, running: false }),
+        answerExternalQuestion: async () => {},
+        cancelWork: async (id) => { paneCalls.push(id); return true },
+      },
+      useWork: sel => sel({ approvals: [] }),
+    })
+    const paneTree = await flush(paneEl)
+    const stopBtn = findAll(paneTree, n => n.type === 'button' && n.props?.['data-ext-stop-run'] === 'w_ext_stop_q')[0]
+    assert.ok(stopBtn, 'ExternalThreadPane should render header Stop button for active thread')
+    stopBtn.props.onClick()
+    await flush(paneEl)
+    assert.deepEqual(paneCalls, ['w_ext_stop_q'])
+
+    const roPaneTree = await flush(React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_stop_q',
+      paneLeft: 0,
+      roster,
+      readOnly: true,
+      actions: {
+        readExternalThreadMessages: async () => ({ items: [], cursor: 'c0', olderCursor: null, hasOlder: false, running: false }),
+        answerExternalQuestion: async () => {},
+        cancelWork: async () => true,
+      },
+      useWork: sel => sel({ approvals: [] }),
+    }))
+    assert.equal(findAll(roPaneTree, n => n.props?.['data-ext-stop-run'] !== undefined).length, 0)
+  })
+})

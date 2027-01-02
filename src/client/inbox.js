@@ -221,6 +221,12 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     approveExtensionGrants: (botId, entries) => run(() => actions.approveExtensionGrants(botId, entries), { rethrow: true, outcome: outcomeOf('extension-grant', true) }),
     decideExtensionGrant: (botId, row, approve) => run(() => actions.decideExtensionGrant(botId, row, approve), { rethrow: true, outcome: outcomeOf('extension-grant', approve) }),
     answerExternalQuestion: args => run(() => actions.answerExternalQuestion(args), { rethrow: true, outcome: DEFAULT_OUTCOME }),
+    ...(typeof actions.dismissExternalQuestion === 'function'
+      ? { dismissExternalQuestion: args => run(() => actions.dismissExternalQuestion(args), { rethrow: true, outcome: { tone: 'reject', label: 'Stopped' } }) }
+      : {}),
+    ...(typeof actions.cancelWork === 'function'
+      ? { cancelWork: (id, reason) => run(() => actions.cancelWork(id, reason), { rethrow: true, outcome: { tone: 'reject', label: 'Stopped' } }) }
+      : {}),
     ...(bot ? {
       openBrowser: (id) => {
         actions.openSession?.(bot.id)

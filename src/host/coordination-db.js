@@ -6681,6 +6681,149 @@ export function openCoordinationDb({
     })
   }
 
+  function resolveExternalQuestionWait({
+    runId,
+    rootWorkId,
+    waitId,
+    version,
+    externalReply = '',
+    internalSummary = '',
+    summary = '',
+    resolvedBy = 'chief',
+  }) {
+    nonEmptyString(rootWorkId, 'rootWorkId')
+    const cleanRunId = typeof runId === 'string' ? runId.trim() : ''
+    const cleanWaitId = typeof waitId === 'string' ? waitId.trim() : ''
+    const cleanResolvedBy = typeof resolvedBy === 'string' && resolvedBy.trim() !== '' ? resolvedBy.trim() : 'chief'
+    const cleanExternalReply = typeof externalReply === 'string' && externalReply.trim() !== ''
+      ? externalReply.trim()
+      : (typeof summary === 'string' && summary.trim() !== ''
+          ? summary.trim()
+          : 'Closed without re-running.')
+    const cleanInternalSummary = typeof internalSummary === 'string' ? internalSummary.trim() : ''
+    return transaction(() => {
+      const root = stmt.getWork.get(rootWorkId)
+      if (!root || root.origin_kind !== 'external' || root.work_id !== root.root_work_id) {
+        throw new CoordinationError('coordination/not_found', `External root ${rootWorkId} not found`, { status: 404 })
+      }
+      if (cleanRunId !== '' && root.external_run_id !== null && root.external_run_id !== cleanRunId) {
+        throw new CoordinationError('coordination/not_found', `External run ${cleanRunId} (${rootWorkId}) not found`, { status: 404 })
+      }
+      if (root.status === 'done') {
+        const prevWait = cleanWaitId !== '' ? stmt.getWait.get(cleanWaitId) : undefined
+        const prevRes = prevWait && prevWait.work_id === rootWorkId ? fromJson(prevWait.resolution_json) : null
+        const prevMeta = fromJson(root.external_reply_meta_json)
+        if (prevRes?.reason === 'resolved_without_rerun' || (cleanWaitId === '' && prevMeta?.resolvedBy)) {
+          return {
+            ok: true,
+            replayed: true,
+            ...(prevWait && prevWait.work_id === rootWorkId ? { wait: mapWait(prevWait) } : {}),
+            work: mapWork(root),
+            snapshot: buildExternalSnapshotInternal(root),
+          }
+        }
+        throw new CoordinationError('coordination/conflict', 'External run is already completed', { status: 409 })
+      }
+      if (root.status === 'stopping' || root.status === 'failed' || root.status === 'stopped') {
+        throw new CoordinationError('coordination/work_stopping', `External root ${rootWorkId} is ${root.status}`, { status: 409 })
+      }
+      if (root.status === 'paused' || root.status === 'needs_verification') {
+        throw new CoordinationError('coordination/conflict', `External root ${rootWorkId} is ${root.status}; resolve verification or use cancel_external_run`, { status: 409 })
+      }
+      if (root.status !== 'waiting' || (typeof root.claim_token === 'string' && root.claim_token !== '')) {
+        throw new CoordinationError('coordination/conflict', `External root ${rootWorkId} is actively ${root.status}, not quiescently waiting; wait for it to yield or use cancel_external_run`, { status: 409 })
+      }
+      const treeWorks = stmt.listExternalTreeWorks.all(rootWorkId)
+      const nonTerminalChildren = treeWorks.filter(w => w.work_id !== rootWorkId && !TERMINAL_WORK_STATUSES.has(w.status))
+      if (nonTerminalChildren.length > 0) {
+        throw new CoordinationError('coordination/conflict', 'External run still has active delegated child work; use cancel_external_run instead', { status: 409 })
+      }
+      const openWaits = db.prepare("SELECT * FROM waits WHERE work_id = ? AND status = 'open' ORDER BY created_at ASC").all(rootWorkId)
+      const openQuestions = openWaits.filter(w => w.kind === 'user_question')
+      if (openQuestions.length === 0) {
+        throw new CoordinationError('coordination/not_found', 'No open user_question wait on this external run', { status: 404 })
+      }
+      let targetWait
+      if (cleanWaitId !== '') {
+        targetWait = openQuestions.find(w => w.wait_id === cleanWaitId)
+        if (!targetWait) {
+          const existingWait = stmt.getWait.get(cleanWaitId)
+          if (existingWait && existingWait.work_id === rootWorkId && existingWait.kind === 'user_question') {
+            throw new CoordinationError('coordination/conflict', `Question wait ${cleanWaitId} is ${existingWait.status}`, { status: 409 })
+          }
+          throw new CoordinationError('coordination/not_found', `Question wait ${cleanWaitId} not found`, { status: 404 })
+        }
+      } else {
+        targetWait = openQuestions[0]
+      }
+      const targetMeta = fromJson(targetWait.meta_json) ?? {}
+      const expectedVersion = Number.isInteger(targetMeta.version) ? targetMeta.version : 1
+      if (version !== undefined && version !== expectedVersion) {
+        throw new CoordinationError('coordination/conflict', `Question version mismatch (expected ${expectedVersion}, got ${version})`, { status: 409 })
+      }
+      if (openWaits.some(w => w.kind !== 'user_question' && Boolean(w.required))) {
+        throw new CoordinationError('coordination/conflict', 'External run also has open non-question required waits; resolve those first or use cancel_external_run', { status: 409 })
+      }
+      const ts = now()
+      for (const qWait of openQuestions) {
+        const qMeta = fromJson(qWait.meta_json) ?? {}
+        const qVer = Number.isInteger(qMeta.version) ? qMeta.version : 1
+        stmt.closeWait.run(
+          'resolved',
+          toJson({
+            reason: 'resolved_without_rerun',
+            resolvedBy: cleanResolvedBy,
+            externalReply: cleanExternalReply,
+            ...(cleanInternalSummary !== '' ? { internalSummary: cleanInternalSummary } : {}),
+            version: qVer,
+            resolvedAt: ts,
+          }),
+          ts,
+          ts,
+          qWait.wait_id,
+        )
+      }
+      stmt.deleteReady.run(rootWorkId)
+      const maxSeq = db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM inbox WHERE work_id = ?').get(rootWorkId)?.max_seq ?? 0
+      db.prepare("UPDATE inbox SET read_at = COALESCE(read_at, ?) WHERE work_id = ? AND seq <= ? AND kind != 'note'").run(ts, rootWorkId, maxSeq)
+      db.prepare(`
+        UPDATE works
+        SET last_consumed_seq = MAX(last_consumed_seq, ?),
+            last_delivered_seq = MAX(last_delivered_seq, ?)
+        WHERE work_id = ?
+      `).run(maxSeq, maxSeq, rootWorkId)
+      settleWork({
+        workId: rootWorkId,
+        outcome: 'done',
+        force: true,
+        summary: cleanExternalReply.slice(0, 4000),
+        notifyParents: false,
+        evaluatedByExternalArbiter: true,
+      })
+      const nextReplyVer = (root.external_reply_version ?? 0) + 1
+      const replyMeta = {
+        claimToken: null,
+        revision: root.revision,
+        consumedWakingSeq: maxSeq,
+        replyText: cleanExternalReply,
+        resolvedBy: cleanResolvedBy,
+        recordedAt: ts,
+        frozenAt: ts,
+      }
+      db.prepare('UPDATE works SET external_reply_version = ?, external_reply_meta_json = ?, updated_at = ? WHERE work_id = ?')
+        .run(nextReplyVer, toJson(replyMeta), ts, rootWorkId)
+      const synced = syncExternalRootVersionInternal(rootWorkId, ts)
+      const doneRoot = stmt.getWork.get(rootWorkId)
+      return {
+        ok: true,
+        replayed: false,
+        wait: mapWait(stmt.getWait.get(targetWait.wait_id)),
+        work: mapWork(doneRoot),
+        snapshot: synced?.snapshot ?? buildExternalSnapshotInternal(doneRoot),
+      }
+    })
+  }
+
   function getExternalRunSnapshots(runIds) {
     ensureOpen()
     if (!Array.isArray(runIds) || runIds.length === 0) return []
@@ -6974,6 +7117,7 @@ export function openCoordinationDb({
     isExternalRootStoppingOrTerminal,
     markExternalRootStopping,
     answerExternalQuestionWait,
+    resolveExternalQuestionWait,
     getExternalRunSnapshots,
     listExternalRunsUpdatedSince,
     listExternalWorksByBot,
